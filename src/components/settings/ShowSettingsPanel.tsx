@@ -1,20 +1,12 @@
 import type { Dispatch, SetStateAction } from 'react';
-import { Archive, Download, FileCode, Radio } from 'lucide-react';
-import { Ma3ExportBundle } from '../../core/ma3Exporter';
 import { ExportConfiguration, TimecodeExecutionMode, TimecodeFrameRate } from '../../types/cueforge';
 import { formatSecondsToSmpte, parseSmpteOffsetToSeconds } from '../../core/timecodeMath';
 
 export interface ShowSettingsPanelProps {
   baseAppearancePoolId: number;
   config: ExportConfiguration;
-  downloadFile: (content: string, filename: string, mime?: string) => void;
-  exportBundle: Ma3ExportBundle | null;
-  handleDownloadLtcWav: () => void;
-  handleExportUsbZip: () => Promise<void>;
   includeCueAppearances: boolean;
   includeMarkerTrack: boolean;
-  isExportingZip: boolean;
-  isGeneratingLtc: boolean;
   setBaseAppearancePoolId: Dispatch<SetStateAction<number>>;
   setConfig: Dispatch<SetStateAction<ExportConfiguration>>;
   setIncludeCueAppearances: Dispatch<SetStateAction<boolean>>;
@@ -23,10 +15,10 @@ export interface ShowSettingsPanelProps {
   smpteOffsetInput: string;
 }
 
-export function ShowSettingsPanel({ baseAppearancePoolId, config, downloadFile, exportBundle, handleDownloadLtcWav, handleExportUsbZip, includeCueAppearances, includeMarkerTrack, isExportingZip, isGeneratingLtc, setBaseAppearancePoolId, setConfig, setIncludeCueAppearances, setIncludeMarkerTrack, setSmpteOffsetInput, smpteOffsetInput }: ShowSettingsPanelProps) {
+export function ShowSettingsPanel({ baseAppearancePoolId, config, includeCueAppearances, includeMarkerTrack, setBaseAppearancePoolId, setConfig, setIncludeCueAppearances, setIncludeMarkerTrack, setSmpteOffsetInput, smpteOffsetInput }: ShowSettingsPanelProps) {
   return (
-            <details className="isolated-panel disclosure show-settings" aria-label="grandMA3 Export and Sync Settings">
-    <summary>Show settings & export files <span>grandMA3, timecode & advanced options</span></summary><div className="disclosure-content">
+            <section className="export-settings" aria-labelledby="export-settings-title">
+    <h3 id="export-settings-title" className="export-settings-title">grandMA3 settings</h3><div>
               <div className="form-stack">
                 <label className="field-label">
                   Song / Show Identifier
@@ -320,66 +312,7 @@ export function ShowSettingsPanel({ baseAppearancePoolId, config, downloadFile, 
                   </label>
                 </div>
 
-                <button
-                  type="button"
-                  className="btn btn-accent"
-                  disabled={!exportBundle || isExportingZip}
-                  onClick={handleExportUsbZip}
-                  style={{ width: '100%', padding: '0.6rem' }}
-                  title="Package show files into official grandMA3 USB folder structure (gma3_library/datapools/...)"
-                >
-                  <Archive size={16} />
-                  {isExportingZip ? 'Building ZIP...' : 'Export grandMA3 USB ZIP (.zip)'}
-                </button>
-
-                <button
-                  type="button"
-                  className="btn"
-                  disabled={isGeneratingLtc}
-                  onClick={handleDownloadLtcWav}
-                  style={{ width: '100%' }}
-                  title="Synthesize SMPTE 12M 80-bit biphase mark audio LTC WAV file matching song duration and frame rate"
-                >
-                  <Radio size={15} color="#06b6d4" />
-                  {isGeneratingLtc ? 'Generating LTC...' : `Generate LTC Audio Track (${config.frameRate} fps .wav)`}
-                </button>
-
-                <button
-                  type="button"
-                  className="btn btn-primary"
-                  disabled={!exportBundle}
-                  onClick={() => {
-                    if (exportBundle) {
-                      downloadFile(
-                        exportBundle.macroXml,
-                        `${exportBundle.macroName}_grandMA3_2.5.xml`
-                      );
-                    }
-                  }}
-                  style={{ width: '100%', padding: '0.6rem' }}
-                >
-                  <Download size={16} />
-                  Export grandMA3 2.5.x Macro (.xml)
-                </button>
-
-                <button
-                  type="button"
-                  className="btn"
-                  disabled={!exportBundle}
-                  onClick={() => {
-                    if (exportBundle) {
-                      downloadFile(
-                        exportBundle.timecodeXml,
-                        exportBundle.timecodeFileName
-                      );
-                    }
-                  }}
-                  style={{ width: '100%' }}
-                >
-                  <FileCode size={15} />
-                  Export Direct Timecode Pool XML (.xml)
-                </button>
               </div>
-            </div></details>
+            </div></section>
   );
 }

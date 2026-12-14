@@ -97,6 +97,7 @@ import { SequencePreviewTab } from './components/tabs/SequencePreviewTab';
 import { AnalysisTab } from './components/tabs/AnalysisTab';
 import { MixerTab } from './components/tabs/MixerTab';
 import { MarkersTab } from './components/tabs/MarkersTab';
+import { CueInspector } from './components/tabs/CueInspector';
 
 import type { ActiveTab } from './components/activeTab';
 import { PlaybackEngine } from './core/playback/PlaybackEngine';
@@ -104,7 +105,9 @@ import { createPlayheadStore } from './core/playback/playheadStore';
 import { stemGains } from './core/playback/audioClock';
 import { buildCompositeSliced, CompositeCancelled } from './core/playback/compositeBuilder';
 import { PlayheadContext } from './components/playback/PlayheadContext';
-import { TabBar } from './components/layout/TabBar';
+import { TransportBar } from './components/playback/TransportBar';
+import { StepBar, StepViewTabs, type StepSummary } from './components/layout/StepBar';
+import type { WorkflowStepId } from './components/layout/workflowSteps';
 import { TimelineGridOptions } from './components/timeline/TimelineGridOptions';
 import { TimelineNavBar } from './components/timeline/TimelineNavBar';
 import { TempoBar } from './components/timeline/TempoBar';
@@ -162,6 +165,7 @@ export function App() {
   const [snapToBeatGrid, setSnapToBeatGrid] = useState<boolean>(true);
   const [activeTab, setActiveTab] = useState<ActiveTab>('markers');
   const [showMarkerDetails, setShowMarkerDetails] = useState(false);
+  const [focusedMarkerId, setFocusedMarkerId] = useState<string | null>(null);
 
   // Multi-band analysis transient candidate review shelf
   const [stagedCandidates, setStagedCandidates] = useState<TransientCandidate[]>([]);
@@ -1403,7 +1407,8 @@ export function App() {
     setBpm(snapshot.project.bpm);
     setTimeSignature(snapshot.project.timeSignature ?? { beats: 4, unit: 4 });
     setWaveformPeaks(snapshot.project.waveformPeaks ?? []);
-    setStems(restoredStems);
+    // Older projects stored bright stem colours; use the current muted palette.
+    setStems(restoredStems.map((stem) => ({ ...stem, color: STEM_COLORS[stem.stemType] ?? stem.color })));
     setStagedCandidates(snapshot.candidates);
     reviewedCandidateIds.current = new Set(snapshot.reviewedIds);
     setAnalysisSensitivity(snapshot.sensitivity);
@@ -1513,6 +1518,40 @@ export function App() {
     await applyProject(incoming);
   });
 
+  /** Shows the cue list and puts the cursor in that cue's name, ready to type. */
+  const handleRenameMarker = useCallback((markerId: string) => {
+    setActiveTab('markers');
+    setFocusedMarkerId(markerId);
+    const focusName = (tries: number) => {
+      const input = document.querySelector<HTMLInputElement>(`[data-marker-name="${CSS.escape(markerId)}"]`);
+      if (input) {
+        input.scrollIntoView?.({ block: 'nearest' });
+        input.focus();
+        input.select();
+      } else if (tries > 0) {
+        requestAnimationFrame(() => focusName(tries - 1));
+      }
+    };
+    requestAnimationFrame(() => focusName(5));
+  }, []);
+
+  const focusedMarker = focusedMarkerId ? markers.find((m) => m.id === focusedMarkerId) : undefined;
+
+  const stepSummaries: Record<WorkflowStepId, StepSummary> = {
+    import: { state: 'done', hint: stems.length ? `${stems.length} stem${stems.length === 1 ? '' : 's'}` : 'Master audio' },
+    analyze: stagedCandidates.length
+      ? { state: 'attention', hint: `${stagedCandidates.length} to review` }
+      : songSections.length
+        ? { state: 'done', hint: `${songSections.length} sections` }
+        : { state: 'todo', hint: 'Not run yet' },
+    review: markers.length
+      ? { state: 'done', hint: `${markers.length} cue${markers.length === 1 ? '' : 's'}` }
+      : { state: 'todo', hint: 'No cues yet' },
+    export: validationReport.isValid
+      ? { state: 'todo', hint: 'Ready' }
+      : { state: 'attention', hint: `${validationReport.errors.length} issue${validationReport.errors.length === 1 ? '' : 's'}` },
+  };
+
   return (
     <PlayheadContext.Provider value={playheadStore}>
     <div className="app-shell" aria-busy={projectBusy || !projectReady || !!analysisRun}>
@@ -1538,7 +1577,9 @@ export function App() {
           await applyProject(saved);
         })} />
       {!projectReady && <div className="project-loading" role="status">Opening your workspace…</div>}
-      <AppHeader compiledShow={compiledShow} projectError={projectError} projectStatus={projectStatus} validationReport={validationReport} />
+      <AppHeader compiledShow={compiledShow} projectError={projectError} projectStatus={projectStatus} validationReport={validationReport}>
+        <StepBar activeTab={activeTab} setActiveTab={setActiveTab} summaries={stepSummaries} />
+      </AppHeader>
 
       <TrackBrowser
         audioFileName={audioFileName}
@@ -1556,27 +1597,15 @@ export function App() {
         <TimelineToolbar
           addManualMarkerAtPlayhead={addManualMarkerAtPlayhead}
           audioFileName={audioFileName}
-          cancelCountIn={cancelCountIn}
           config={config}
-          countInState={countInState}
-          handleAudioUpload={handleAudioUpload}
-          handleDawFileImport={handleDawFileImport}
           handleDownloadProject={handleDownloadProject}
           handleResetToDemo={handleResetToDemo}
-          handleStemUpload={handleStemUpload}
-          handleTogglePlay={handleTogglePlay}
           isAnalyzingStems={isAnalyzingStems}
-          isPlaying={isPlaying}
           projectBusy={projectBusy}
           projectReady={projectReady}
-          seekPlayheadTo={seekPlayheadTo}
-          setIsPlaying={setIsPlaying}
           setProjectList={setProjectList}
           setProjectsOpen={setProjectsOpen}
           setProjectStatus={setProjectStatus}
-          setSnapToBeatGrid={setSnapToBeatGrid}
-          snapToBeatGrid={snapToBeatGrid}
-          stems={stems}
         />
 
         <TimelineViewControls
@@ -1614,6 +1643,8 @@ export function App() {
           updateMarker={updateMarker}
           viewport={viewport}
           waveformContainerRef={waveformContainerRef}
+          onRenameMarker={handleRenameMarker}
+          onSelectMarker={setFocusedMarkerId}
           suggestionLayer={
             <SuggestionLayer
               sections={songSections}
@@ -1677,12 +1708,10 @@ export function App() {
 
         {/* Right Main Panel: Marker Editor, Sequence & Timecode Preview, Validation & Code */}
         <main className="isolated-panel" aria-label="Marker Editor and grandMA3 Compiler Preview">
-          <TabBar
+          <StepViewTabs
             activeTab={activeTab}
-            markers={markers}
             setActiveTab={setActiveTab}
-            stagedCandidates={stagedCandidates}
-            stems={stems}
+            counts={{ markers: markers.length }}
           />
 
           {/* TAB 1: MARKER & CUE EDITOR */}
@@ -1714,12 +1743,27 @@ export function App() {
               sortedMarkers={sortedMarkers}
               toggleMarkerSelection={toggleMarkerSelection}
               updateMarker={updateMarker}
+              focusedMarkerId={focusedMarkerId}
+              onFocusMarker={setFocusedMarkerId}
+              inspector={
+                <CueInspector
+                  marker={focusedMarker}
+                  cueNumber={focusedMarker ? compiledByMarkerId.get(focusedMarker.id)?.cueNumber : undefined}
+                  absoluteSmpte={focusedMarker ? compiledByMarkerId.get(focusedMarker.id)?.absoluteSmpte : undefined}
+                  config={config}
+                  updateMarker={updateMarker}
+                  deleteMarker={deleteMarker}
+                  seekPlayheadTo={seekPlayheadTo}
+                />
+              }
             />
           )}
 
           {/* TAB: MULTI-STEM TRACKS & MIXER */}
           {activeTab === 'stems' && (
             <MixerTab
+              handleAudioUpload={handleAudioUpload}
+              handleDawFileImport={handleDawFileImport}
               analysisMode={analysisMode}
               config={config}
               handlePromoteAllStemCandidates={handlePromoteAllStemCandidates}
@@ -1783,6 +1827,21 @@ export function App() {
               isExportingZip={isExportingZip}
               isGeneratingLtc={isGeneratingLtc}
               validationReport={validationReport}
+              cueCount={compiledShow.cues.length}
+              settings={
+                <ShowSettingsPanel
+                  baseAppearancePoolId={baseAppearancePoolId}
+                  config={config}
+                  includeCueAppearances={includeCueAppearances}
+                  includeMarkerTrack={includeMarkerTrack}
+                  setBaseAppearancePoolId={setBaseAppearancePoolId}
+                  setConfig={setConfig}
+                  setIncludeCueAppearances={setIncludeCueAppearances}
+                  setIncludeMarkerTrack={setIncludeMarkerTrack}
+                  setSmpteOffsetInput={setSmpteOffsetInput}
+                  smpteOffsetInput={smpteOffsetInput}
+                />
+              }
             />
           )}
 
@@ -1799,25 +1858,23 @@ export function App() {
             />
           )}
         </main>
-        <ShowSettingsPanel
-          baseAppearancePoolId={baseAppearancePoolId}
-          config={config}
-          downloadFile={downloadFile}
-          exportBundle={exportBundle}
-          handleDownloadLtcWav={handleDownloadLtcWav}
-          handleExportUsbZip={handleExportUsbZip}
-          includeCueAppearances={includeCueAppearances}
-          includeMarkerTrack={includeMarkerTrack}
-          isExportingZip={isExportingZip}
-          isGeneratingLtc={isGeneratingLtc}
-          setBaseAppearancePoolId={setBaseAppearancePoolId}
-          setConfig={setConfig}
-          setIncludeCueAppearances={setIncludeCueAppearances}
-          setIncludeMarkerTrack={setIncludeMarkerTrack}
-          setSmpteOffsetInput={setSmpteOffsetInput}
-          smpteOffsetInput={smpteOffsetInput}
-        />
+
       </div>
+      <TransportBar
+        beatGrid={beatGrid}
+        config={config}
+        isPlaying={isPlaying || !!countInState?.active}
+        metronomeEnabled={metronomeEnabled}
+        onReturn={() => {
+          cancelCountIn();
+          setIsPlaying(false);
+          seekPlayheadTo(0, true);
+        }}
+        onTogglePlay={handleTogglePlay}
+        setMetronomeEnabled={setMetronomeEnabled}
+        setSnapToBeatGrid={setSnapToBeatGrid}
+        snapToBeatGrid={snapToBeatGrid}
+      />
       {analysisRun && <AnalysisProgressOverlay run={analysisRun} onCancel={handleCancelAnalysis} />}
     </div>
     </PlayheadContext.Provider>

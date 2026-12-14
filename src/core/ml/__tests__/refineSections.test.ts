@@ -10,7 +10,7 @@ describe('refineSections', () => {
 
   it('moves a boundary onto the downbeat where the mix changes', () => {
     const out = refineSections([
-      { start: 0, end: 17.3, label: 'Intro' },
+      { start: 0, end: 17.3, label: "Intro" },
       { start: 17.3, end: 47, label: 'Chorus' },
       { start: 47, end: 64, label: 'Verse' },
     ], bars);

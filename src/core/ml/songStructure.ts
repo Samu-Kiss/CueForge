@@ -211,8 +211,8 @@ function barNovelty(bars: BarFeatures[], i: number): number {
 }
 
 /**
- * Tighten LinkSeg's sections to the music: every boundary lands on a downbeat, moving up to two
- * bars to where the mix changes most; and an intro or outro that swallowed a loud part is split
+ * Tighten LinkSeg's sections to the music: every boundary lands on a downbeat, moving one bar
+ * at most to where the mix changes most; and an intro or outro that swallowed a loud part is split
  * at the energy jump, handing that part to the neighbouring section.
  */
 export function refineSections(sections: RawSection[], bars: BarFeatures[]): RawSection[] {
@@ -221,8 +221,8 @@ export function refineSections(sections: RawSection[], bars: BarFeatures[]): Raw
     if (i === 0) return s.start;
     const b = nearestBar(bars, s.start);
     let best = b;
-    for (let j = Math.max(1, b - 2); j <= Math.min(bars.length - 1, b + 2); j++) {
-      if (barNovelty(bars, j) > barNovelty(bars, best) * 1.15 + 0.02) best = j;
+    for (let j = Math.max(1, b - 1); j <= Math.min(bars.length - 1, b + 1); j++) {
+      if (barNovelty(bars, j) > barNovelty(bars, best) * 1.5 + 0.05) best = j;
     }
     return bars[best].start;
   });
