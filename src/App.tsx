@@ -79,6 +79,7 @@ import {
   withSensitivity,
 } from './core/ml/musicAnalysisClient';
 import { AnalysisProgressOverlay, AnalysisRunState } from './components/analysis/AnalysisProgressOverlay';
+import { curateAccents } from './core/accentCuration';
 import { sectionKey, SuggestionLayer, TimelineSection } from './components/timeline/SuggestionLayer';
 import {
   TimelineViewport,
@@ -791,7 +792,7 @@ export function App() {
         { sensitivity: analysisSensitivity }
       );
       // Structure suggestions come from the models (with a basic fallback if they fail).
-      setStagedCandidates(analysisMode === 'structure' ? [] : multiBand.allCandidates);
+      setStagedCandidates(analysisMode === 'structure' ? [] : curateAccents(multiBand.allCandidates, decoded.duration, analysisSensitivity));
       songAnalysisRef.current = null;
       appliedAnalysisRef.current = null;
       sectionNamesRef.current.clear();
@@ -1083,7 +1084,7 @@ export function App() {
     const candidates = viaModels ? []
       : mode === 'structure'
       ? analyzeStructure(inputs, { bpm, beats: timeSignature.beats, unit: timeSignature.unit, sensitivity: analysisSensitivity }).filter(pending)
-      : updated.flatMap((stem) => stem.candidates);
+      : curateAccents(updated.flatMap((stem) => stem.candidates), Math.max(config.songDurationSeconds, ...inputs.map((stem) => stem.durationSeconds)), analysisSensitivity);
     if (!masterOnly) setStems(updated);
     setStagedCandidates(candidates.sort((a, b) => a.timestampSeconds - b.timestampSeconds));
     setSourceFilter('all'); setBandFilter('all');
