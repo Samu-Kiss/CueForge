@@ -89,7 +89,7 @@ function invariantCounts() {
 }
 
 function markerTab() {
-  return screen.getByRole('tab', { name: /^Markers/ });
+  return screen.getByRole('tab', { name: /^Cues/ });
 }
 
 describe('Mark and export flow', () => {

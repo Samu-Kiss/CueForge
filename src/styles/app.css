@@ -1434,6 +1434,48 @@ table.cue-table input, table.cue-table select { background: #242428; border-colo
 .table-wrapper { border-radius: 5px; }
 table.cue-table thead th { padding-top: 8px; padding-bottom: 8px; }
 .show-settings { padding: 8px 12px; }
+
+/* Workflow steps: Import, Analyze, Review & edit, Export. */
+.step-bar { flex: 1 1 auto; display: flex; justify-content: center; min-width: 0; }
+.step-bar ol { display: flex; list-style: none; gap: 4px; padding: 3px; border: 1px solid var(--border-subtle); border-radius: 10px; background: var(--bg-panel); overflow-x: auto; }
+.step-bar li { display: flex; align-items: center; }
+.step-bar li + li::before { content: ''; width: 14px; height: 1px; background: var(--border-subtle); margin-right: 4px; flex-shrink: 0; }
+.step-btn { display: flex; align-items: center; gap: 9px; padding: 6px 14px 6px 8px; border: 1px solid transparent; border-radius: 7px; background: transparent; color: var(--text-secondary); cursor: pointer; text-align: left; white-space: nowrap; transition: background-color 150ms ease-out, border-color 150ms ease-out, color 150ms ease-out; }
+.step-btn:hover { background: var(--bg-panel-elevated); color: var(--text-primary); }
+.step-index { display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; border: 1px solid var(--border-subtle); font-size: 11px; font-weight: 600; font-variant-numeric: tabular-nums; flex-shrink: 0; }
+.step-text { display: flex; flex-direction: column; line-height: 1.2; }
+.step-label { font-size: 12px; font-weight: 600; }
+.step-hint { font-size: 10px; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.step-done .step-index { background: color-mix(in srgb, var(--accent-green) 18%, transparent); border-color: color-mix(in srgb, var(--accent-green) 55%, transparent); color: var(--accent-green); }
+.step-attention .step-index { border-color: var(--accent-ma3); color: var(--accent-ma3); }
+.step-attention .step-hint { color: var(--accent-ma3); }
+.step-current { background: color-mix(in srgb, var(--accent-ma3) 12%, transparent); border-color: color-mix(in srgb, var(--accent-ma3) 55%, transparent); color: var(--text-primary); }
+.step-current .step-index { background: var(--accent-ma3); border-color: var(--accent-ma3); color: #1a1205; }
+.step-current .step-hint { color: var(--text-secondary); }
+.step-view-header { display: flex; align-items: center; gap: 16px; padding-bottom: 10px; margin-bottom: 12px; border-bottom: 1px solid var(--border-subtle); min-height: 40px; }
+.step-view-title { display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 600; margin: 0; }
+.step-view-number { display: grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; background: var(--accent-ma3); color: #1a1205; font-size: 11px; }
+.view-tabs { display: flex; gap: 2px; padding: 3px; border-radius: 8px; background: var(--bg-input); border: 1px solid var(--border-subtle); }
+.view-tab { display: flex; align-items: center; gap: 6px; padding: 5px 12px; border: 0; border-radius: 5px; background: transparent; color: var(--text-secondary); font-size: 11px; font-weight: 500; cursor: pointer; transition: background-color 150ms ease-out, color 150ms ease-out; }
+.view-tab:hover { color: var(--text-primary); }
+.view-tab.active { background: var(--bg-panel-elevated); color: var(--text-primary); }
+@media (max-width: 1099px) {
+  .step-hint { display: none; }
+  .step-btn { padding: 6px 10px 6px 6px; }
+}
+@media (max-width: 760px) {
+  .app-header { flex-wrap: wrap; }
+  .app-header { min-width: 0; max-width: 100%; }
+  .step-bar { order: 3; flex-basis: 100%; justify-content: flex-start; }
+  .step-bar ol { max-width: 100%; }
+  .step-label { font-size: 11px; }
+  .step-btn:not(.step-current) .step-text { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .step-btn:not(.step-current) { padding: 6px; }
+  .step-bar li + li::before { width: 6px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .step-btn, .view-tab { transition: none; }
+}
 @media (min-width: 1100px) {
   .app-shell { height: 100vh; min-height: 0; overflow: hidden; }
   .media-browser { min-height: 0; overflow: auto; }

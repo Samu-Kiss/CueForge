@@ -106,7 +106,8 @@ import { MarkersTab } from './components/tabs/MarkersTab';
 import type { ActiveTab } from './components/activeTab';
 import { useCanvasResize } from './components/waveform/useCanvasResize';
 import { drawWaveformLane } from './components/waveform/drawWaveformLane';
-import { TabBar } from './components/layout/TabBar';
+import { StepBar, StepViewTabs, type StepSummary } from './components/layout/StepBar';
+import type { WorkflowStepId } from './components/layout/workflowSteps';
 import { TimelineGridOptions } from './components/timeline/TimelineGridOptions';
 import { TimelineNavBar } from './components/timeline/TimelineNavBar';
 import { TempoBar } from './components/timeline/TempoBar';
@@ -1511,6 +1512,21 @@ export function App() {
     await applyProject(incoming);
   });
 
+  const stepSummaries: Record<WorkflowStepId, StepSummary> = {
+    import: { state: 'done', hint: stems.length ? `${stems.length} stem${stems.length === 1 ? '' : 's'}` : 'Master audio' },
+    analyze: stagedCandidates.length
+      ? { state: 'attention', hint: `${stagedCandidates.length} to review` }
+      : songSections.length
+        ? { state: 'done', hint: `${songSections.length} sections` }
+        : { state: 'todo', hint: 'Not run yet' },
+    review: markers.length
+      ? { state: 'done', hint: `${markers.length} cue${markers.length === 1 ? '' : 's'}` }
+      : { state: 'todo', hint: 'No cues yet' },
+    export: validationReport.isValid
+      ? { state: 'todo', hint: 'Ready' }
+      : { state: 'attention', hint: `${validationReport.errors.length} issue${validationReport.errors.length === 1 ? '' : 's'}` },
+  };
+
   return (
     <div className="app-shell" aria-busy={projectBusy || !projectReady || !!analysisRun}>
       <ProjectManager open={projectsOpen} busy={projectBusy || isAnalyzingStems} currentId={projectId} name={config.songTitle}
@@ -1535,7 +1551,9 @@ export function App() {
           await applyProject(saved);
         })} />
       {!projectReady && <div className="project-loading" role="status">Opening your workspace…</div>}
-      <AppHeader compiledShow={compiledShow} projectError={projectError} projectStatus={projectStatus} validationReport={validationReport} />
+      <AppHeader compiledShow={compiledShow} projectError={projectError} projectStatus={projectStatus} validationReport={validationReport}>
+        <StepBar activeTab={activeTab} setActiveTab={setActiveTab} summaries={stepSummaries} />
+      </AppHeader>
 
       <TrackBrowser
         audioFileName={audioFileName}
@@ -1674,12 +1692,10 @@ export function App() {
 
         {/* Right Main Panel: Marker Editor, Sequence & Timecode Preview, Validation & Code */}
         <main className="isolated-panel" aria-label="Marker Editor and grandMA3 Compiler Preview">
-          <TabBar
+          <StepViewTabs
             activeTab={activeTab}
-            markers={markers}
             setActiveTab={setActiveTab}
-            stagedCandidates={stagedCandidates}
-            stems={stems}
+            counts={{ markers: markers.length }}
           />
 
           {/* TAB 1: MARKER & CUE EDITOR */}
