@@ -1829,6 +1829,21 @@ export function App() {
               isExportingZip={isExportingZip}
               isGeneratingLtc={isGeneratingLtc}
               validationReport={validationReport}
+              cueCount={compiledShow.cues.length}
+              settings={
+                <ShowSettingsPanel
+                  baseAppearancePoolId={baseAppearancePoolId}
+                  config={config}
+                  includeCueAppearances={includeCueAppearances}
+                  includeMarkerTrack={includeMarkerTrack}
+                  setBaseAppearancePoolId={setBaseAppearancePoolId}
+                  setConfig={setConfig}
+                  setIncludeCueAppearances={setIncludeCueAppearances}
+                  setIncludeMarkerTrack={setIncludeMarkerTrack}
+                  setSmpteOffsetInput={setSmpteOffsetInput}
+                  smpteOffsetInput={smpteOffsetInput}
+                />
+              }
             />
           )}
 
@@ -1845,24 +1860,7 @@ export function App() {
             />
           )}
         </main>
-        <ShowSettingsPanel
-          baseAppearancePoolId={baseAppearancePoolId}
-          config={config}
-          downloadFile={downloadFile}
-          exportBundle={exportBundle}
-          handleDownloadLtcWav={handleDownloadLtcWav}
-          handleExportUsbZip={handleExportUsbZip}
-          includeCueAppearances={includeCueAppearances}
-          includeMarkerTrack={includeMarkerTrack}
-          isExportingZip={isExportingZip}
-          isGeneratingLtc={isGeneratingLtc}
-          setBaseAppearancePoolId={setBaseAppearancePoolId}
-          setConfig={setConfig}
-          setIncludeCueAppearances={setIncludeCueAppearances}
-          setIncludeMarkerTrack={setIncludeMarkerTrack}
-          setSmpteOffsetInput={setSmpteOffsetInput}
-          smpteOffsetInput={smpteOffsetInput}
-        />
+
       </div>
       <TransportBar
         beatGrid={beatGrid}

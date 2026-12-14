@@ -1592,6 +1592,43 @@ table.cue-table input:focus, table.cue-table select:focus { border-color: var(--
 table.cue-table tbody tr { cursor: default; }
 table.cue-table tbody tr.row-focused { background: var(--accent-soft); box-shadow: inset 3px 0 0 var(--accent-ma3); }
 @media (max-width: 900px) { .cue-inspector { max-width: none; position: static; } }
+
+/* Export step: a summary with one main action, settings beside it, details folded away. */
+.export-layout { display: flex; gap: 16px; align-items: flex-start; flex-wrap: wrap; }
+.export-main { flex: 999 1 520px; min-width: 0; display: flex; flex-direction: column; gap: 12px; }
+.export-summary { display: flex; flex-direction: column; gap: 16px; padding: 20px; border-radius: 12px; border: 1px solid var(--border-subtle); background: var(--bg-panel); }
+.export-status { display: flex; gap: 12px; align-items: flex-start; }
+.export-status h3 { font-size: 16px; font-weight: 600; margin: 0; }
+.export-status p { margin: 4px 0 0; font-size: 12px; color: var(--text-secondary); }
+.export-summary.is-ready .export-status > svg { color: var(--accent-green); }
+.export-summary.has-issues { border-color: #5a2a2c; }
+.export-summary.has-issues .export-status > svg { color: var(--accent-red); }
+.export-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 12px; margin: 0; }
+.export-facts div { display: flex; flex-direction: column; gap: 4px; padding: 10px 12px; border-radius: 8px; background: var(--bg-input); }
+.export-facts dt { font-size: 11px; color: var(--text-muted); }
+.export-facts dd { margin: 0; font-size: 13px; color: var(--text-primary); }
+.export-issues { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 6px; font-size: 12px; color: var(--text-secondary); }
+.export-issues strong { color: #ffb4b6; font-weight: 600; }
+.export-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.btn-lg { min-height: 40px; padding: 8px 16px; font-size: 13px; font-weight: 600; }
+.export-files { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; font-size: 11px; color: var(--text-muted); }
+.export-files > span { margin-right: 4px; }
+.export-details { border: 1px solid var(--border-subtle); border-radius: 10px; background: var(--bg-panel); }
+.export-details > summary { padding: 12px 16px; font-size: 12px; color: var(--text-secondary); cursor: pointer; }
+.export-details[open] > summary { border-bottom: 1px solid var(--border-subtle); }
+.export-details > .validation-grid { padding: 12px; margin: 0; }
+.export-details .validation-item { border-radius: 8px; background: var(--bg-input); border: 0; }
+.export-details .validation-item.passed .check-icon { color: var(--accent-green); }
+.export-details .validation-item.failed .check-icon { color: var(--accent-red); }
+.check-icon { flex-shrink: 0; margin-top: 2px; }
+.validation-title { font-size: 12px; font-weight: 600; }
+.validation-text { font-size: 11px; color: var(--text-secondary); margin-top: 2px; }
+.export-preview-head { display: flex; align-items: center; gap: 8px; padding: 12px 16px 6px; flex-wrap: wrap; }
+.export-preview-head h4 { display: flex; align-items: center; gap: 6px; margin: 0 auto 0 0; font-size: 12px; font-weight: 600; }
+.export-details .code-preview { margin: 0 16px 12px; }
+.export-settings { flex: 1 1 300px; max-width: 420px; padding: 16px; border-radius: 12px; border: 1px solid var(--border-subtle); background: var(--bg-panel); }
+.export-settings-title { font-size: 13px; font-weight: 600; margin: 0 0 12px; }
+@media (max-width: 900px) { .export-settings { max-width: none; } }
 @media (min-width: 1100px) {
   .app-shell { height: 100vh; min-height: 0; overflow: hidden; }
   .media-browser { min-height: 0; overflow: auto; }

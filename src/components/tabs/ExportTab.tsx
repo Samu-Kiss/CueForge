@@ -1,4 +1,6 @@
+import type { ReactNode } from 'react';
 import { AlertTriangle, Archive, CheckCircle2, Code2, Copy, Download, FileCode, Radio } from 'lucide-react';
+import { formatSecondsToSmpte } from '../../core/timecodeMath';
 import { Ma3ExportBundle } from '../../core/ma3Exporter';
 import { ExportValidationReport } from '../../types/cueforge';
 import { ExportConfiguration } from '../../types/cueforge';
@@ -14,219 +16,112 @@ export interface ExportTabProps {
   isExportingZip: boolean;
   isGeneratingLtc: boolean;
   validationReport: ExportValidationReport;
+  /** grandMA3 settings, shown beside the summary. */
+  settings?: ReactNode;
+  cueCount: number;
 }
 
-export function ExportTab({ config, copiedType, copyToClipboard, downloadFile, exportBundle, handleDownloadLtcWav, handleExportUsbZip, isExportingZip, isGeneratingLtc, validationReport }: ExportTabProps) {
+export function ExportTab({ config, copiedType, copyToClipboard, downloadFile, exportBundle, handleDownloadLtcWav, handleExportUsbZip, isExportingZip, isGeneratingLtc, validationReport, settings, cueCount }: ExportTabProps) {
+  const failed = validationReport.checks.filter((chk) => !chk.passed);
+  const passed = validationReport.checks.length - failed.length;
+  const facts: [string, string][] = [
+    ['Cues', String(cueCount)],
+    ['Sequence', String(config.sequenceId)],
+    ['Timecode', String(config.timecodeId)],
+    ['Starts at', formatSecondsToSmpte(config.timecodeOffsetSeconds, config.frameRate)],
+    ['Frame rate', `${config.frameRate} fps`],
+    ['Events', config.executionMode === 'Go+' ? 'Go+' : 'Goto'],
+  ];
   return (
-    <div>
-      <div className="validation-grid">
-        {validationReport.checks.map((chk) => (
-          <div
-            key={chk.id}
-            className={`validation-item ${chk.passed ? 'passed' : 'failed'}`}
-          >
-            {chk.passed ? (
-              <CheckCircle2 size={18} color="#10b981" style={{ flexShrink: 0, marginTop: 2 }} />
-            ) : (
-              <AlertTriangle size={18} color="#ef4444" style={{ flexShrink: 0, marginTop: 2 }} />
-            )}
+    <div className="export-layout">
+      <div className="export-main">
+        <section className={`export-summary ${validationReport.isValid ? 'is-ready' : 'has-issues'}`} aria-labelledby="export-summary-title">
+          <div className="export-status">
+            {validationReport.isValid ? <CheckCircle2 size={20} aria-hidden="true" /> : <AlertTriangle size={20} aria-hidden="true" />}
             <div>
-              <div style={{ fontSize: '0.82rem', fontWeight: 700 }}>{chk.title}</div>
-              <div style={{ fontSize: '0.74rem', color: 'var(--text-secondary)', marginTop: '0.15rem' }}>
-                {chk.details}
-              </div>
+              <h3 id="export-summary-title">{validationReport.isValid ? 'Ready for grandMA3' : `${validationReport.errors.length} issue${validationReport.errors.length === 1 ? '' : 's'} to fix before exporting`}</h3>
+              <p>{validationReport.isValid ? 'Copy the ZIP to a USB stick and import it on the console or onPC.' : 'Fix these in Review & edit or in the settings, then export.'}</p>
             </div>
           </div>
-        ))}
-      </div>
-
-      {exportBundle ? (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-          {/* Production Show Export Bundles Card */}
-          <div
-            style={{
-              padding: '1rem 1.25rem',
-              background: 'var(--bg-panel-elevated)',
-              border: '1px solid var(--border-subtle)',
-              borderRadius: '8px',
-              display: 'flex',
-              flexDirection: 'column',
-              gap: '0.75rem',
-            }}
-          >
-            <div
-              style={{
-                display: 'flex',
-                justifyContent: 'space-between',
-                alignItems: 'center',
-                flexWrap: 'wrap',
-                gap: '0.75rem',
-              }}
-            >
-              <div>
-                <h3
-                  style={{
-                    fontSize: '0.98rem',
-                    fontWeight: 700,
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '0.45rem',
-                  }}
-                >
-                  <Archive size={17} color="#fbbf24" />
-                  grandMA3 USB & SMPTE LTC Audio Production Packages
-                </h3>
-                <p
-                  style={{
-                    fontSize: '0.78rem',
-                    color: 'var(--text-secondary)',
-                    marginTop: '0.2rem',
-                  }}
-                >
-                  Download the complete ZIP structure ready for USB thumb drives, or synthesize a linear timecode WAV audio track.
-                </p>
-              </div>
-
-              <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
-                <button
-                  type="button"
-                  className="btn btn-accent"
-                  disabled={!exportBundle || isExportingZip}
-                  onClick={handleExportUsbZip}
-                  title="Package Macro XML, Timecode XML, Appearances, and Scripts into gma3_library USB format"
-                >
-                  <Archive size={15} />
-                  {isExportingZip ? 'Building ZIP...' : 'Download grandMA3 USB ZIP (.zip)'}
-                </button>
-
-                <button
-                  type="button"
-                  className="btn"
-                  disabled={isGeneratingLtc}
-                  onClick={handleDownloadLtcWav}
-                  title="Generate SMPTE 12M audio LTC timecode file matching song duration and frame rate"
-                >
-                  <Radio size={15} color="#06b6d4" />
-                  {isGeneratingLtc ? 'Generating...' : `Download LTC Audio WAV (${config.frameRate} fps)`}
-                </button>
-
-                <button
-                  type="button"
-                  className="btn"
-                  onClick={() => {
-                    if (exportBundle) {
-                      downloadFile(
-                        exportBundle.macroXml,
-                        `${exportBundle.macroName}_grandMA3_2.5.xml`
-                      );
-                    }
-                  }}
-                >
-                  <Download size={14} />
-                  Macro XML
-                </button>
-
-                <button
-                  type="button"
-                  className="btn"
-                  onClick={() => {
-                    if (exportBundle) {
-                      downloadFile(
-                        exportBundle.timecodeXml,
-                        exportBundle.timecodeFileName
-                      );
-                    }
-                  }}
-                >
-                  <FileCode size={14} />
-                  Timecode XML
-                </button>
-              </div>
-            </div>
+          <dl className="export-facts">
+            {facts.map(([label, value]) => (
+              <div key={label}><dt>{label}</dt><dd className="mono">{value}</dd></div>
+            ))}
+          </dl>
+          {failed.length > 0 && (
+            <ul className="export-issues">
+              {failed.map((chk) => <li key={chk.id}><strong>{chk.title}</strong> {chk.details}</li>)}
+            </ul>
+          )}
+          <div className="export-actions">
+            <button type="button" className="btn btn-primary btn-lg" disabled={!exportBundle || isExportingZip} onClick={handleExportUsbZip}
+              title="Macro, timecode, appearances and plugin in the grandMA3 USB folder layout">
+              <Archive size={16} />
+              {isExportingZip ? 'Building ZIP…' : 'Download grandMA3 USB ZIP'}
+            </button>
+            <button type="button" className="btn" disabled={isGeneratingLtc} onClick={handleDownloadLtcWav}
+              title="SMPTE LTC audio track matching the song length and frame rate">
+              <Radio size={15} />
+              {isGeneratingLtc ? 'Generating…' : `LTC audio (${config.frameRate} fps WAV)`}
+            </button>
           </div>
-          <div>
-            <div
-              style={{
-                display: 'flex',
-                justifyContent: 'space-between',
-                alignItems: 'center',
-                marginBottom: '0.45rem',
-                flexWrap: 'wrap',
-                gap: '0.5rem',
-              }}
-            >
-              <h3 style={{ fontSize: '0.88rem', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
-                <Code2 size={16} color="#f59e0b" />
-                grandMA3 2.5.x Macro XML (<code>{exportBundle.macroName}.xml</code> — {exportBundle.macroLines.length} MacroLines)
-              </h3>
-              <div style={{ display: 'flex', gap: '0.5rem' }}>
-                <button
-                  type="button"
-                  className="btn btn-sm"
-                  onClick={() => copyToClipboard(exportBundle.macroXml, 'macroXml')}
-                >
-                  <Copy size={13} />
-                  {copiedType === 'macroXml' ? 'Copied XML!' : 'Copy Macro XML'}
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-sm"
-                  onClick={() =>
-                    copyToClipboard(exportBundle.macroCommandText, 'cmdText')
-                  }
-                >
-                  <Copy size={13} />
-                  {copiedType === 'cmdText' ? 'Copied Commands!' : 'Copy Plain Commands'}
-                </button>
+          {exportBundle && (
+            <div className="export-files">
+              <span>Single files</span>
+              <button type="button" className="btn btn-sm" onClick={() => downloadFile(exportBundle.macroXml, `${exportBundle.macroName}_grandMA3_2.5.xml`)}>
+                <Download size={13} />
+                Macro XML
+              </button>
+              <button type="button" className="btn btn-sm" onClick={() => downloadFile(exportBundle.timecodeXml, exportBundle.timecodeFileName)}>
+                <FileCode size={13} />
+                Timecode XML
+              </button>
+            </div>
+          )}
+        </section>
+
+        <details className="export-details">
+          <summary>Checks · {passed} of {validationReport.checks.length} passed</summary>
+          <div className="validation-grid">
+            {validationReport.checks.map((chk) => (
+              <div key={chk.id} className={`validation-item ${chk.passed ? 'passed' : 'failed'}`}>
+                {chk.passed ? <CheckCircle2 size={16} className="check-icon" /> : <AlertTriangle size={16} className="check-icon" />}
+                <div>
+                  <div className="validation-title">{chk.title}</div>
+                  <div className="validation-text">{chk.details}</div>
+                </div>
               </div>
+            ))}
+          </div>
+        </details>
+
+        {exportBundle && (
+          <details className="export-details">
+            <summary>XML preview</summary>
+            <div className="export-preview-head">
+              <h4><Code2 size={14} /> Macro <code>{exportBundle.macroName}</code> · {exportBundle.macroLines.length} lines</h4>
+              <button type="button" className="btn btn-sm" onClick={() => copyToClipboard(exportBundle.macroXml, 'macroXml')}>
+                <Copy size={13} />
+                {copiedType === 'macroXml' ? 'Copied' : 'Copy XML'}
+              </button>
+              <button type="button" className="btn btn-sm" onClick={() => copyToClipboard(exportBundle.macroCommandText, 'cmdText')}>
+                <Copy size={13} />
+                {copiedType === 'cmdText' ? 'Copied' : 'Copy commands'}
+              </button>
             </div>
             <pre className="code-preview">{exportBundle.macroXml}</pre>
-          </div>
-
-          <div>
-            <div
-              style={{
-                display: 'flex',
-                justifyContent: 'space-between',
-                alignItems: 'center',
-                marginBottom: '0.45rem',
-              }}
-            >
-              <h3 style={{ fontSize: '0.88rem', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
-                <FileCode size={16} color="#06b6d4" />
-                Direct grandMA3 2.5.x Timecode Pool XML (<code>{exportBundle?.timecodeFileName ?? 'Timecode XML'}</code>)
-              </h3>
-              <button
-                type="button"
-                className="btn btn-sm"
-                onClick={() => copyToClipboard(exportBundle.timecodeXml, 'tcXml')}
-              >
+            <div className="export-preview-head">
+              <h4><FileCode size={14} /> Timecode <code>{exportBundle.timecodeFileName}</code></h4>
+              <button type="button" className="btn btn-sm" onClick={() => copyToClipboard(exportBundle.timecodeXml, 'tcXml')}>
                 <Copy size={13} />
-                {copiedType === 'tcXml' ? 'Copied Timecode XML!' : 'Copy Timecode XML'}
+                {copiedType === 'tcXml' ? 'Copied' : 'Copy XML'}
               </button>
             </div>
             <pre className="code-preview">{exportBundle.timecodeXml}</pre>
-          </div>
-        </div>
-      ) : (
-        <div
-          style={{
-            padding: '1rem',
-            borderRadius: '8px',
-            background: 'rgba(239, 68, 68, 0.12)',
-            border: '1px solid rgba(239, 68, 68, 0.4)',
-            color: '#fca5a5',
-            fontSize: '0.85rem',
-          }}
-        >
-          <strong>Macro Generation Blocked by Validation Errors:</strong>
-          <ul style={{ marginLeft: '1.25rem', marginTop: '0.4rem' }}>
-            {validationReport.errors.map((err, i) => (
-              <li key={i}>{err}</li>
-            ))}
-          </ul>
-        </div>
-      )}
+          </details>
+        )}
+      </div>
+      {settings}
     </div>
   );
 }
