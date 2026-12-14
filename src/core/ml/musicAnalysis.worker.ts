@@ -35,12 +35,12 @@ const sessions = new Map<string, Promise<{ session: ort.InferenceSession; backen
 async function createSession(bytes: Uint8Array, allowWebGpu: boolean) {
   if (allowWebGpu && 'gpu' in navigator && (navigator as Navigator & { gpu?: unknown }).gpu) {
     try {
-      return { session: await ort.InferenceSession.create(bytes, { executionProviders: ['webgpu'], graphOptimizationLevel: 'all' }), backend: 'webgpu' };
+      return { session: await ort.InferenceSession.create(bytes, { executionProviders: ['webgpu'], graphOptimizationLevel: 'all', logSeverityLevel: 3 }), backend: 'webgpu' };
     } catch {
       // Fall back to WebAssembly: slower, same results.
     }
   }
-  return { session: await ort.InferenceSession.create(bytes, { executionProviders: ['wasm'], graphOptimizationLevel: 'all' }), backend: 'wasm' };
+  return { session: await ort.InferenceSession.create(bytes, { executionProviders: ['wasm'], graphOptimizationLevel: 'all', logSeverityLevel: 3 }), backend: 'wasm' };
 }
 
 function session(id: ModelId, allowWebGpu: boolean, onDownload: (p: DownloadProgress) => void, onLoading?: () => void) {
