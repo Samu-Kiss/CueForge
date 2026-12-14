@@ -1,6 +1,5 @@
 import type { ChangeEvent, Dispatch, SetStateAction } from 'react';
-import { Download, FileAudio, FileCode, Layers, Magnet, Pause, Play, Plus, RotateCcw } from 'lucide-react';
-import { LivePlaybackTime } from '../playback/LivePlaybackTime';
+import { Download, FileAudio, FileCode, Layers, Plus } from 'lucide-react';
 import { ExportConfiguration, MarkerCategory } from '../../types/cueforge';
 import { ProjectSummary, listLibraryProjects } from '../../core/projectLibrary';
 import { AudioStem } from '../../core/stemManager';
@@ -8,30 +7,22 @@ import { AudioStem } from '../../core/stemManager';
 export interface TimelineToolbarProps {
   addManualMarkerAtPlayhead: (category?: MarkerCategory) => void;
   audioFileName: string;
-  cancelCountIn: () => void;
   config: ExportConfiguration;
-  countInState: { active: boolean; currentBeatIndex: number; } | null;
   handleAudioUpload: (e: ChangeEvent<HTMLInputElement>) => Promise<void>;
   handleDawFileImport: (e: ChangeEvent<HTMLInputElement>) => Promise<void>;
   handleDownloadProject: () => Promise<void>;
   handleResetToDemo: () => Promise<void>;
   handleStemUpload: (e: ChangeEvent<HTMLInputElement>) => Promise<void>;
-  handleTogglePlay: () => void;
   isAnalyzingStems: boolean;
-  isPlaying: boolean;
   projectBusy: boolean;
   projectReady: boolean;
-  seekPlayheadTo: (targetSeconds: number, ensureVisible?: boolean) => void;
-  setIsPlaying: Dispatch<SetStateAction<boolean>>;
   setProjectList: Dispatch<SetStateAction<ProjectSummary[]>>;
   setProjectsOpen: Dispatch<SetStateAction<boolean>>;
   setProjectStatus: Dispatch<SetStateAction<string>>;
-  setSnapToBeatGrid: Dispatch<SetStateAction<boolean>>;
-  snapToBeatGrid: boolean;
   stems: AudioStem[];
 }
 
-export function TimelineToolbar({ addManualMarkerAtPlayhead, audioFileName, cancelCountIn, config, countInState, handleAudioUpload, handleDawFileImport, handleDownloadProject, handleResetToDemo, handleStemUpload, handleTogglePlay, isAnalyzingStems, isPlaying, projectBusy, projectReady, seekPlayheadTo, setIsPlaying, setProjectList, setProjectsOpen, setProjectStatus, setSnapToBeatGrid, snapToBeatGrid, stems }: TimelineToolbarProps) {
+export function TimelineToolbar({ addManualMarkerAtPlayhead, audioFileName, config, handleAudioUpload, handleDawFileImport, handleDownloadProject, handleResetToDemo, handleStemUpload, isAnalyzingStems, projectBusy, projectReady, setProjectList, setProjectsOpen, setProjectStatus, stems }: TimelineToolbarProps) {
   return (
     <>
             <div className="workspace-heading">
@@ -39,30 +30,7 @@ export function TimelineToolbar({ addManualMarkerAtPlayhead, audioFileName, canc
               <span className="workspace-meta"><span className="status-dot" />{audioFileName}</span>
             </div>
             <div className="timeline-toolbar">
-              <div className="transport-group"><LivePlaybackTime config={config} className="transport-time mono" />
-                <button
-                  type="button"
-                  className="btn btn-primary"
-                  onClick={handleTogglePlay}
-                  title="Play / Pause (Shortcut: Space)"
-                >
-                  {isPlaying || countInState?.active ? <Pause size={15} /> : <Play size={15} />}
-                  {isPlaying || countInState?.active ? 'Pause' : 'Play'}
-                </button>
-                <button
-                  type="button"
-                  className="btn"
-                  onClick={() => {
-                    cancelCountIn();
-                    setIsPlaying(false);
-                    seekPlayheadTo(0, true);
-                  }}
-                  title="Return to 00:00.000"
-                >
-                  <RotateCcw size={15} />
-                  Return
-                </button>
-
+              <div className="transport-group">
                 <button
                   type="button"
                   className="btn"
@@ -70,19 +38,9 @@ export function TimelineToolbar({ addManualMarkerAtPlayhead, audioFileName, canc
                   title="Drop a confirmed marker at the current playhead (Shortcut: M)"
                 >
                   <Plus size={15} />
-                  Add marker
+                  Add cue
                 </button>
 
-                <button
-                  type="button"
-                  className={`btn ${snapToBeatGrid ? 'btn-toggle-active' : ''}`}
-                  aria-pressed={snapToBeatGrid}
-                  onClick={() => setSnapToBeatGrid((s) => !s)}
-                  title="Toggle snapping dragged markers to the nearest Beat Grid point (Hold Alt while dragging to bypass)"
-                >
-                  <Magnet size={15} />
-                  Snap {snapToBeatGrid ? 'on' : 'off'}
-                </button>
 
               </div>
                 <label className="btn" style={{ cursor: 'pointer' }}>

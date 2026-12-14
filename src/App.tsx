@@ -104,6 +104,7 @@ import { createPlayheadStore } from './core/playback/playheadStore';
 import { stemGains } from './core/playback/audioClock';
 import { buildCompositeSliced, CompositeCancelled } from './core/playback/compositeBuilder';
 import { PlayheadContext } from './components/playback/PlayheadContext';
+import { TransportBar } from './components/playback/TransportBar';
 import { StepBar, StepViewTabs, type StepSummary } from './components/layout/StepBar';
 import type { WorkflowStepId } from './components/layout/workflowSteps';
 import { TimelineGridOptions } from './components/timeline/TimelineGridOptions';
@@ -1591,26 +1592,18 @@ export function App() {
         <TimelineToolbar
           addManualMarkerAtPlayhead={addManualMarkerAtPlayhead}
           audioFileName={audioFileName}
-          cancelCountIn={cancelCountIn}
           config={config}
-          countInState={countInState}
           handleAudioUpload={handleAudioUpload}
           handleDawFileImport={handleDawFileImport}
           handleDownloadProject={handleDownloadProject}
           handleResetToDemo={handleResetToDemo}
           handleStemUpload={handleStemUpload}
-          handleTogglePlay={handleTogglePlay}
           isAnalyzingStems={isAnalyzingStems}
-          isPlaying={isPlaying}
           projectBusy={projectBusy}
           projectReady={projectReady}
-          seekPlayheadTo={seekPlayheadTo}
-          setIsPlaying={setIsPlaying}
           setProjectList={setProjectList}
           setProjectsOpen={setProjectsOpen}
           setProjectStatus={setProjectStatus}
-          setSnapToBeatGrid={setSnapToBeatGrid}
-          snapToBeatGrid={snapToBeatGrid}
           stems={stems}
         />
 
@@ -1852,6 +1845,21 @@ export function App() {
           smpteOffsetInput={smpteOffsetInput}
         />
       </div>
+      <TransportBar
+        beatGrid={beatGrid}
+        config={config}
+        isPlaying={isPlaying || !!countInState?.active}
+        metronomeEnabled={metronomeEnabled}
+        onReturn={() => {
+          cancelCountIn();
+          setIsPlaying(false);
+          seekPlayheadTo(0, true);
+        }}
+        onTogglePlay={handleTogglePlay}
+        setMetronomeEnabled={setMetronomeEnabled}
+        setSnapToBeatGrid={setSnapToBeatGrid}
+        snapToBeatGrid={snapToBeatGrid}
+      />
       {analysisRun && <AnalysisProgressOverlay run={analysisRun} onCancel={handleCancelAnalysis} />}
     </div>
     </PlayheadContext.Provider>

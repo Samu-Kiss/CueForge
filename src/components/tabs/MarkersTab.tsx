@@ -472,6 +472,7 @@ export function MarkersTab({ addManualMarkerAtPlayhead, bulkCustomDelay, bulkCus
                                     className="btn btn-sm"
                                     onClick={() => seekPlayheadTo(marker.timestampSeconds, true)}
                                     title="Jump playhead to marker"
+                                    aria-label={`Go to ${marker.label}`}
                                   >
                                     <Play size={12} />
                                   </button>
@@ -480,6 +481,7 @@ export function MarkersTab({ addManualMarkerAtPlayhead, bulkCustomDelay, bulkCus
                                     className="btn btn-sm btn-danger"
                                     onClick={() => deleteMarker(marker.id)}
                                     title="Delete marker"
+                                    aria-label={`Delete ${marker.label}`}
                                   >
                                     <Trash2 size={12} />
                                   </button>

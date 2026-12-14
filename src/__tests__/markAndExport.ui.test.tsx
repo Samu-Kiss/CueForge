@@ -108,7 +108,7 @@ describe('Mark and export flow', () => {
     const before = invariantCounts();
     const tabCountBefore = Number(within(markerTab()).getByText(String(before.markers)).textContent);
 
-    await user.click(screen.getByRole('button', { name: 'Add marker' }));
+    await user.click(screen.getByRole('button', { name: 'Add cue' }));
 
     const after = invariantCounts();
     expect(after.markers).toBe(before.markers + 1);
@@ -154,7 +154,7 @@ describe('Mark and export flow', () => {
     const { markers } = invariantCounts();
     const newLabel = `Structure Cue ${markers + 1}`;
 
-    await user.click(screen.getByRole('button', { name: 'Add marker' }));
+    await user.click(screen.getByRole('button', { name: 'Add cue' }));
     await user.click(screen.getByRole('tab', { name: /^Export/ }));
 
     await user.click(screen.getByRole('button', { name: 'Macro XML' }));
@@ -180,7 +180,7 @@ describe('Mark and export flow', () => {
     const { markers } = invariantCounts();
     const newLabel = `Structure Cue ${markers + 1}`;
 
-    await user.click(screen.getByRole('button', { name: 'Add marker' }));
+    await user.click(screen.getByRole('button', { name: 'Add cue' }));
     await user.click(screen.getByRole('tab', { name: /^Export/ }));
     await user.click(screen.getByRole('button', { name: /Download grandMA3 USB ZIP/ }));
 
@@ -201,7 +201,7 @@ describe('Mark and export flow', () => {
     const before = invariantCounts();
     const newLabel = `Structure Cue ${before.markers + 1}`;
 
-    await user.click(screen.getByRole('button', { name: 'Add marker' }));
+    await user.click(screen.getByRole('button', { name: 'Add cue' }));
     expect(invariantCounts().cues).toBe(before.cues + 1);
 
     const row = screen.getByDisplayValue(newLabel).closest('tr')!;

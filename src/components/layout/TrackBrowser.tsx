@@ -36,7 +36,6 @@ export function TrackBrowser({ audioFileName, handleStemUpload, handleStemVolume
         </div>)}
       </div>
       <button className="btn btn-sm" onClick={() => setActiveTab('stems')}>Open mixer</button>
-      <div className="browser-footer"><span>KEYBOARD</span><p><kbd>Space</kbd> Play / pause</p><p><kbd>M</kbd> Add marker</p><p><kbd>Ctrl + wheel</kbd> Zoom timeline</p></div>
     </aside>
   );
 }
