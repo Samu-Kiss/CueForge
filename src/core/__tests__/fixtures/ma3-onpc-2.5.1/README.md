@@ -16,4 +16,4 @@ Do not edit them by hand: if the exporter output changes, re-validate on a conso
 - `timecode_cueforge_test.xml` uses the old `Token=` layout: its timing imported fine but its tokens
   were ignored (all Go+). Kept only as a timing reference.
 - `candidate_goto_import.xml`: what the exporter now writes for the 4-cue test show with Goto.
-  Pending confirmation on onPC (Import Timecode Library onto an empty Timecode 101).
+  Confirmed on onPC 2.5.1.1 (2026-12-14): imported with Import Timecode Library, events come in as Goto.
