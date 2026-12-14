@@ -2,55 +2,95 @@ import { BeatGridPoint } from '../../types/cueforge';
 import { WaveformDetail, waveformRange } from '../../core/waveformDetail';
 import { TimelineViewport, timeToViewportPercent } from '../../core/timelineNavigation';
 
-/**
- * Draws a single waveform lane (used for master composite and multitrack stem lanes).
- */
-export function drawWaveformLane({
+/** One min/max pair per screen pixel column, in the -1..1 sample range. */
+export interface WaveformColumns {
+  low: Float32Array;
+  high: Float32Array;
+}
+
+/** Computes the waveform once per redraw; both the dim and the played layer paint from it. */
+export function computeWaveformColumns(
+  width: number,
+  viewport: TimelineViewport,
+  songDurationSeconds: number,
+  detail: WaveformDetail | undefined,
+  peaks: number[]
+): WaveformColumns {
+  const columns = Math.max(0, Math.ceil(width));
+  const low = new Float32Array(columns);
+  const high = new Float32Array(columns);
+  if (songDurationSeconds <= 0 || width <= 0) return { low, high };
+  for (let x = 0; x < columns; x++) {
+    const start = viewport.startSeconds + (x / width) * viewport.visibleDurationSeconds;
+    const end = viewport.startSeconds + ((x + 1) / width) * viewport.visibleDurationSeconds;
+    if (detail) {
+      const [lo, hi] = waveformRange(detail, start * detail.sampleRate, end * detail.sampleRate);
+      low[x] = lo;
+      high[x] = hi;
+    } else if (peaks.length) {
+      // Legacy projects without audio can only display their saved overview.
+      const first = Math.max(0, Math.floor((start / songDurationSeconds) * peaks.length));
+      const last = Math.min(peaks.length, Math.max(first + 1, Math.ceil((end / songDurationSeconds) * peaks.length)));
+      let peak = 0;
+      for (let i = first; i < last; i++) peak = Math.max(peak, peaks[i]);
+      low[x] = -peak;
+      high[x] = peak;
+    }
+  }
+  return { low, high };
+}
+
+/** Paints all columns as one path (a single fill call instead of one per pixel). */
+export function paintWaveformColumns(
+  ctx: CanvasRenderingContext2D,
+  columns: WaveformColumns,
+  height: number,
+  color: string
+): void {
+  const midY = height / 2;
+  const scale = height * 0.4;
+  ctx.beginPath();
+  for (let x = 0; x < columns.low.length; x++) {
+    const top = midY - Math.min(1, columns.high[x]) * scale;
+    const bottom = midY - Math.max(-1, columns.low[x]) * scale;
+    ctx.rect(x, top, 1, Math.max(0.5, bottom - top));
+  }
+  ctx.fillStyle = color;
+  ctx.fill();
+}
+
+/** Beat grid, zero line and (optionally) the time ruler: everything under the waveform. */
+export function drawLaneBackground({
   ctx,
   width,
   height,
-  peaks,
-  stemColor,
   viewport,
   songDurationSeconds,
-  playheadSeconds,
   beatGrid,
   showBeatGridOverlay,
   snappedBeatId,
-  showTimeRuler,
-  detail,
 }: {
   ctx: CanvasRenderingContext2D;
   width: number;
   height: number;
-  peaks: number[];
-  stemColor?: string;
   viewport: TimelineViewport;
   songDurationSeconds: number;
-  playheadSeconds: number;
   beatGrid: BeatGridPoint[];
   showBeatGridOverlay: boolean;
   snappedBeatId?: string;
-  showTimeRuler?: boolean;
-  detail?: WaveformDetail;
-}) {
-  ctx.clearRect(0, 0, width, height);
-
-  // 1. Draw Beat Grid lines (if enabled)
+}): void {
   if (showBeatGridOverlay && songDurationSeconds > 0) {
     for (const gp of beatGrid) {
       const pct = timeToViewportPercent(gp.timestampSeconds, viewport);
       if (pct === null) continue;
       const x = (pct / 100) * width;
       const isSnappedTarget = snappedBeatId === gp.id;
-
       ctx.beginPath();
       if (isSnappedTarget) {
         ctx.strokeStyle = 'rgba(6, 182, 212, 0.95)';
         ctx.lineWidth = 2;
       } else {
-        ctx.strokeStyle =
-          gp.beat === 1 ? 'rgba(245, 158, 11, 0.38)' : 'rgba(148, 163, 184, 0.09)';
+        ctx.strokeStyle = gp.beat === 1 ? 'rgba(245, 158, 11, 0.38)' : 'rgba(148, 163, 184, 0.09)';
         ctx.lineWidth = gp.beat === 1 ? 1.2 : 0.5;
       }
       ctx.moveTo(x, 0);
@@ -59,52 +99,26 @@ export function drawWaveformLane({
     }
   }
 
-  // 2. Draw Center Zero Line
   const midY = height / 2;
   ctx.beginPath();
   ctx.strokeStyle = 'rgba(255, 255, 255, 0.08)';
+  ctx.lineWidth = 1;
   ctx.moveTo(0, midY);
   ctx.lineTo(width, midY);
   ctx.stroke();
+}
 
-  // One min/max column per screen pixel, derived from original audio at the current zoom.
-  if (songDurationSeconds > 0) {
-    for (let x = 0; x < Math.ceil(width); x++) {
-      const start = viewport.startSeconds + x / width * viewport.visibleDurationSeconds;
-      const end = viewport.startSeconds + (x + 1) / width * viewport.visibleDurationSeconds;
-      let low = 0, high = 0;
-      if (detail) {
-        [low, high] = waveformRange(detail, start * detail.sampleRate, end * detail.sampleRate);
-      } else if (peaks.length) {
-        // Legacy projects without audio can only display their saved overview.
-        const first = Math.max(0, Math.floor(start / songDurationSeconds * peaks.length));
-        const last = Math.min(peaks.length, Math.max(first + 1, Math.ceil(end / songDurationSeconds * peaks.length)));
-        for (let i = first; i < last; i++) high = Math.max(high, peaks[i]);
-        low = -high;
-      }
-      ctx.fillStyle = stemColor
-        ? (start <= playheadSeconds ? stemColor : stemColor + 'aa')
-        : (start <= playheadSeconds ? '#b8d6ff' : '#6da7d0');
-      const scale = height * 0.40;
-      const top = midY - Math.min(1, high) * scale;
-      const bottom = midY - Math.max(-1, low) * scale;
-      ctx.fillRect(x, top, 1, Math.max(0.5, bottom - top));
-    }
-  }
-
-  // 4. Subtle Viewport Time Ruler along bottom edge (if showTimeRuler)
-  if (showTimeRuler) {
-    const tickCount = 6;
-    ctx.fillStyle = 'rgba(148, 163, 184, 0.65)';
-    ctx.font = '10px JetBrains Mono, Consolas, monospace';
-    for (let t = 0; t <= tickCount; t++) {
-      const ratio = t / tickCount;
-      const tickSec = viewport.startSeconds + ratio * viewport.visibleDurationSeconds;
-      const x = ratio * width;
-      ctx.fillRect(x, height - 6, 1, 6);
-      if (t < tickCount) {
-        ctx.fillText(`${tickSec.toFixed(viewport.visibleDurationSeconds < 10 ? 3 : 1)}s`, x + 4, height - 4);
-      }
+export function drawTimeRuler(ctx: CanvasRenderingContext2D, width: number, height: number, viewport: TimelineViewport): void {
+  const tickCount = 6;
+  ctx.fillStyle = 'rgba(148, 163, 184, 0.65)';
+  ctx.font = '10px JetBrains Mono, Consolas, monospace';
+  for (let t = 0; t <= tickCount; t++) {
+    const ratio = t / tickCount;
+    const tickSec = viewport.startSeconds + ratio * viewport.visibleDurationSeconds;
+    const x = ratio * width;
+    ctx.fillRect(x, height - 6, 1, 6);
+    if (t < tickCount) {
+      ctx.fillText(`${tickSec.toFixed(viewport.visibleDurationSeconds < 10 ? 3 : 1)}s`, x + 4, height - 4);
     }
   }
 }

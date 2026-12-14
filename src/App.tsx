@@ -26,7 +26,6 @@ import {
   bulkUpdateFadeIn,
   selectMarkersByCategory,
 } from './core/bulkOperations';
-import { computeCueMonitorStatus } from './core/cueStatusMonitor';
 import {
   CountInMode,
   getCountInBeatInfo,
@@ -50,7 +49,6 @@ import {
 } from './core/multiBandAnalysis';
 import {
   getSecondsPerBeat,
-  isMeasureDownbeat,
   MetronomeEngine,
   TimeSignature,
 } from './core/metronome';
@@ -61,7 +59,6 @@ import {
   saveProjectToLocalStorage,
 } from './core/projectPersistence';
 import {
-  computeTimecodeTimestamp,
   formatSecondsToSmpte,
 } from './core/timecodeMath';
 import {
@@ -75,9 +72,9 @@ import {
   clampMarkerTime,
   computeZoomedViewport,
   ensureTimeVisibleInViewport,
+  followPlayheadViewport,
   panViewport,
   shouldIgnoreGlobalShortcut,
-  timeToViewportPercent,
   viewportRatioToTime,
 } from './core/timelineNavigation';
 import { ShowSettingsPanel } from './components/settings/ShowSettingsPanel';
@@ -89,8 +86,10 @@ import { MixerTab } from './components/tabs/MixerTab';
 import { MarkersTab } from './components/tabs/MarkersTab';
 
 import type { ActiveTab } from './components/activeTab';
-import { useCanvasResize } from './components/waveform/useCanvasResize';
-import { drawWaveformLane } from './components/waveform/drawWaveformLane';
+import { PlaybackEngine } from './core/playback/PlaybackEngine';
+import { createPlayheadStore } from './core/playback/playheadStore';
+import { stemGains } from './core/playback/audioClock';
+import { PlayheadContext } from './components/playback/PlayheadContext';
 import { TabBar } from './components/layout/TabBar';
 import { TimelineGridOptions } from './components/timeline/TimelineGridOptions';
 import { TimelineNavBar } from './components/timeline/TimelineNavBar';
@@ -141,7 +140,6 @@ export function App() {
   const [metronomeEnabled, setMetronomeEnabled] = useState<boolean>(false);
   const [metronomeVolume, setMetronomeVolume] = useState<number>(0.7);
   const metronomeRef = useRef<MetronomeEngine>(new MetronomeEngine());
-  const lastBeatClickIndexRef = useRef<number>(-1);
 
   // Multitrack timeline view mode
   const [multitrackView, setMultitrackView] = useState<boolean>(true);
@@ -196,17 +194,27 @@ export function App() {
   // SMPTE offset text input state synced with config.timecodeOffsetSeconds
   const [smpteOffsetInput, setSmpteOffsetInput] = useState<string>('01:00:00:00');
 
-  // Audio playback / playhead transport state
-  const [playheadSeconds, setPlayheadSeconds] = useState<number>(0);
-  const playheadSecondsRef = useRef<number>(0);
-  playheadSecondsRef.current = playheadSeconds;
+  // Audio playback / playhead transport. The live position lives in playheadStore (outside
+  // React state) and the audio runs in PlaybackEngine on the AudioContext clock.
+  const playheadStore = useMemo(() => createPlayheadStore(0), []);
+  const engine = useMemo(() => new PlaybackEngine(metronomeRef.current), []);
+  useEffect(() => () => engine.dispose(), [engine]);
+  const [masterBuffer, setMasterBuffer] = useState<AudioBuffer | null>(null);
+  // Whatever was loaded last is what plays: a newly added full mix wins over older stems.
+  const [playStems, setPlayStems] = useState(false);
+  const currentPlayhead = useCallback(
+    () => (engine.isPlaying ? engine.position() : playheadStore.get()),
+    [engine, playheadStore]
+  );
 
   const [isPlaying, setIsPlaying] = useState<boolean>(false);
+  const isPlayingRef = useRef(false);
+  isPlayingRef.current = isPlaying;
   const [audioFileName, setAudioFileName] = useState<string>('Solaris — Demo Track (Built-in)');
-  const audioElRef = useRef<HTMLAudioElement | null>(null);
-  const audioObjectUrlRef = useRef<string | null>(null);
-  const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const canvasRevision = useCanvasResize(canvasRef);
+  const viewportRef = useRef(viewport);
+  viewportRef.current = viewport;
+  const isScrubbingRef = useRef(false);
+  const scrubResumeRef = useRef(false);
   const waveformContainerRef = useRef<HTMLDivElement | null>(null);
   const [copiedType, setCopiedType] = useState<string | null>(null);
 
@@ -251,16 +259,6 @@ export function App() {
     }
   }, [compiledShow, validationReport.isValid, includeCueAppearances, baseAppearancePoolId, includeMarkerTrack]);
 
-  const playheadTiming = useMemo(
-    () =>
-      computeTimecodeTimestamp(
-        playheadSeconds,
-        config.frameRate,
-        config.timecodeOffsetSeconds,
-        config.latencyCompensationMs
-      ),
-    [playheadSeconds, config.frameRate, config.timecodeOffsetSeconds, config.latencyCompensationMs]
-  );
 
   // Lookup map from marker ID to its compiled Cue & Event
   const compiledByMarkerId = useMemo(() => {
@@ -307,14 +305,20 @@ export function App() {
     currentBeatIndex: number;
   } | null>(null);
   const countInTimeoutRef = useRef<number | null>(null);
+  const countInActiveRef = useRef(false);
 
   const cancelCountIn = useCallback(() => {
     if (countInTimeoutRef.current) {
       clearTimeout(countInTimeoutRef.current);
       countInTimeoutRef.current = null;
     }
+    if (countInActiveRef.current) {
+      // The music was already scheduled to start after the clicks: take it back.
+      countInActiveRef.current = false;
+      playheadStore.set(engine.pause());
+    }
     setCountInState(null);
-  }, []);
+  }, [engine, playheadStore]);
 
   // Clean up count-in timer on unmount
   useEffect(() => {
@@ -355,17 +359,6 @@ export function App() {
   const [isExportingZip, setIsExportingZip] = useState<boolean>(false);
   const [isGeneratingLtc, setIsGeneratingLtc] = useState<boolean>(false);
 
-  // Real-time Cue Status Monitor State
-  const cueMonitorStatus = useMemo(
-    () =>
-      computeCueMonitorStatus(
-        compiledShow.cues,
-        markers,
-        playheadSeconds,
-        config.frameRate
-      ),
-    [compiledShow.cues, markers, playheadSeconds, config.frameRate]
-  );
 
   // Bulk Edit Callbacks
   const toggleMarkerSelection = useCallback((id: string) => {
@@ -453,12 +446,12 @@ export function App() {
 
   // Zoom & Pan helpers
   const handleZoom = useCallback(
-    (targetZoom: number, anchorSeconds: number = playheadSecondsRef.current) => {
+    (targetZoom: number, anchorSeconds: number = currentPlayhead()) => {
       setViewport(
         computeZoomedViewport(config.songDurationSeconds, targetZoom, anchorSeconds)
       );
     },
-    [config.songDurationSeconds]
+    [config.songDurationSeconds, currentPlayhead]
   );
 
   const handlePan = useCallback(
@@ -472,32 +465,43 @@ export function App() {
     (targetSeconds: number, ensureVisible: boolean = false) => {
       cancelCountIn();
       const clamped = clampMarkerTime(targetSeconds, config.songDurationSeconds);
-      setPlayheadSeconds(clamped);
-      if (audioElRef.current && audioObjectUrlRef.current) {
-        audioElRef.current.currentTime = clamped;
-      }
+      engine.seek(clamped);
+      playheadStore.set(clamped);
       if (ensureVisible) {
         setViewport((prev) =>
           ensureTimeVisibleInViewport(prev, clamped, config.songDurationSeconds)
         );
       }
     },
-    [config.songDurationSeconds, cancelCountIn]
+    [config.songDurationSeconds, cancelCountIn, engine, playheadStore]
   );
+
+  // Scrubbing: dragging across the timeline moves the playhead continuously. Audio pauses
+  // while the pointer is down and picks up from the new spot on release.
+  const beginScrub = useCallback(() => {
+    if (isScrubbingRef.current) return;
+    isScrubbingRef.current = true;
+    scrubResumeRef.current = engine.isPlaying && !countInActiveRef.current;
+    if (scrubResumeRef.current) playheadStore.set(engine.pause());
+  }, [engine, playheadStore]);
+
+  const endScrub = useCallback(() => {
+    if (!isScrubbingRef.current) return;
+    isScrubbingRef.current = false;
+    if (scrubResumeRef.current && isPlayingRef.current) engine.play(playheadStore.get());
+    scrubResumeRef.current = false;
+  }, [engine, playheadStore]);
 
   // Add a manual marker at current playhead position
   const addManualMarkerAtPlayhead = useCallback(
     (category: MarkerCategory = 'Structure') => {
-      const currentPlayhead = clampMarkerTime(
-        playheadSecondsRef.current,
-        config.songDurationSeconds
-      );
+      const markerTime = clampMarkerTime(currentPlayhead(), config.songDurationSeconds);
       setMarkers((prev) => {
         const nextNum = prev.length + 1;
         const newMarker: Marker = {
           id: `m-manual-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
           label: `${category} Cue ${nextNum}`,
-          timestampSeconds: currentPlayhead,
+          timestampSeconds: markerTime,
           category,
           origin: 'manual',
           confirmed: true,
@@ -508,52 +512,60 @@ export function App() {
         return [...prev, newMarker];
       });
       setViewport((prev) =>
-        ensureTimeVisibleInViewport(prev, currentPlayhead, config.songDurationSeconds)
+        ensureTimeVisibleInViewport(prev, markerTime, config.songDurationSeconds)
       );
     },
-    [config.songDurationSeconds]
+    [config.songDurationSeconds, currentPlayhead]
   );
 
   // Transport Play/Pause toggle with Pre-Roll Count-In support
   const handleTogglePlay = useCallback(() => {
     if (isPlaying || countInState?.active) {
       cancelCountIn();
+      playheadStore.set(engine.pause());
       setIsPlaying(false);
       return;
     }
 
-    if (countInMode !== 'off' && playheadSecondsRef.current <= 0.05) {
+    if (countInMode !== 'off' && playheadStore.get() <= 0.05) {
       const totalBeats = getCountInTotalBeats(countInMode, timeSignature.beats);
       const secPerBeat = getSecondsPerBeat(bpm, timeSignature.unit);
-      const intervalMs = secPerBeat * 1000;
-
-      // Immediately play beat 0 downbeat
-      const info0 = getCountInBeatInfo(0, countInMode, timeSignature.beats);
-      metronomeRef.current.playClick(info0.isDownbeat);
+      // Clicks and the music start are both scheduled on the audio clock, so the song
+      // begins exactly one beat after the last click.
+      const musicStart = engine.scheduleCountIn(totalBeats, secPerBeat, (index) =>
+        getCountInBeatInfo(index, countInMode, timeSignature.beats).isDownbeat
+      );
+      engine.play(0, musicStart ?? undefined);
+      countInActiveRef.current = true;
       setCountInState({ active: true, currentBeatIndex: 0 });
 
+      const ctx = engine.context;
+      const firstClick = musicStart !== null && ctx ? musicStart - totalBeats * secPerBeat : null;
+      const msUntil = (beat: number) =>
+        firstClick !== null && ctx
+          ? Math.max(0, (firstClick + beat * secPerBeat - ctx.currentTime) * 1000)
+          : beat * secPerBeat * 1000;
       let currentIdx = 0;
       const scheduleNext = () => {
         countInTimeoutRef.current = window.setTimeout(() => {
           currentIdx++;
           if (currentIdx < totalBeats) {
-            const info = getCountInBeatInfo(currentIdx, countInMode, timeSignature.beats);
-            metronomeRef.current.playClick(info.isDownbeat);
             setCountInState({ active: true, currentBeatIndex: currentIdx });
             scheduleNext();
           } else {
-            setCountInState(null);
+            countInActiveRef.current = false;
             countInTimeoutRef.current = null;
+            setCountInState(null);
             setIsPlaying(true);
           }
-        }, intervalMs);
+        }, msUntil(currentIdx + 1));
       };
-
       scheduleNext();
     } else {
+      engine.play(playheadStore.get());
       setIsPlaying(true);
     }
-  }, [isPlaying, countInState, countInMode, timeSignature, bpm, cancelCountIn]);
+  }, [isPlaying, countInState, countInMode, timeSignature, bpm, cancelCountIn, engine, playheadStore]);
 
   // Global keyboard shortcuts: Space to Play/Pause, M to drop confirmed marker at playhead
   useEffect(() => {
@@ -617,108 +629,81 @@ export function App() {
     return () => container.removeEventListener('wheel', handleWheel);
   }, [viewport, config.songDurationSeconds, handleZoom, handlePan]);
 
-  // Transport loop when playing synthetic demo or real uploaded audio
+  // Keep the engine in step with isPlaying for callers that only flip the state
+  // (Return button, loading audio or a project).
   useEffect(() => {
-    if (!isPlaying) return;
+    if (isPlaying && !engine.isPlaying) engine.play(playheadStore.get());
+    if (!isPlaying && engine.isPlaying && !countInActiveRef.current) playheadStore.set(engine.pause());
+  }, [isPlaying, engine, playheadStore]);
 
-    if (audioElRef.current && audioObjectUrlRef.current) {
-      audioElRef.current.currentTime = playheadSecondsRef.current;
-      audioElRef.current.play().catch(() => setIsPlaying(false));
-      const handleTimeUpdate = () => {
-        if (audioElRef.current) {
-          setPlayheadSeconds(audioElRef.current.currentTime);
-        }
-      };
-      const handleEnded = () => setIsPlaying(false);
-      const el = audioElRef.current;
-      el.addEventListener('timeupdate', handleTimeUpdate);
-      el.addEventListener('ended', handleEnded);
-      return () => {
-        el.pause();
-        el.removeEventListener('timeupdate', handleTimeUpdate);
-        el.removeEventListener('ended', handleEnded);
-      };
+  useEffect(() => {
+    engine.setDuration(config.songDurationSeconds);
+  }, [engine, config.songDurationSeconds]);
+
+  // What the engine plays: each stem through its own gain, or the full mix.
+  useEffect(() => {
+    if (playStems && stems.length > 0) {
+      const gains = stemGains(stems);
+      engine.setTracks(
+        stems.flatMap((stem) =>
+          stem.audioBuffer ? [{ id: stem.id, buffer: stem.audioBuffer, gain: gains.get(stem.id) ?? 1 }] : []
+        )
+      );
+    } else {
+      engine.setTracks(masterBuffer ? [{ id: 'master', buffer: masterBuffer, gain: 1 }] : []);
     }
+  }, [engine, stems, masterBuffer, playStems]);
 
-    // Synthetic transport clock when no external file is loaded
-    let lastTick = performance.now();
+  // Metronome clicks are scheduled ahead on the audio clock by the engine.
+  useEffect(() => {
+    engine.setMetronome(
+      metronomeEnabled
+        ? { secondsPerBeat: getSecondsPerBeat(bpm, timeSignature.unit), beatsPerBar: timeSignature.beats }
+        : null
+    );
+  }, [engine, metronomeEnabled, bpm, timeSignature]);
+
+  // One animation-frame loop publishes the audio position to the playhead store and turns
+  // the page of a zoomed timeline when the playhead reaches its edge.
+  const followAnimationRef = useRef<{ from: number; to: number; startMs: number } | null>(null);
+  useEffect(() => {
+    if (!isPlaying && !countInState?.active) return;
     let rafId = 0;
+    let previous = engine.position();
+    let lastFrame = 0;
     const step = (now: number) => {
-      const dt = (now - lastTick) / 1000;
-      lastTick = now;
-      setPlayheadSeconds((prev) => {
-        const next = prev + dt;
-        if (next >= config.songDurationSeconds) {
-          setIsPlaying(false);
-          return 0;
+      const frameGap = lastFrame ? now - lastFrame : 0;
+      lastFrame = now;
+      const position = engine.position();
+      if (!isScrubbingRef.current) playheadStore.set(position);
+      if (isPlaying && engine.hasReachedEnd()) {
+        playheadStore.set(engine.pause());
+        setIsPlaying(false);
+        return;
+      }
+      const follow = followAnimationRef.current;
+      if (follow) {
+        // Glide the page turn, but jump straight there if the machine can't keep up.
+        const t = frameGap > 28 ? 1 : Math.min(1, (now - follow.startMs) / 240);
+        const eased = 1 - Math.pow(1 - t, 3);
+        const startSeconds = follow.from + (follow.to - follow.from) * eased;
+        setViewport((prev) => ({ ...prev, startSeconds }));
+        if (t >= 1) followAnimationRef.current = null;
+      } else if (isPlaying && !isScrubbingRef.current && !dragPointerRef.current) {
+        const next = followPlayheadViewport(viewportRef.current, previous, position, config.songDurationSeconds);
+        if (next) {
+          followAnimationRef.current = { from: viewportRef.current.startSeconds, to: next.startSeconds, startMs: now };
         }
-        return next;
-      });
+      }
+      previous = position;
       rafId = requestAnimationFrame(step);
     };
     rafId = requestAnimationFrame(step);
-    return () => cancelAnimationFrame(rafId);
-  }, [isPlaying, config.songDurationSeconds]);
-
-  // Metronome Sound Engine Click Scheduler
-  useEffect(() => {
-    if (!isPlaying || !metronomeEnabled) {
-      lastBeatClickIndexRef.current = -1;
-      return;
-    }
-
-    const secPerBeat = getSecondsPerBeat(bpm, timeSignature.unit);
-    const currentBeatIdx = Math.floor(playheadSeconds / secPerBeat);
-
-    if (currentBeatIdx > lastBeatClickIndexRef.current) {
-      const isDownbeat = isMeasureDownbeat(currentBeatIdx, timeSignature.beats);
-      metronomeRef.current.playClick(isDownbeat);
-      lastBeatClickIndexRef.current = currentBeatIdx;
-    }
-  }, [playheadSeconds, isPlaying, metronomeEnabled, bpm, timeSignature]);
-
-  // Render Master Waveform + Unconfirmed Beat Grid on Canvas within Active Viewport
-  useEffect(() => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
-
-    const dpr = window.devicePixelRatio || 1;
-    const width = canvas.clientWidth;
-    const height = canvas.clientHeight;
-    if (width === 0 || height === 0) return;
-    canvas.width = width * dpr;
-    canvas.height = height * dpr;
-    ctx.scale(dpr, dpr);
-
-    drawWaveformLane({
-      ctx,
-      width,
-      height,
-      peaks: waveformPeaks,
-      detail: masterDetail,
-      viewport,
-      songDurationSeconds: config.songDurationSeconds,
-      playheadSeconds,
-      beatGrid,
-      showBeatGridOverlay,
-      snappedBeatId: draggingMarkerState?.snappedBeat?.id,
-      showTimeRuler: true,
-    });
-  }, [
-    canvasRevision,
-    waveformPeaks,
-    masterDetail,
-    multitrackView,
-    stems.length,
-    beatGrid,
-    showBeatGridOverlay,
-    playheadSeconds,
-    config.songDurationSeconds,
-    viewport,
-    draggingMarkerState,
-  ]);
+    return () => {
+      cancelAnimationFrame(rafId);
+      followAnimationRef.current = null;
+    };
+  }, [isPlaying, countInState?.active, engine, playheadStore, config.songDurationSeconds]);
 
   // Handle Audio Upload & Analysis
   const handleAudioUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -726,17 +711,8 @@ export function App() {
     if (!file) return;
 
     setIsPlaying(false);
+    playheadStore.set(engine.pause());
     setAudioFileName(file.name);
-
-    if (audioObjectUrlRef.current) {
-      URL.revokeObjectURL(audioObjectUrlRef.current);
-    }
-    const objUrl = URL.createObjectURL(file);
-    audioObjectUrlRef.current = objUrl;
-    if (!audioElRef.current) {
-      audioElRef.current = new Audio();
-    }
-    audioElRef.current.src = objUrl;
     playbackBlob.current = file;
     const epoch = projectEpoch.current;
 
@@ -751,6 +727,8 @@ export function App() {
       const cleanTitle = file.name.replace(/\.[^/.]+$/, '').replace(/[^a-zA-Z0-9_-]/g, '_');
       const newDuration = Number(analysis.durationSeconds.toFixed(3));
       setWaveformPeaks(analysis.waveformPeaks);
+      setMasterBuffer(decoded);
+      setPlayStems(false);
       setMasterDetail(detailFromBuffer(decoded));
       setBeatGrid(analysis.beatGrid);
       setBpm(analysis.estimatedBpm);
@@ -766,7 +744,8 @@ export function App() {
         ? analyzeStructure([masterAnalysisStem(decoded)], { bpm: analysis.estimatedBpm, beats: timeSignature.beats, unit: timeSignature.unit, sensitivity: analysisSensitivity })
         : multiBand.allCandidates);
 
-      setPlayheadSeconds(0);
+      engine.seek(0);
+      playheadStore.set(0);
       setViewport(computeZoomedViewport(newDuration, 1, 0));
       setConfig((prev) => ({
         ...prev,
@@ -831,7 +810,8 @@ export function App() {
     if (epoch !== projectEpoch.current) return;
     if (newStems.length > 0) {
       const combined = [...stems, ...newStems];
-      rebuildCompositeFromStems(combined);
+      rebuildCompositeFromStems(combined, true);
+      setPlayStems(true);
       setConfig((prev) => ({ ...prev, songDurationSeconds: maxDuration }));
       publishAnalysis(combined, analysisMode);
       setMultitrackView(true);
@@ -840,32 +820,31 @@ export function App() {
     e.target.value = '';
   };
 
+  // The composite mix only feeds the master waveform, analysis and the saved project; playback
+  // uses the stems directly. Rebuilding it is expensive, so mixer moves are debounced.
+  const compositeTimerRef = useRef<number | null>(null);
+  useEffect(() => () => {
+    if (compositeTimerRef.current) window.clearTimeout(compositeTimerRef.current);
+  }, []);
   const rebuildCompositeFromStems = useCallback(
-    (currentStems: AudioStem[]) => {
-      if (currentStems.length === 0) return;
-      const sampleRate = currentStems[0]?.audioBuffer?.sampleRate || 44100;
-      const maxSamples = Math.max(...currentStems.map((s) => s.audioBuffer?.length || 0));
-      if (maxSamples === 0) return;
+    (currentStems: AudioStem[], immediate = false) => {
+      if (compositeTimerRef.current) window.clearTimeout(compositeTimerRef.current);
+      compositeTimerRef.current = null;
+      const rebuild = () => {
+        if (currentStems.length === 0) return;
+        const sampleRate = currentStems[0]?.audioBuffer?.sampleRate || 44100;
+        const maxSamples = Math.max(...currentStems.map((s) => s.audioBuffer?.length || 0));
+        if (maxSamples === 0) return;
 
-      const mixedData = mixStemsAudio(currentStems, maxSamples);
-      const peaks = extractWaveformPeaks(mixedData);
-      setMasterDetail(createWaveformDetail([mixedData], sampleRate));
-      setWaveformPeaks(peaks);
-
-      const wavBlob = audioSamplesToWavBlob(mixedData, sampleRate);
-      playbackBlob.current = wavBlob;
-      if (audioObjectUrlRef.current) {
-        URL.revokeObjectURL(audioObjectUrlRef.current);
-      }
-      const objUrl = URL.createObjectURL(wavBlob);
-      audioObjectUrlRef.current = objUrl;
-      if (!audioElRef.current) {
-        audioElRef.current = new Audio();
-      }
-      const currTime = playheadSecondsRef.current;
-      audioElRef.current.src = objUrl;
-      audioElRef.current.currentTime = currTime;
-      setAudioFileName(`Multi-Stem Mix (${currentStems.length} Stems)`);
+        const mixedData = mixStemsAudio(currentStems, maxSamples);
+        const peaks = extractWaveformPeaks(mixedData);
+        setMasterDetail(createWaveformDetail([mixedData], sampleRate));
+        setWaveformPeaks(peaks);
+        playbackBlob.current = audioSamplesToWavBlob(mixedData, sampleRate);
+        setAudioFileName(`Multi-Stem Mix (${currentStems.length} Stems)`);
+      };
+      if (immediate) rebuild();
+      else compositeTimerRef.current = window.setTimeout(rebuild, 400);
     },
     []
   );
@@ -1190,7 +1169,6 @@ export function App() {
     });
   }, [markers]);
 
-  const playheadViewportPct = timeToViewportPercent(playheadSeconds, viewport);
   const maxPanStart = Math.max(0, config.songDurationSeconds - viewport.visibleDurationSeconds);
 
   function makeProjectSnapshot(project: CueForgeProjectData): ProjectSnapshot {
@@ -1203,9 +1181,13 @@ export function App() {
     // Decode first: an invalid project must not partially replace the current one.
     const restoredStems = await Promise.all(snapshot.stems.map(unpackStem));
     let restoredDetail: WaveformDetail | undefined;
+    let restoredBuffer: AudioBuffer | null = null;
     if (snapshot.audio) {
       const context = new AudioContext();
-      try { restoredDetail = detailFromBuffer(await context.decodeAudioData(await snapshot.audio.arrayBuffer())); }
+      try {
+        restoredBuffer = await context.decodeAudioData(await snapshot.audio.arrayBuffer());
+        restoredDetail = detailFromBuffer(restoredBuffer);
+      }
       finally { await context.close(); }
     }
     if (cancelled()) return;
@@ -1213,13 +1195,11 @@ export function App() {
     projectEpoch.current++;
     cancelCountIn();
     setIsPlaying(false);
-    audioElRef.current?.pause();
-    if (audioObjectUrlRef.current) URL.revokeObjectURL(audioObjectUrlRef.current);
-    audioObjectUrlRef.current = snapshot.audio ? URL.createObjectURL(snapshot.audio) : null;
+    engine.pause();
+    if (compositeTimerRef.current) window.clearTimeout(compositeTimerRef.current);
+    setMasterBuffer(restoredBuffer);
+    setPlayStems(restoredStems.some((stem) => stem.audioBuffer));
     playbackBlob.current = snapshot.audio;
-    if (snapshot.audio) {
-      audioElRef.current = new Audio(audioObjectUrlRef.current!);
-    } else { audioElRef.current = null; }
     setProjectId(snapshot.id);
     setConfig(snapshot.project.config);
     setSmpteOffsetInput(formatSecondsToSmpte(snapshot.project.config.timecodeOffsetSeconds, snapshot.project.config.frameRate));
@@ -1238,7 +1218,7 @@ export function App() {
     setSelectedMarkerIds(new Set());
     setMetronomeEnabled(false);
     setCountInMode('off');
-    setPlayheadSeconds(0); playheadSecondsRef.current = 0;
+    engine.seek(0); playheadStore.set(0);
     setViewport(computeZoomedViewport(snapshot.project.config.songDurationSeconds, 1, 0));
     setIncludeCueAppearances(snapshot.options.includeCueAppearances);
     setBaseAppearancePoolId(snapshot.options.baseAppearancePoolId);
@@ -1339,6 +1319,7 @@ export function App() {
   });
 
   return (
+    <PlayheadContext.Provider value={playheadStore}>
     <div className="app-shell" aria-busy={projectBusy || !projectReady}>
       <ProjectManager open={projectsOpen} busy={projectBusy || isAnalyzingStems} currentId={projectId} name={config.songTitle}
         projects={projectList} status={projectError || projectStatus} onClose={() => setProjectsOpen(false)}
@@ -1391,7 +1372,6 @@ export function App() {
           handleTogglePlay={handleTogglePlay}
           isAnalyzingStems={isAnalyzingStems}
           isPlaying={isPlaying}
-          playheadTiming={playheadTiming}
           projectBusy={projectBusy}
           projectReady={projectReady}
           seekPlayheadTo={seekPlayheadTo}
@@ -1416,7 +1396,10 @@ export function App() {
         <WaveformTimeline
           beatGrid={beatGrid}
           cancelCountIn={cancelCountIn}
-          canvasRef={canvasRef}
+          beginScrub={beginScrub}
+          endScrub={endScrub}
+          masterDetail={masterDetail}
+          waveformPeaks={waveformPeaks}
           compiledByMarkerId={compiledByMarkerId}
           config={config}
           countInMode={countInMode}
@@ -1425,8 +1408,6 @@ export function App() {
           dragPointerRef={dragPointerRef}
           markers={markers}
           multitrackView={multitrackView}
-          playheadSeconds={playheadSeconds}
-          playheadViewportPct={playheadViewportPct}
           seekPlayheadTo={seekPlayheadTo}
           setDraggingMarkerState={setDraggingMarkerState}
           setViewport={setViewport}
@@ -1440,10 +1421,10 @@ export function App() {
           waveformContainerRef={waveformContainerRef}
         />
 
-<details className="disclosure timeline-options"><summary>Timeline tools <span>Tempo, zoom & sync</span></summary><div className="disclosure-content">          <TimecodeReadout config={config} playheadTiming={playheadTiming} />
+<details className="disclosure timeline-options"><summary>Timeline tools <span>Tempo, zoom & sync</span></summary><div className="disclosure-content">          <TimecodeReadout config={config} />
 
         {/* Real-Time Virtual Cue Trigger Simulator (Cue Status Monitor HUD) */}
-        <CueMonitorHud cueMonitorStatus={cueMonitorStatus} isPlaying={isPlaying} />
+        <CueMonitorHud cues={compiledShow.cues} markers={markers} frameRate={config.frameRate} isPlaying={isPlaying} />
 
         <TempoBar
           bpm={bpm}
@@ -1544,7 +1525,6 @@ export function App() {
               handleToggleStemMute={handleToggleStemMute}
               handleToggleStemSolo={handleToggleStemSolo}
               isAnalyzingStems={isAnalyzingStems}
-              playheadSeconds={playheadSeconds}
               seekPlayheadTo={seekPlayheadTo}
               setActiveTab={setActiveTab}
               setStems={setStems}
@@ -1633,5 +1613,6 @@ export function App() {
         />
       </div>
     </div>
+    </PlayheadContext.Provider>
   );
 }

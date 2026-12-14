@@ -252,3 +252,27 @@ export function shouldIgnoreGlobalShortcut(
   return false;
 }
 
+
+/**
+ * Page-style follow during playback: when the playhead runs past `edge` of a zoomed view
+ * it turns the page so the playhead sits at `lead` again. It only reacts to the playhead
+ * crossing the edge from inside the view, so panning away while playing is respected.
+ */
+export function followPlayheadViewport(
+  viewport: TimelineViewport,
+  previousSeconds: number,
+  currentSeconds: number,
+  songDurationSeconds: number,
+  edge = 0.9,
+  lead = 0.1
+): TimelineViewport | null {
+  const visible = viewport.visibleDurationSeconds;
+  if (!(visible > 0) || visible >= songDurationSeconds - 1e-3) return null;
+  const turnAt = viewport.startSeconds + visible * edge;
+  const wasInside = previousSeconds >= viewport.startSeconds && previousSeconds < turnAt;
+  if (!wasInside || currentSeconds < turnAt) return null;
+  const maxStart = Math.max(0, songDurationSeconds - visible);
+  const startSeconds = Math.max(0, Math.min(maxStart, currentSeconds - visible * lead));
+  if (Math.abs(startSeconds - viewport.startSeconds) < 1e-4) return null;
+  return { ...viewport, startSeconds };
+}

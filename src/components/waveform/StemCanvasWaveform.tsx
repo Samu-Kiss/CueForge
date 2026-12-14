@@ -1,20 +1,26 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useMemo, useRef } from 'react';
 import { useCanvasResize } from './useCanvasResize';
+import { PlayheadCursor } from '../playback/PlayheadCursor';
 
 export function StemCanvasWaveform({
   peaks,
   color,
-  playheadFraction,
+  songDurationSeconds,
   onSeekFraction,
 }: {
   peaks: number[];
   color: string;
-  playheadFraction: number;
+  songDurationSeconds: number;
   onSeekFraction: (fraction: number) => void;
 }) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const canvasRevision = useCanvasResize(canvasRef);
+  const fullSong = useMemo(
+    () => ({ startSeconds: 0, visibleDurationSeconds: songDurationSeconds, zoomFactor: 1 }),
+    [songDurationSeconds]
+  );
 
+  // The waveform is static; the playhead is a separate layer that moves on its own.
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
@@ -33,20 +39,13 @@ export function StemCanvasWaveform({
 
     const barWidth = width / peaks.length;
     ctx.fillStyle = color;
+    ctx.beginPath();
     for (let i = 0; i < peaks.length; i++) {
-      const p = peaks[i];
-      const barH = Math.max(2, p * height * 0.9);
-      const x = i * barWidth;
-      const y = (height - barH) / 2;
-      ctx.fillRect(x, y, Math.max(1, barWidth - 0.4), barH);
+      const barH = Math.max(2, peaks[i] * height * 0.9);
+      ctx.rect(i * barWidth, (height - barH) / 2, Math.max(1, barWidth - 0.4), barH);
     }
-
-    if (playheadFraction >= 0 && playheadFraction <= 1) {
-      const px = playheadFraction * width;
-      ctx.fillStyle = '#ffffff';
-      ctx.fillRect(px - 1, 0, 2, height);
-    }
-  }, [peaks, color, playheadFraction, canvasRevision]);
+    ctx.fill();
+  }, [peaks, color, canvasRevision]);
 
   const handleClick = (e: React.MouseEvent<HTMLCanvasElement>) => {
     const rect = e.currentTarget.getBoundingClientRect();
@@ -63,6 +62,7 @@ export function StemCanvasWaveform({
         onClick={handleClick}
         title="Click to jump playhead to this position"
       />
+      <PlayheadCursor viewport={fullSong} />
     </div>
   );
 }

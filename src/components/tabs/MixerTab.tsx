@@ -20,7 +20,6 @@ export interface MixerTabProps {
   handleToggleStemMute: (stemId: string) => void;
   handleToggleStemSolo: (stemId: string) => void;
   isAnalyzingStems: boolean;
-  playheadSeconds: number;
   seekPlayheadTo: (targetSeconds: number, ensureVisible?: boolean) => void;
   setActiveTab: Dispatch<SetStateAction<ActiveTab>>;
   setStems: Dispatch<SetStateAction<AudioStem[]>>;
@@ -28,7 +27,7 @@ export interface MixerTabProps {
   stems: AudioStem[];
 }
 
-export function MixerTab({ analysisMode, config, handlePromoteAllStemCandidates, handlePromoteStemCandidates, handleRemoveStem, handleStemTypeChange, handleStemUpload, handleStemVolumeChange, handleToggleStemMute, handleToggleStemSolo, isAnalyzingStems, playheadSeconds, seekPlayheadTo, setActiveTab, setStems, stagedCandidates, stems }: MixerTabProps) {
+export function MixerTab({ analysisMode, config, handlePromoteAllStemCandidates, handlePromoteStemCandidates, handleRemoveStem, handleStemTypeChange, handleStemUpload, handleStemVolumeChange, handleToggleStemMute, handleToggleStemSolo, isAnalyzingStems, seekPlayheadTo, setActiveTab, setStems, stagedCandidates, stems }: MixerTabProps) {
   return (
     <div>
       <div
@@ -302,11 +301,7 @@ export function MixerTab({ analysisMode, config, handlePromoteAllStemCandidates,
               <StemCanvasWaveform
                 peaks={stem.waveformPeaks}
                 color={stem.color}
-                playheadFraction={
-                  config.songDurationSeconds > 0
-                    ? playheadSeconds / config.songDurationSeconds
-                    : 0
-                }
+                songDurationSeconds={config.songDurationSeconds}
                 onSeekFraction={(frac) =>
                   seekPlayheadTo(frac * config.songDurationSeconds, true)
                 }
