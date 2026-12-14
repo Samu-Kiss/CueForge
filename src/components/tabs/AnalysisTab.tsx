@@ -49,7 +49,7 @@ export function AnalysisTab({ analysisMessage, analysisMode, analysisSensitivity
                     }}
                   >
                     <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', maxWidth: '680px' }}>
-                      Structure finds beats, bars and song sections (intro, verse, chorus…) with ML models, then suggests builds, drops and breakdowns on that grid. With stems loaded it compares the stems instead. Accents finds individual attacks. Review before confirming.
+                      Structure finds beats, bars and song sections (intro, verse, chorus…) with ML models, then suggests builds, drops and breakdowns on that grid. With stems loaded, the stems sharpen drops, builds and whether a part is rhythmic, melodic or sung. Accents finds individual attacks. Review before confirming.
                     </div>
 
                     <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>

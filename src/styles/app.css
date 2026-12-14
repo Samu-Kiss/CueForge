@@ -1470,3 +1470,74 @@ table.cue-table thead th { padding-top: 8px; padding-bottom: 8px; }
   .marker-tools:not([open]) { display: inline-block; margin: 0 18px 6px 0; }
   .detail-toggle { padding-bottom: 6px; }
 }
+
+/* ---------- Song analysis: progress overlay ---------- */
+.analysis-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding: 24px 16px;
+  background: rgba(5, 7, 12, 0.45);
+  cursor: progress;
+}
+.analysis-card {
+  width: min(440px, 100%);
+  padding: 16px 18px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 10px;
+  background: var(--bg-panel-elevated);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5);
+  cursor: default;
+}
+.analysis-card-head { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; }
+.analysis-card-head h2 { margin: 0; font-size: 0.95rem; font-weight: 600; flex: 1; }
+.analysis-elapsed { color: var(--text-secondary); font-size: 0.8rem; }
+.analysis-steps { list-style: none; margin: 0 0 12px; padding: 0; display: grid; gap: 8px; }
+.analysis-step { display: grid; grid-template-columns: 18px 1fr auto; align-items: center; gap: 8px; font-size: 0.82rem; color: var(--text-muted); }
+.analysis-step.is-active { color: var(--text-primary); }
+.analysis-step.is-done { color: var(--text-secondary); }
+.analysis-step.is-done .analysis-step-icon { color: var(--accent-green); }
+.analysis-step-icon { display: inline-flex; width: 18px; height: 18px; align-items: center; justify-content: center; }
+.analysis-step.is-pending .analysis-step-icon::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: var(--border-subtle); }
+.analysis-step-result { font-size: 0.75rem; color: var(--text-secondary); }
+.analysis-step-bar { grid-column: 2 / 4; height: 4px; border-radius: 2px; background: var(--bg-input); overflow: hidden; }
+.analysis-step-bar > span { display: block; height: 100%; background: var(--accent-ma3); transition: width 200ms ease-out; }
+.analysis-detail { margin: 0 0 4px; font-size: 0.8rem; color: var(--text-primary); }
+.analysis-hint { margin: 0 0 12px; font-size: 0.75rem; color: var(--text-muted); }
+.spin { animation: analysisSpin 900ms linear infinite; }
+@keyframes analysisSpin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) {
+  .spin { animation: none; }
+  .analysis-step-bar > span { transition: none; }
+}
+
+/* ---------- Song analysis: timeline sections and suggested cues ---------- */
+.section-strip { position: absolute; left: 0; right: 0; bottom: 0; height: 18px; z-index: 3; pointer-events: none; }
+.section-band {
+  position: absolute; top: 0; bottom: 0; padding: 0 6px; overflow: hidden;
+  border: 0; border-left: 2px solid var(--band); border-radius: 0;
+  background: color-mix(in srgb, var(--band) 28%, transparent);
+  color: var(--text-primary); font-size: 0.66rem; font-weight: 600; text-align: left; white-space: nowrap;
+  pointer-events: auto; cursor: pointer;
+}
+.section-band:hover, .section-band:focus-visible { background: color-mix(in srgb, var(--band) 45%, transparent); }
+.ghost-pin {
+  position: absolute; top: 0; bottom: 18px; width: 0; z-index: 4;
+  border-left: 1.5px dashed rgba(241, 245, 249, 0.55);
+}
+.ghost-pin:hover, .ghost-pin:focus-within { z-index: 19; border-left-color: var(--accent-ma3); }
+.ghost-pin-flag {
+  position: absolute; bottom: 4px; left: 2px; display: flex; align-items: center;
+  border: 1px dashed rgba(241, 245, 249, 0.55); border-radius: 0 4px 4px 0;
+  background: rgba(11, 14, 20, 0.82); white-space: nowrap;
+}
+.ghost-pin-label { border: 0; background: none; color: var(--text-primary); font-size: 0.66rem; font-weight: 600; padding: 2px 6px; cursor: pointer; }
+.ghost-pin-action { display: none; border: 0; background: none; padding: 2px 4px; cursor: pointer; color: var(--text-secondary); }
+.ghost-pin:hover .ghost-pin-action, .ghost-pin:focus-within .ghost-pin-action { display: inline-flex; }
+.ghost-pin-action.is-confirm:hover, .ghost-pin-action.is-confirm:focus-visible { color: var(--accent-green); }
+.ghost-pin-action.is-dismiss:hover, .ghost-pin-action.is-dismiss:focus-visible { color: var(--accent-red); }
+.ghost-pin-label { max-width: 96px; overflow: hidden; text-overflow: ellipsis; }
+.ghost-pin:hover .ghost-pin-label, .ghost-pin:focus-within .ghost-pin-label { max-width: none; }

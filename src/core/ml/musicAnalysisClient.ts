@@ -4,12 +4,13 @@
 import { BeatGridPoint } from '../../types/cueforge';
 import { TransientCandidate } from '../multiBandAnalysis';
 import { BEAT_THIS_SR } from './beatThisFrontend';
-import type { AnalysisProgress, SongAnalysis } from './musicAnalysis';
+import type { AnalysisProgress, PartialSongAnalysis, SongAnalysis } from './musicAnalysis';
 import type { DownloadProgress } from './modelStore';
 import type { WorkerRequest, WorkerResponse } from './musicAnalysis.worker';
 import type { SongEvent, SongSection } from './songStructure';
 
-export type { SongAnalysis } from './musicAnalysis';
+export type { PartialSongAnalysis, SongAnalysis } from './musicAnalysis';
+export type { SongSection } from './songStructure';
 export { MODEL_ATTRIBUTION, withSensitivity } from './musicAnalysis';
 export { mixStems, refineWithStems, type StemInput } from './stemFusion';
 
@@ -40,6 +41,13 @@ export async function resampleForAnalysis(buffer: AudioBuffer): Promise<Float32A
 }
 
 let worker: Worker | null = null;
+let cancelCurrent: (() => void) | null = null;
+
+/** Stop the running analysis. The models stay cached, so the next run only reloads them from disk. */
+export function cancelSongAnalysis() {
+  cancelCurrent?.();
+  cancelCurrent = null;
+}
 let nextId = 1;
 
 function getWorker(): Worker {
@@ -50,7 +58,7 @@ function getWorker(): Worker {
 /** Analyse a decoded song. Models download on first use (about 190 MB) and are cached by the browser. */
 export async function analyzeSongWithModels(
   buffer: AudioBuffer,
-  options: { sensitivity?: number; onStatus?: (status: MusicAnalysisStatus) => void } = {},
+  options: { sensitivity?: number; onStatus?: (status: MusicAnalysisStatus) => void; onPartial?: (partial: PartialSongAnalysis) => void } = {},
 ): Promise<SongAnalysis & { backend: string }> {
   const started = performance.now();
   const elapsed = () => `${((performance.now() - started) / 1000).toFixed(1)} s`;
@@ -89,6 +97,8 @@ export async function analyzeSongWithModels(
         if (all.every((p) => p.phase === 'connecting')) status({ phase: 'connecting' });
         else status({ phase: 'downloading', loaded: all.reduce((s, p) => s + p.loaded, 0), total: all.reduce((s, p) => s + p.total, 0) });
         if (message.progress.phase !== 'downloading') log(`${message.progress.model}: ${message.progress.phase} (${elapsed()})`);
+      } else if (message.type === 'partial') {
+        options.onPartial?.(message.partial);
       } else if (message.type === 'loading-models') {
         log(`models downloaded, starting inference engine (${elapsed()})`);
         status({ phase: 'loading-models' });
@@ -117,6 +127,13 @@ export async function analyzeSongWithModels(
     };
     w.addEventListener('message', onMessage);
     w.addEventListener('error', onError);
+    cancelCurrent = () => {
+      finish();
+      worker?.terminate();
+      worker = null;
+      log(`cancelled after ${elapsed()}`);
+      reject(new AnalysisSuperseded('Analysis cancelled.'));
+    };
     arm();
     const request: WorkerRequest = { type: 'analyze', id, wave, sensitivity: options.sensitivity ?? 0.5 };
     w.postMessage(request, [wave.buffer]);
@@ -124,7 +141,7 @@ export async function analyzeSongWithModels(
 }
 
 /** The analysed grid as the app's (unconfirmed, never exported) beat grid, with local tempo per beat. */
-export function toBeatGridPoints(analysis: SongAnalysis): BeatGridPoint[] {
+export function toBeatGridPoints(analysis: Pick<SongAnalysis, 'grid' | 'bpm'>): BeatGridPoint[] {
   const grid = analysis.grid;
   return grid.map((point, i) => {
     const prev = grid[i - 1]?.time ?? point.time;

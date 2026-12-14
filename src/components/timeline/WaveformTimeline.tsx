@@ -1,4 +1,4 @@
-import type { MutableRefObject, Dispatch, SetStateAction } from 'react';
+import type { MutableRefObject, Dispatch, ReactNode, SetStateAction } from 'react';
 import { BeatGridPoint, ExportConfiguration, Marker } from '../../types/cueforge';
 import { CountInMode, getCountInBeatInfo } from '../../core/countIn';
 import { AudioStem } from '../../core/stemManager';
@@ -32,9 +32,11 @@ export interface WaveformTimelineProps {
   updateMarker: (id: string, patch: Partial<Marker>) => void;
   viewport: TimelineViewport;
   waveformContainerRef: MutableRefObject<HTMLDivElement | null>;
+  /** Analysis sections and suggested cues drawn over the waveform. */
+  suggestionLayer?: ReactNode;
 }
 
-export function WaveformTimeline({ beatGrid, cancelCountIn, canvasRef, compiledByMarkerId, config, countInMode, countInState, draggingMarkerState, dragPointerRef, markers, multitrackView, playheadSeconds, playheadViewportPct, seekPlayheadTo, setDraggingMarkerState, setViewport, showBeatGridOverlay, snapToBeatGrid, stems, suppressNextWaveformClickRef, timeSignature, updateMarker, viewport, waveformContainerRef }: WaveformTimelineProps) {
+export function WaveformTimeline({ beatGrid, cancelCountIn, canvasRef, compiledByMarkerId, config, countInMode, countInState, draggingMarkerState, dragPointerRef, markers, multitrackView, playheadSeconds, playheadViewportPct, seekPlayheadTo, setDraggingMarkerState, setViewport, showBeatGridOverlay, snapToBeatGrid, stems, suppressNextWaveformClickRef, timeSignature, updateMarker, viewport, waveformContainerRef, suggestionLayer }: WaveformTimelineProps) {
   return (
     <>
     {/* Waveform Canvas with Interactive Confirmed Marker Flags */}
@@ -97,6 +99,8 @@ export function WaveformTimeline({ beatGrid, cancelCountIn, canvasRef, compiledB
       ) : (
         <canvas ref={canvasRef} className="waveform-canvas" />
       )}
+
+      {suggestionLayer}
 
       {/* Confirmed Markers Overlay — Rendered in stable ID order to preserve pointer capture during drag */}
       {markers.map((m) => {

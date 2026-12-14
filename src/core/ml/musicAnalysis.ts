@@ -40,7 +40,13 @@ export interface AnalyzeSongOptions {
   /** LinkSeg peak-picking half-window in seconds; smaller gives more sections (default 8). */
   sectionWindowSeconds?: number;
   onProgress?: (p: AnalysisProgress) => void;
+  /** Early results, so the UI can show the grid before sections are ready. */
+  onPartial?: (partial: PartialSongAnalysis) => void;
 }
+
+export type PartialSongAnalysis =
+  | { stage: 'beats'; bpm: number; beatsPerBar: number; grid: GridBeat[] }
+  | { stage: 'sections'; sections: { start: number; end: number; label: string }[] };
 
 export async function runLinkSeg(wave22k: Float32Array, beats: number[], run: LinkSegRunner, windowSeconds = 8) {
   const duration = wave22k.length / BEAT_THIS_SR;
@@ -70,9 +76,11 @@ export async function analyzeSong(
   const period = estimateBeatPeriod(beats);
   const bpm = period > 0 ? Number((60 / period).toFixed(2)) : 0;
   const { grid, beatsPerBar, downbeats } = buildBeatGrid(beats, tracked.downbeatLogits, durationSeconds);
+  options.onPartial?.({ stage: 'beats', bpm, beatsPerBar, grid });
 
   progress({ stage: 'sections', fraction: 0 });
   const rawSections = await runLinkSeg(wave22k, beats, runLinkSegModel, options.sectionWindowSeconds ?? 8);
+  options.onPartial?.({ stage: 'sections', sections: rawSections });
 
   progress({ stage: 'events', fraction: 0 });
   const bars = normaliseBarFeatures(computeBarFeatures(spect, frames, barsFromBeats(grid.map((g) => g.time), downbeats, durationSeconds, beatsPerBar)));

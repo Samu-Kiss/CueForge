@@ -71,7 +71,9 @@ import {
   promoteBeatGridPointToMarker,
 } from './core/audioAnalysis';
 import {
+  AnalysisSuperseded,
   analyzeSongWithModels,
+  cancelSongAnalysis,
   describeStatus,
   mixStems,
   refineWithStems,
@@ -81,6 +83,8 @@ import {
   toStructureCandidates,
   withSensitivity,
 } from './core/ml/musicAnalysisClient';
+import { AnalysisProgressOverlay, AnalysisRunState } from './components/analysis/AnalysisProgressOverlay';
+import { SuggestionLayer, TimelineSection } from './components/timeline/SuggestionLayer';
 import {
   TimelineViewport,
   clampMarkerTime,
@@ -176,6 +180,9 @@ export function App() {
   // What the cached analysis was computed from: the uploaded song, or a set of stem ids.
   const songAnalysisSourceRef = useRef<string>('');
   const modelRunRef = useRef(0);
+  // Blocking progress panel while stems import and the models run; null when idle.
+  const [analysisRun, setAnalysisRun] = useState<AnalysisRunState | null>(null);
+  const [songSections, setSongSections] = useState<TimelineSection[]>([]);
 
   // Multi-Stem Audio Workspace
   const [stems, setStems] = useState<AudioStem[]>([]);
@@ -778,10 +785,10 @@ export function App() {
         decoded.sampleRate,
         { sensitivity: analysisSensitivity }
       );
-      setStagedCandidates(analysisMode === 'structure'
-        ? analyzeStructure([masterAnalysisStem(decoded)], { bpm: analysis.estimatedBpm, beats: timeSignature.beats, unit: timeSignature.unit, sensitivity: analysisSensitivity })
-        : multiBand.allCandidates);
+      // Structure suggestions come from the models (with a basic fallback if they fail).
+      setStagedCandidates(analysisMode === 'structure' ? [] : multiBand.allCandidates);
       songAnalysisRef.current = null;
+      setSongSections([]);
       void runModelAnalysis(decoded, epoch, analysisMode, [], 'song');
 
       setPlayheadSeconds(0);
@@ -811,9 +818,11 @@ export function App() {
     const epoch = projectEpoch.current;
 
     let maxDuration = config.songDurationSeconds;
+    setAnalysisRun({ startedAt: Date.now(), importing: { done: 0, total: files.length }, status: null });
 
     for (let i = 0; i < files.length; i++) {
       const file = files[i];
+      setAnalysisRun((prev) => prev && { ...prev, importing: { done: i, total: files.length } });
       try {
         const arrayBuffer = await file.arrayBuffer();
         const decoded = await audioCtx.decodeAudioData(arrayBuffer);
@@ -846,16 +855,18 @@ export function App() {
       }
     }
 
+    e.target.value = '';
+    if (epoch !== projectEpoch.current || newStems.length === 0 || analysisMode !== 'structure') setAnalysisRun(null);
     if (epoch !== projectEpoch.current) return;
     if (newStems.length > 0) {
       const combined = [...stems, ...newStems];
       rebuildCompositeFromStems(combined);
       setConfig((prev) => ({ ...prev, songDurationSeconds: maxDuration }));
-      publishAnalysis(combined, analysisMode);
+      setViewport(computeZoomedViewport(maxDuration, 1, 0));
       setMultitrackView(true);
-      setActiveTab('stems');
+      setActiveTab(analysisMode === 'structure' ? 'candidate-shelf' : 'stems');
+      publishAnalysis(combined, analysisMode);
     }
-    e.target.value = '';
   };
 
   const rebuildCompositeFromStems = useCallback(
@@ -942,34 +953,79 @@ export function App() {
     setBeatGrid(toBeatGridPoints(analysis));
     if (analysis.bpm > 0) setBpm(Math.round(analysis.bpm * 10) / 10);
     setTimeSignature({ beats: analysis.beatsPerBar, unit: 4 });
+    setSongSections(analysis.sections);
     if (mode !== 'structure') return;
     const candidates = toStructureCandidates(analysis).filter((candidate) => !reviewedCandidateIds.current.has(candidate.id));
     setStagedCandidates(candidates);
     setSourceFilter('all'); setBandFilter('all');
     const source = stemList.length ? ` · refined with ${stemList.length} stems` : '';
-    setAnalysisMessage(`${candidates.length} section suggestions · ${analysis.bpm.toFixed(1)} BPM, ${analysis.beatsPerBar}/4${source} · confirmed markers unchanged`);
+    setAnalysisMessage(`${candidates.length} suggestions · ${analysis.bpm.toFixed(1)} BPM, ${analysis.beatsPerBar}/4${source}. Confirm ✓ or dismiss ✕ each one here or on the timeline; only confirmed cues are exported.`);
   }
 
   async function runModelAnalysis(buffer: AudioBuffer, epoch: number, mode: AnalysisMode, stemList: AudioStem[], source: string) {
     const run = ++modelRunRef.current;
     const current = () => run === modelRunRef.current && epoch === projectEpoch.current;
-    setAnalysisMessage('Preparing beat and structure models…');
+    setAnalysisMessage('Analyzing beats and structure…');
+    setAnalysisRun((prev) => ({
+      startedAt: prev?.startedAt ?? Date.now(),
+      importing: prev?.importing && { done: prev.importing.total, total: prev.importing.total },
+      status: null,
+    }));
     try {
       const analysis = await analyzeSongWithModels(buffer, {
         sensitivity: analysisSensitivity,
-        onStatus: (status) => { if (current()) setAnalysisMessage(describeStatus(status)); },
+        onStatus: (status) => {
+          if (!current()) return;
+          setAnalysisMessage(describeStatus(status));
+          setAnalysisRun((prev) => prev && { ...prev, status });
+        },
+        onPartial: (partial) => {
+          if (!current()) return;
+          if (partial.stage === 'beats') {
+            setBeatGrid(toBeatGridPoints(partial));
+            if (partial.bpm > 0) setBpm(Math.round(partial.bpm * 10) / 10);
+            setTimeSignature({ beats: partial.beatsPerBar, unit: 4 });
+            setShowBeatGridOverlay(true);
+            setAnalysisRun((prev) => prev && { ...prev, bpm: partial.bpm, beatsPerBar: partial.beatsPerBar });
+          } else {
+            setSongSections(partial.sections);
+            setAnalysisRun((prev) => prev && { ...prev, sections: partial.sections.filter((x) => x.label !== 'Silence').length });
+          }
+        },
       });
       if (!current()) return;
       songAnalysisRef.current = analysis;
       songAnalysisSourceRef.current = source;
       applySongAnalysis(analysis, mode, stemList);
+      if (mode === 'structure') setActiveTab('candidate-shelf');
     } catch (error) {
+      if (error instanceof AnalysisSuperseded || !current()) return;
       console.error('Model analysis failed:', error);
-      if (current()) {
-        setAnalysisMessage('Beat and structure models unavailable, showing basic suggestions. ' + (error instanceof Error ? error.message : ''));
+      // Fall back to the basic energy-based suggestions so the user still gets something.
+      if (mode === 'structure') {
+        const inputs = stemList.length ? stemList : [masterAnalysisStem(buffer)];
+        const pending = (candidate: TransientCandidate) => !reviewedCandidateIds.current.has(candidate.id);
+        setStagedCandidates(analyzeStructure(inputs, { bpm, beats: timeSignature.beats, unit: timeSignature.unit, sensitivity: analysisSensitivity }).filter(pending));
       }
+      setAnalysisMessage('Beat and structure models unavailable, showing basic suggestions. ' + (error instanceof Error ? error.message : ''));
+    } finally {
+      if (run === modelRunRef.current) setAnalysisRun(null);
     }
   }
+
+  const handleCancelAnalysis = () => {
+    modelRunRef.current++;
+    cancelSongAnalysis();
+    setAnalysisRun(null);
+    setAnalysisMessage('Analysis stopped. Use "Analyze again" to restart it.');
+  };
+
+  const confirmSuggestion = (id: string) => {
+    const candidate = stagedCandidates.find((c) => c.id === id);
+    if (!candidate) return;
+    setMarkers((prev) => [...prev, promoteCandidateToMarker(candidate)]);
+    removeCandidates(new Set([id]));
+  };
 
   /** Structure with stems: the models run on the plain sum of the stems, then the stems refine the result. */
   async function runStemModelAnalysis(stemList: AudioStem[]) {
@@ -993,7 +1049,10 @@ export function App() {
   function publishAnalysis(inputs: AudioStem[], mode: AnalysisMode, masterOnly = false) {
     const pending = (candidate: TransientCandidate) => !reviewedCandidateIds.current.has(candidate.id);
     const updated = inputs.map((stem) => ({ ...stem, candidates: mode === 'accents' ? analyzeStem(stem, analysisSensitivity).filter(pending) : [] }));
-    const candidates = mode === 'structure'
+    // With stems in structure mode the models produce the suggestions (see runStemModelAnalysis).
+    const viaModels = mode === 'structure' && !masterOnly && inputs.length > 0 && typeof AudioBuffer !== 'undefined';
+    const candidates = viaModels ? []
+      : mode === 'structure'
       ? analyzeStructure(inputs, { bpm, beats: timeSignature.beats, unit: timeSignature.unit, sensitivity: analysisSensitivity }).filter(pending)
       : updated.flatMap((stem) => stem.candidates);
     if (!masterOnly) setStems(updated);
@@ -1001,7 +1060,7 @@ export function App() {
     setSourceFilter('all'); setBandFilter('all');
     setAnalysisMessage(candidates.length + (mode === 'structure' ? ' section suggestions · confirmed markers unchanged' : ' accent suggestions · confirmed markers unchanged'));
     // Quick stem-only suggestions show first; the model-based ones replace them when ready.
-    if (mode === 'structure' && !masterOnly && inputs.length && typeof AudioBuffer !== 'undefined') void runStemModelAnalysis(inputs);
+    if (viaModels) void runStemModelAnalysis(inputs);
   }
 
   const handleStemTypeChange = (stemId: string, newType: StemType) => {
@@ -1024,8 +1083,8 @@ export function App() {
         try {
           const buffer = await context.decodeAudioData(await playbackBlob.current.arrayBuffer());
           if (epoch === projectEpoch.current) {
-            publishAnalysis([masterAnalysisStem(buffer)], mode, true);
             if (mode === 'structure') await runModelAnalysis(buffer, epoch, mode, [], 'song');
+            else publishAnalysis([masterAnalysisStem(buffer)], mode, true);
           }
         } finally { await context.close(); }
       }
@@ -1296,6 +1355,8 @@ export function App() {
     setMasterDetail(restoredDetail);
     projectEpoch.current++;
     songAnalysisRef.current = null;
+    setSongSections([]);
+    setAnalysisRun(null);
     cancelCountIn();
     setIsPlaying(false);
     audioElRef.current?.pause();
@@ -1424,7 +1485,7 @@ export function App() {
   });
 
   return (
-    <div className="app-shell" aria-busy={projectBusy || !projectReady}>
+    <div className="app-shell" aria-busy={projectBusy || !projectReady || !!analysisRun}>
       <ProjectManager open={projectsOpen} busy={projectBusy || isAnalyzingStems} currentId={projectId} name={config.songTitle}
         projects={projectList} status={projectError || projectStatus} onClose={() => setProjectsOpen(false)}
         onRename={(name) => setConfig((prev) => ({ ...prev, songTitle: name }))}
@@ -1523,6 +1584,16 @@ export function App() {
           updateMarker={updateMarker}
           viewport={viewport}
           waveformContainerRef={waveformContainerRef}
+          suggestionLayer={
+            <SuggestionLayer
+              sections={songSections}
+              suggestions={analysisMode === 'structure' ? stagedCandidates : []}
+              viewport={viewport}
+              onConfirm={confirmSuggestion}
+              onDismiss={(id) => removeCandidates(new Set([id]))}
+              onSeek={(t) => seekPlayheadTo(t)}
+            />
+          }
         />
 
 <details className="disclosure timeline-options"><summary>Timeline tools <span>Tempo, zoom & sync</span></summary><div className="disclosure-content">          <TimecodeReadout config={config} playheadTiming={playheadTiming} />
@@ -1717,6 +1788,7 @@ export function App() {
           smpteOffsetInput={smpteOffsetInput}
         />
       </div>
+      {analysisRun && <AnalysisProgressOverlay run={analysisRun} onCancel={handleCancelAnalysis} />}
     </div>
   );
 }

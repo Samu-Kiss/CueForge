@@ -1,13 +1,14 @@
 // Runs the ML song analysis off the main thread. Model sessions are created once per worker.
 
 import * as ort from 'onnxruntime-web/webgpu';
-import { analyzeSong, AnalysisProgress, SongAnalysis } from './musicAnalysis';
+import { analyzeSong, AnalysisProgress, PartialSongAnalysis, SongAnalysis } from './musicAnalysis';
 import { DownloadProgress, getModelBytes, ModelId } from './modelStore';
 
 export type WorkerRequest = { type: 'analyze'; id: number; wave: Float32Array; sensitivity: number };
 export type WorkerResponse =
   | { type: 'download'; id: number; progress: DownloadProgress }
   | { type: 'loading-models'; id: number }
+  | { type: 'partial'; id: number; partial: PartialSongAnalysis }
   | { type: 'progress'; id: number; progress: AnalysisProgress; backend?: string }
   | { type: 'result'; id: number; analysis: SongAnalysis; backend: string }
   | { type: 'error'; id: number; message: string; superseded?: boolean };
@@ -71,7 +72,7 @@ async function handle(request: WorkerRequest) {
         const out = await seg.session.run({ mel: new ort.Tensor('float32', mel, [count, 1, 64, 64]) });
         return { bound: out.bound.data as Float32Array, label: out.label.data as Float32Array };
       },
-      { sensitivity: request.sensitivity, onProgress: (progress) => { check(); post({ type: 'progress', id, progress, backend: beat.backend }); } },
+      { sensitivity: request.sensitivity, onPartial: (partial) => post({ type: 'partial', id, partial }), onProgress: (progress) => { check(); post({ type: 'progress', id, progress, backend: beat.backend }); } },
     );
     post({ type: 'result', id, analysis, backend: beat.backend });
   } catch (error) {
