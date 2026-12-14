@@ -217,8 +217,8 @@ export function ShowSettingsPanel({ baseAppearancePoolId, config, downloadFile, 
                       }))
                     }
                   >
-                    <option value="Go+">Go+ with Explicit CueDestination (Default)</option>
-                    <option value="Goto(Status)">Goto(Status) — Advanced Status Tracking</option>
+                    <option value="Goto(Status)">Goto with Explicit CueDestination (Default)</option>
+                    <option value="Go+">Go+ with Explicit CueDestination</option>
                   </select>
                   <span className="field-hint">
                     Target-specific events ensure the right cue triggers even when scrubbing timeline.

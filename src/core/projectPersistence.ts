@@ -268,7 +268,7 @@ export function sanitizeExportConfiguration(raw: unknown): ExportConfiguration {
     raw.executionMode as TimecodeExecutionMode
   )
     ? (raw.executionMode as TimecodeExecutionMode)
-    : 'Go+';
+    : 'Goto(Status)';
 
   const allowOverwriteExistingObjects =
     typeof raw.allowOverwriteExistingObjects === 'boolean'

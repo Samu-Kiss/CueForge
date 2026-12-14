@@ -182,7 +182,7 @@ export function App() {
     timecodeOffsetSeconds: initialSavedProject?.config?.timecodeOffsetSeconds ?? 3600, // 01:00:00:00
     latencyCompensationMs: initialSavedProject?.config?.latencyCompensationMs ?? 0,
     globalEventFadeOverrideSeconds: initialSavedProject?.config?.globalEventFadeOverrideSeconds,
-    executionMode: initialSavedProject?.config?.executionMode ?? 'Go+',
+    executionMode: initialSavedProject?.config?.executionMode ?? 'Goto(Status)',
     allowOverwriteExistingObjects: initialSavedProject?.config?.allowOverwriteExistingObjects ?? false,
     ma3DataPoolName: initialSavedProject?.config?.ma3DataPoolName ?? 'Default',
     songDurationSeconds: initialSavedProject?.config?.songDurationSeconds ?? defaultDemo.durationSeconds,

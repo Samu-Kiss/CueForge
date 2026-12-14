@@ -70,8 +70,8 @@ export type TimecodeFrameRate = 24 | 25 | 29.97 | 30;
 
 /**
  * Timecode execution mode.
- * - 'Go+': Default target-specific Go+ action (`Go+` with explicit `CueDestination`).
- * - 'Goto(Status)': Optional advanced execution mode (`Goto` with status tracking).
+ * - 'Goto(Status)': Default. Each event jumps straight to its cue (`Goto` with explicit `CueDestination`).
+ * - 'Go+': `Go+` with explicit `CueDestination`.
  */
 export type TimecodeExecutionMode = 'Go+' | 'Goto(Status)';
 
@@ -101,7 +101,7 @@ export interface ExportConfiguration {
   latencyCompensationMs: number;
   /** Optional global event fade override in seconds (undefined = use cue timing) */
   globalEventFadeOverrideSeconds?: number;
-  /** Execution mode: 'Go+' (default) or 'Goto(Status)' (advanced) */
+  /** Execution mode: 'Goto(Status)' (default) or 'Go+' */
   executionMode: TimecodeExecutionMode;
   /** Explicit user authorization required to overwrite existing MA3 objects */
   allowOverwriteExistingObjects: boolean;
