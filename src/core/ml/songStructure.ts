@@ -198,3 +198,72 @@ export function describeSections(sections: { start: number; end: number; label: 
     };
   });
 }
+
+type RawSection = { start: number; end: number; label: string };
+
+/** How much the mix changes at the start of bar i: 2 bars after vs 2 bars before. */
+function barNovelty(bars: BarFeatures[], i: number): number {
+  if (i < 1 || i >= bars.length) return 0;
+  const before = bars.slice(Math.max(0, i - 2), i);
+  const after = bars.slice(i, i + 2);
+  const keys = ['low', 'mid', 'high', 'loudness', 'flux'] as const;
+  return mean(keys.map((k) => Math.abs(mean(after.map((b) => b[k])) - mean(before.map((b) => b[k])))));
+}
+
+/**
+ * Tighten LinkSeg's sections to the music: every boundary lands on a downbeat, moving up to two
+ * bars to where the mix changes most; and an intro or outro that swallowed a loud part is split
+ * at the energy jump, handing that part to the neighbouring section.
+ */
+export function refineSections(sections: RawSection[], bars: BarFeatures[]): RawSection[] {
+  if (sections.length === 0 || bars.length < 4) return sections;
+  const starts = sections.map((s, i) => {
+    if (i === 0) return s.start;
+    const b = nearestBar(bars, s.start);
+    let best = b;
+    for (let j = Math.max(1, b - 2); j <= Math.min(bars.length - 1, b + 2); j++) {
+      if (barNovelty(bars, j) > barNovelty(bars, best) * 1.15 + 0.02) best = j;
+    }
+    return bars[best].start;
+  });
+  let out: RawSection[] = [];
+  sections.forEach((s, i) => {
+    const start = starts[i];
+    const end = i + 1 < sections.length ? starts[i + 1] : s.end;
+    if (end - start > 0.5) out.push({ ...s, start, end });
+    else if (out.length) out[out.length - 1].end = end;
+  });
+  out = splitEdge(out, bars, 'end');
+  out = splitEdge(out, bars, 'start');
+  return out;
+}
+
+/** Split the outro (or intro) at the biggest energy step inside it when the step is large. */
+function splitEdge(sections: RawSection[], bars: BarFeatures[], edge: 'start' | 'end'): RawSection[] {
+  const index = edge === 'end' ? sections.length - 1 : 0;
+  const section = sections[index];
+  const neighbour = sections[edge === 'end' ? index - 1 : index + 1];
+  if (!section || !neighbour || section.label !== (edge === 'end' ? 'Outro' : 'Intro')) return sections;
+  const inside = bars.filter((b) => b.start >= section.start - 0.05 && b.end <= section.end + 0.05);
+  if (inside.length < 8) return sections;
+  let bestStep = 0;
+  let split = -1;
+  for (let j = 4; j <= inside.length - 4; j++) {
+    const before = mean(inside.slice(j - 4, j).map(barEnergy));
+    const after = mean(inside.slice(j, j + 4).map(barEnergy));
+    // An outro gets quieter where it really begins; an intro gets louder where it ends.
+    const step = edge === 'end' ? before - after : after - before;
+    if (step > bestStep) { bestStep = step; split = j; }
+  }
+  if (split < 0 || bestStep < 0.25) return sections;
+  const at = inside[split].start;
+  const copy = sections.map((s) => ({ ...s }));
+  if (edge === 'end') {
+    copy[index - 1].end = at;
+    copy[index].start = at;
+  } else {
+    copy[index].end = at;
+    copy[index + 1].start = at;
+  }
+  return copy;
+}

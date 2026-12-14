@@ -12,7 +12,7 @@ import { BEAT_THIS_SR, beatThisSpectrogram } from './beatThisFrontend';
 import { BeatChunkRunner, trackBeats } from './beatThis';
 import { BarFeatures, barsFromBeats, computeBarFeatures, estimateBeatPeriod, normaliseBarFeatures } from './songFeatures';
 import { buildBeatGrid, GridBeat } from './beatGrid';
-import { describeSections, detectEvents, SongEvent, SongSection } from './songStructure';
+import { describeSections, detectEvents, refineSections, SongEvent, SongSection } from './songStructure';
 
 export type LinkSegRunner = (mel: Float32Array, count: number) => Promise<{ bound: Float32Array; label: Float32Array }>;
 
@@ -84,8 +84,9 @@ export async function analyzeSong(
 
   progress({ stage: 'events', fraction: 0 });
   const bars = normaliseBarFeatures(computeBarFeatures(spect, frames, barsFromBeats(grid.map((g) => g.time), downbeats, durationSeconds, beatsPerBar)));
-  const sections = describeSections(rawSections, bars);
-  const events = detectEvents(bars, { sensitivity: options.sensitivity, boundaries: rawSections.slice(1).map((s) => s.start) });
+  const refined = refineSections(rawSections, bars);
+  const sections = describeSections(refined, bars);
+  const events = detectEvents(bars, { sensitivity: options.sensitivity, boundaries: refined.slice(1).map((s) => s.start) });
   progress({ stage: 'events', fraction: 1 });
   return { durationSeconds, bpm, beats, grid, downbeats, beatsPerBar, sections, events, bars };
 }
