@@ -321,7 +321,7 @@ export function MarkersTab({ addManualMarkerAtPlayhead, bulkCustomDelay, bulkCus
                           <th>Cue #</th>
                           <th>Export</th>
                           <th>Marker</th>
-                          <th>Category</th>
+                          <th>Type</th>
                           <th>Time (s)</th>
                           <th>Final Relative / Absolute SMPTE</th>
                           <th>Cue Fade / Delay (s)</th>
@@ -363,6 +363,8 @@ export function MarkersTab({ addManualMarkerAtPlayhead, bulkCustomDelay, bulkCus
                               <td>
                                 <input
                                   type="text"
+                                  aria-label={`Name of ${compiled ? `cue ${compiled.cueNumber}` : 'marker'}`}
+                                  data-marker-name={marker.id}
                                   value={marker.label}
                                   onChange={(e) =>
                                     updateMarker(marker.id, { label: e.target.value })
@@ -372,6 +374,7 @@ export function MarkersTab({ addManualMarkerAtPlayhead, bulkCustomDelay, bulkCus
                               </td>
                               <td>
                                 <select
+                                  aria-label={`Type of ${compiled ? `cue ${compiled.cueNumber}` : 'marker'}`}
                                   value={marker.category}
                                   onChange={(e) =>
                                     updateMarker(marker.id, {

@@ -8,6 +8,8 @@ import { CATEGORY_COLORS } from '../categoryColors';
 import { MultitrackLaneCanvas } from '../waveform/MultitrackLaneCanvas';
 
 export interface WaveformTimelineProps {
+  /** Opens the cue's name for editing (double-click or F2 on its flag). */
+  onRenameMarker?: (markerId: string) => void;
   beatGrid: BeatGridPoint[];
   cancelCountIn: () => void;
   canvasRef: MutableRefObject<HTMLCanvasElement | null>;
@@ -36,7 +38,7 @@ export interface WaveformTimelineProps {
   suggestionLayer?: ReactNode;
 }
 
-export function WaveformTimeline({ beatGrid, cancelCountIn, canvasRef, compiledByMarkerId, config, countInMode, countInState, draggingMarkerState, dragPointerRef, markers, multitrackView, playheadSeconds, playheadViewportPct, seekPlayheadTo, setDraggingMarkerState, setViewport, showBeatGridOverlay, snapToBeatGrid, stems, suppressNextWaveformClickRef, timeSignature, updateMarker, viewport, waveformContainerRef, suggestionLayer }: WaveformTimelineProps) {
+export function WaveformTimeline({ beatGrid, cancelCountIn, canvasRef, compiledByMarkerId, config, countInMode, countInState, draggingMarkerState, dragPointerRef, markers, multitrackView, playheadSeconds, playheadViewportPct, seekPlayheadTo, setDraggingMarkerState, setViewport, showBeatGridOverlay, snapToBeatGrid, stems, suppressNextWaveformClickRef, timeSignature, updateMarker, viewport, waveformContainerRef, suggestionLayer, onRenameMarker }: WaveformTimelineProps) {
   return (
     <>
     {/* Waveform Canvas with Interactive Confirmed Marker Flags */}
@@ -144,7 +146,7 @@ export function WaveformTimeline({ beatGrid, cancelCountIn, canvasRef, compiledB
                 compiledInfo ? `Cue ${compiledInfo.cueNumber}: ` : ''
               }${m.label} at ${m.timestampSeconds.toFixed(
                 3
-              )} seconds. Drag handle or use Left and Right arrow keys to move marker.`}
+              )} seconds. Drag handle or use Left and Right arrow keys to move marker. Double-click or press F2 to rename.`}
               style={{
                 backgroundColor: m.exportEnabled ? color : '#64748b',
               }}
@@ -237,7 +239,17 @@ export function WaveformTimeline({ beatGrid, cancelCountIn, canvasRef, compiledB
                   suppressNextWaveformClickRef.current = false;
                 }, 0);
               }}
+              onDoubleClick={(ev) => {
+                ev.stopPropagation();
+                onRenameMarker?.(m.id);
+              }}
               onKeyDown={(ev) => {
+                if (ev.key === 'F2' || ev.key === 'Enter') {
+                  ev.preventDefault();
+                  ev.stopPropagation();
+                  onRenameMarker?.(m.id);
+                  return;
+                }
                 if (ev.key === 'ArrowLeft' || ev.key === 'ArrowRight') {
                   ev.preventDefault();
                   ev.stopPropagation();

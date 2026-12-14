@@ -1402,7 +1402,8 @@ export function App() {
     setBpm(snapshot.project.bpm);
     setTimeSignature(snapshot.project.timeSignature ?? { beats: 4, unit: 4 });
     setWaveformPeaks(snapshot.project.waveformPeaks ?? []);
-    setStems(restoredStems);
+    // Older projects stored bright stem colours; use the current muted palette.
+    setStems(restoredStems.map((stem) => ({ ...stem, color: STEM_COLORS[stem.stemType] ?? stem.color })));
     setStagedCandidates(snapshot.candidates);
     reviewedCandidateIds.current = new Set(snapshot.reviewedIds);
     setAnalysisSensitivity(snapshot.sensitivity);
@@ -1511,6 +1512,22 @@ export function App() {
     await persistCurrentProject();
     await applyProject(incoming);
   });
+
+  /** Shows the cue list and puts the cursor in that cue's name, ready to type. */
+  const handleRenameMarker = useCallback((markerId: string) => {
+    setActiveTab('markers');
+    const focusName = (tries: number) => {
+      const input = document.querySelector<HTMLInputElement>(`[data-marker-name="${CSS.escape(markerId)}"]`);
+      if (input) {
+        input.scrollIntoView?.({ block: 'nearest' });
+        input.focus();
+        input.select();
+      } else if (tries > 0) {
+        requestAnimationFrame(() => focusName(tries - 1));
+      }
+    };
+    requestAnimationFrame(() => focusName(5));
+  }, []);
 
   const stepSummaries: Record<WorkflowStepId, StepSummary> = {
     import: { state: 'done', hint: stems.length ? `${stems.length} stem${stems.length === 1 ? '' : 's'}` : 'Master audio' },
@@ -1629,6 +1646,7 @@ export function App() {
           updateMarker={updateMarker}
           viewport={viewport}
           waveformContainerRef={waveformContainerRef}
+          onRenameMarker={handleRenameMarker}
           suggestionLayer={
             <SuggestionLayer
               sections={songSections}

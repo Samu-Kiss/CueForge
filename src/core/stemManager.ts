@@ -18,11 +18,12 @@ export interface AudioStem {
 }
 
 export const STEM_COLORS: Record<StemType, string> = {
-  drums: '#f43f5e',   // Coral red (kicks, snares, percussion)
-  bass: '#a855f7',    // Purple (sub, 808, bassline)
-  vocals: '#06b6d4',  // Cyan (lead vocals, adlibs)
-  other: '#3b82f6',   // Blue (synths, pads, guitars)
-  custom: '#10b981',  // Emerald
+  // Muted, low-saturation tints so waveforms never compete with marker colours.
+  drums: '#a89f97',   // Warm grey
+  bass: '#949fae',    // Cool slate
+  vocals: '#98a39e',  // Sage grey
+  other: '#a099ab',   // Mauve grey
+  custom: '#a3a8b2',  // Neutral grey
 };
 
 export const STEM_SUGGESTED_CATEGORIES: Record<StemType, MarkerCategory> = {

@@ -84,7 +84,7 @@ export function drawWaveformLane({
       }
       ctx.fillStyle = stemColor
         ? (start <= playheadSeconds ? stemColor : stemColor + 'aa')
-        : (start <= playheadSeconds ? '#b8d6ff' : '#6da7d0');
+        : (start <= playheadSeconds ? '#d4d6dc' : '#6b6f78');
       const scale = height * 0.40;
       const top = midY - Math.min(1, high) * scale;
       const bottom = midY - Math.max(-1, low) * scale;

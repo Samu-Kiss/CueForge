@@ -77,15 +77,16 @@ export interface Ma3EnhancedExportBundle extends Ma3ExportBundle {
   markerTrackEntries: Ma3TimecodeMarkerEntry[];
 }
 
+// Same colours as the app's CATEGORY_COLORS, so the console matches what you saw in CueForge.
 const DEFAULT_CATEGORY_COLORS: Record<
   MarkerCategory,
   { hex: string; r: number; g: number; b: number }
 > = {
-  Structure: { hex: '#38bdf8', r: 56, g: 189, b: 248 },
-  Hit: { hex: '#f43f5e', r: 244, g: 63, b: 94 },
-  Effect: { hex: '#a855f7', r: 168, g: 85, b: 247 },
-  Note: { hex: '#f59e0b', r: 245, g: 158, b: 11 },
-  Custom: { hex: '#10b981', r: 16, g: 185, b: 129 },
+  Structure: { hex: '#7aa7ff', r: 122, g: 167, b: 255 },
+  Hit: { hex: '#ff8a4c', r: 255, g: 138, b: 76 },
+  Effect: { hex: '#b48cff', r: 180, g: 140, b: 255 },
+  Note: { hex: '#4cc9a0', r: 76, g: 201, b: 160 },
+  Custom: { hex: '#f06aa8', r: 240, g: 106, b: 168 },
 };
 
 /**

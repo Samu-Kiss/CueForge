@@ -118,6 +118,24 @@ describe('Mark and export flow', () => {
     expect(screen.getAllByDisplayValue(`Structure Cue ${before.markers + 1}`).length).toBeGreaterThan(0);
   });
 
+  it('renames a cue from its timeline flag and changes its type in the list', async () => {
+    const user = userEvent.setup();
+    await renderApp();
+    await user.click(screen.getByRole('tab', { name: /^Export/ }));
+
+    const flag = document.querySelector<HTMLElement>('.marker-pin-flag')!;
+    fireEvent.doubleClick(flag);
+
+    const name = screen.getByRole('textbox', { name: 'Name of cue 1' });
+    await waitFor(() => expect(name).toHaveFocus());
+    await user.clear(name);
+    await user.type(name, 'House lights out');
+    expect(screen.getByDisplayValue('House lights out')).toBeInTheDocument();
+
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Type of cue 1' }), 'Hit');
+    expect(screen.getByRole('combobox', { name: 'Type of cue 1' })).toHaveValue('Hit');
+  });
+
   it('adds a marker with the M keyboard shortcut', async () => {
     await renderApp();
     const before = invariantCounts();
