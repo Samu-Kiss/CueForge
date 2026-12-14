@@ -1,0 +1,300 @@
+// Main-thread side of the ML song analysis: resampling, the worker, and conversion of the
+// result into the app's beat grid and review-shelf candidates.
+
+import { BeatGridPoint } from '../../types/cueforge';
+import { TransientCandidate } from '../multiBandAnalysis';
+import { BEAT_THIS_SR } from './beatThisFrontend';
+import type { AnalysisProgress, PartialSongAnalysis, SongAnalysis } from './musicAnalysis';
+import type { DownloadProgress } from './modelStore';
+import type { WorkerRequest, WorkerResponse } from './musicAnalysis.worker';
+import type { SongEvent, SongSection } from './songStructure';
+
+export type { PartialSongAnalysis, SongAnalysis } from './musicAnalysis';
+export type { SongSection } from './songStructure';
+export { MODEL_ATTRIBUTION, withSensitivity } from './musicAnalysis';
+export { mixStems, refineWithStems, type StemInput } from './stemFusion';
+
+export type MusicAnalysisStatus =
+  | { phase: 'preparing' }
+  | { phase: 'connecting' }
+  | { phase: 'downloading'; loaded: number; total: number }
+  | { phase: 'loading-models' }
+  | { phase: 'analyzing'; stage: AnalysisProgress['stage']; fraction: number; backend?: string };
+
+/** Thrown when a newer analysis replaced this one; callers can ignore it. */
+export class AnalysisSuperseded extends Error {}
+
+/** No message from the worker for this long means something is stuck. */
+const WATCHDOG_MS = 120_000;
+/** WebGPU must finish its first beat chunk within this long, or the run restarts on WebAssembly. */
+const GPU_STALL_MS = 30_000;
+const NO_WEBGPU_KEY = 'cueforge.analysis.noWebGpu';
+const log = (...args: unknown[]) => console.info('[CueForge analysis]', ...args);
+
+/** Firefox's WebGPU hangs with these models, and a stall elsewhere is remembered for next time. */
+function webGpuAllowed(): boolean {
+  if (typeof navigator !== 'undefined' && /firefox/i.test(navigator.userAgent)) return false;
+  try {
+    return localStorage.getItem(NO_WEBGPU_KEY) !== '1';
+  } catch {
+    return true;
+  }
+}
+
+function rememberNoWebGpu() {
+  try {
+    localStorage.setItem(NO_WEBGPU_KEY, '1');
+  } catch {
+    // Private mode: retry WebGPU next time.
+  }
+}
+
+/** Mono 22050 Hz copy of the buffer. OfflineAudioContext downmixes stereo as (L + R) / 2, like beat_this. */
+export async function resampleForAnalysis(buffer: AudioBuffer): Promise<Float32Array> {
+  const frames = Math.max(1, Math.ceil(buffer.duration * BEAT_THIS_SR));
+  const context = new OfflineAudioContext(1, frames, BEAT_THIS_SR);
+  const source = context.createBufferSource();
+  source.buffer = buffer;
+  source.connect(context.destination);
+  source.start();
+  const rendered = await context.startRendering();
+  return rendered.getChannelData(0).slice();
+}
+
+let worker: Worker | null = null;
+let cancelCurrent: (() => void) | null = null;
+
+/** Stop the running analysis. The models stay cached, so the next run only reloads them from disk. */
+export function cancelSongAnalysis() {
+  cancelCurrent?.();
+  cancelCurrent = null;
+}
+let nextId = 1;
+
+function getWorker(): Worker {
+  if (!worker) worker = new Worker(new URL('./musicAnalysis.worker.ts', import.meta.url), { type: 'module' });
+  return worker;
+}
+
+/** Analyse a decoded song. Models download on first use (about 190 MB) and are cached by the browser. */
+export async function analyzeSongWithModels(
+  buffer: AudioBuffer,
+  options: { sensitivity?: number; onStatus?: (status: MusicAnalysisStatus) => void; onPartial?: (partial: PartialSongAnalysis) => void } = {},
+): Promise<SongAnalysis & { backend: string }> {
+  const started = performance.now();
+  const elapsed = () => `${((performance.now() - started) / 1000).toFixed(1)} s`;
+  const status = (next: MusicAnalysisStatus) => options.onStatus?.(next);
+  status({ phase: 'preparing' });
+  log(`start: ${buffer.duration.toFixed(1)} s of audio, ${buffer.numberOfChannels} ch @ ${buffer.sampleRate} Hz`);
+  const wave = await resampleForAnalysis(buffer);
+  log(`resampled to 22050 Hz mono in ${elapsed()}`);
+  let allowWebGpu = webGpuAllowed();
+  for (;;) {
+    try {
+      // Keep a copy while WebGPU is on trial: a stall there retries on WebAssembly.
+      return await runInWorker(allowWebGpu ? wave.slice() : wave, allowWebGpu, options, status, elapsed);
+    } catch (error) {
+      if (!(error instanceof GpuStall)) throw error;
+      log(`WebGPU made no progress for ${GPU_STALL_MS / 1000} s, switching to WebAssembly (${elapsed()})`);
+      rememberNoWebGpu();
+      allowWebGpu = false;
+    }
+  }
+}
+
+/** WebGPU started but produced nothing in time; the caller retries on WebAssembly. */
+class GpuStall extends Error {}
+
+function runInWorker(
+  wave: Float32Array,
+  allowWebGpu: boolean,
+  options: { sensitivity?: number; onPartial?: (partial: PartialSongAnalysis) => void },
+  status: (next: MusicAnalysisStatus) => void,
+  elapsed: () => string,
+): Promise<SongAnalysis & { backend: string }> {
+  const w = getWorker();
+  const id = nextId++;
+  const downloads = new Map<string, DownloadProgress>();
+  let phase: 'network' | 'engine' | 'inference' = 'network';
+  return new Promise((resolve, reject) => {
+    let watchdog = 0;
+    let gpuWatchdog = 0;
+    const finish = () => {
+      window.clearTimeout(watchdog);
+      window.clearTimeout(gpuWatchdog);
+      w.removeEventListener('message', onMessage);
+      w.removeEventListener('error', onError);
+    };
+    const kill = () => {
+      finish();
+      worker?.terminate();
+      worker = null;
+    };
+    const arm = () => {
+      window.clearTimeout(watchdog);
+      watchdog = window.setTimeout(() => {
+        kill();
+        log(`no progress for ${WATCHDOG_MS / 1000} s during ${phase}, stopping`);
+        reject(new Error(phase === 'network'
+          ? 'The models could not be downloaded. Check your connection to huggingface.co and try "Analyze again".'
+          : 'The analysis stopped responding. Try "Analyze again"; if it keeps happening, reload the page.'));
+      }, WATCHDOG_MS);
+    };
+    // Some browsers (Firefox on Windows in particular) start a WebGPU session that never returns.
+    const armGpu = () => {
+      if (!allowWebGpu) return;
+      window.clearTimeout(gpuWatchdog);
+      gpuWatchdog = window.setTimeout(() => {
+        kill();
+        reject(new GpuStall());
+      }, GPU_STALL_MS);
+    };
+    const onMessage = (event: MessageEvent<WorkerResponse>) => {
+      const message = event.data;
+      if (message.id !== id) return;
+      arm();
+      if (message.type === 'download') {
+        downloads.set(message.progress.model, message.progress);
+        const all = [...downloads.values()];
+        if (all.every((p) => p.phase === 'connecting')) status({ phase: 'connecting' });
+        else status({ phase: 'downloading', loaded: all.reduce((s, p) => s + p.loaded, 0), total: all.reduce((s, p) => s + p.total, 0) });
+        if (message.progress.phase !== 'downloading') log(`${message.progress.model}: ${message.progress.phase} (${elapsed()})`);
+      } else if (message.type === 'partial') {
+        options.onPartial?.(message.partial);
+      } else if (message.type === 'loading-models') {
+        phase = 'engine';
+        log(`models ready, starting inference engine${allowWebGpu ? ' (trying WebGPU)' : ' (WebAssembly)'} (${elapsed()})`);
+        status({ phase: 'loading-models' });
+        armGpu();
+      } else if (message.type === 'progress') {
+        phase = 'inference';
+        if (message.progress.fraction === 0) log(`${message.progress.stage} on ${message.backend} (${elapsed()})`);
+        // The first finished beat chunk proves the GPU path works.
+        if (message.backend !== 'webgpu' || (message.progress.stage === 'beats' && message.progress.fraction > 0) || message.progress.stage === 'sections' || message.progress.stage === 'events') window.clearTimeout(gpuWatchdog);
+        status({ phase: 'analyzing', stage: message.progress.stage, fraction: message.progress.fraction, backend: message.backend });
+      } else {
+        finish();
+        if (message.type === 'result') {
+          log(`done in ${elapsed()} on ${message.backend}: ${message.analysis.bpm} BPM, ${message.analysis.sections.length} sections, ${message.analysis.events.length} events`);
+          resolve({ ...message.analysis, backend: message.backend });
+        } else if (message.superseded) {
+          reject(new AnalysisSuperseded(message.message));
+        } else {
+          log(`failed after ${elapsed()}: ${message.message}`);
+          reject(new Error(message.message));
+        }
+      }
+    };
+    const onError = (event: ErrorEvent) => {
+      kill();
+      log('worker error', event.message);
+      reject(new Error(event.message || 'The analysis worker could not start.'));
+    };
+    w.addEventListener('message', onMessage);
+    w.addEventListener('error', onError);
+    cancelCurrent = () => {
+      kill();
+      log(`cancelled after ${elapsed()}`);
+      reject(new AnalysisSuperseded('Analysis cancelled.'));
+    };
+    arm();
+    const request: WorkerRequest = { type: 'analyze', id, wave, sensitivity: options.sensitivity ?? 0.5, allowWebGpu };
+    w.postMessage(request, [wave.buffer]);
+  });
+}
+
+/** The analysed grid as the app's (unconfirmed, never exported) beat grid, with local tempo per beat. */
+export function toBeatGridPoints(analysis: Pick<SongAnalysis, 'grid' | 'bpm'>): BeatGridPoint[] {
+  const grid = analysis.grid;
+  return grid.map((point, i) => {
+    const prev = grid[i - 1]?.time ?? point.time;
+    const next = grid[i + 1]?.time ?? point.time;
+    const span = (next - prev) / ((grid[i - 1] ? 1 : 0) + (grid[i + 1] ? 1 : 0) || 1);
+    const bpm = span > 0 ? Number((60 / span).toFixed(1)) : analysis.bpm;
+    return { id: `grid-${point.bar}-${point.beatInBar}`, timestampSeconds: Number(point.time.toFixed(4)), bar: point.bar, beat: point.beatInBar, bpm };
+  });
+}
+
+const CHARACTER_TEXT: Record<SongSection['character'], string> = {
+  rhythmic: 'rhythmic', melodic: 'melodic', mixed: 'rhythmic + melodic', quiet: 'quiet',
+};
+
+function describeSection(section: SongSection): string {
+  const voice = section.vocals === undefined ? '' : section.vocals ? ' · vocals' : ' · no vocals';
+  return `${CHARACTER_TEXT[section.character]}${voice}`;
+}
+
+function sectionCandidate(section: SongSection): TransientCandidate {
+  const character = describeSection(section);
+  return {
+    id: `ml:section:${Math.round(section.start * 1000)}`,
+    timestampSeconds: Number(section.start.toFixed(3)),
+    band: 'full', eventKind: 'section',
+    sectionKind: section.label === 'Instrumental' ? 'instrumental' : 'section',
+    explanation: `${section.label} (${character}, energy ${Math.round(section.energy * 100)}%), until ${section.end.toFixed(1)} s. Section and label from LinkSeg.`,
+    energyScore: section.energy,
+    suggestedLabel: `${section.label} · ${character} (suggested)`,
+    suggestedCategory: 'Structure',
+    suggestedFadeIn: section.character === 'melodic' || section.character === 'quiet' ? 1.5 : 0.5,
+    suggestedDelay: 0,
+  };
+}
+
+const EVENT_TEXT: Record<SongEvent['kind'], { label: string; category: TransientCandidate['suggestedCategory']; fade: number }> = {
+  drop: { label: 'Drop', category: 'Hit', fade: 0 },
+  build: { label: 'Build', category: 'Effect', fade: 0.5 },
+  breakdown: { label: 'Breakdown', category: 'Structure', fade: 2 },
+};
+
+function eventCandidate(event: SongEvent): TransientCandidate {
+  const text = EVENT_TEXT[event.kind];
+  return {
+    id: `ml:${event.kind}:${Math.round(event.start * 1000)}`,
+    timestampSeconds: Number(event.start.toFixed(3)),
+    band: event.kind === 'drop' ? 'low' : 'full', eventKind: 'section',
+    sectionKind: event.kind === 'breakdown' ? 'section' : event.kind,
+    explanation: `${event.reason} Runs until ${event.end.toFixed(1)} s.`,
+    energyScore: Number(event.confidence.toFixed(2)),
+    suggestedLabel: `${text.label} (suggested)`,
+    suggestedCategory: text.category,
+    suggestedFadeIn: text.fade,
+    suggestedDelay: 0,
+  };
+}
+
+/** Review-shelf suggestions: LinkSeg sections plus drops, builds and breakdowns. */
+export function toStructureCandidates(analysis: SongAnalysis): TransientCandidate[] {
+  const sections = analysis.sections.filter((s) => s.label !== 'Silence' && s.end - s.start >= 2);
+  const events = analysis.events.map((event) => {
+    const candidate = eventCandidate(event);
+    // A drop or build usually starts a new section: keep the section name in the label.
+    const section = sections.find((s) => Math.abs(s.start - event.start) < 1);
+    if (section && event.kind !== 'breakdown') {
+      candidate.suggestedLabel = `${EVENT_TEXT[event.kind].label} · ${section.label} (suggested)`;
+      candidate.explanation += ` Section: ${section.label}, ${describeSection(section)}.`;
+    }
+    return candidate;
+  });
+  const kept = sections
+    .filter((s) => !events.some((e) => Math.abs(e.timestampSeconds - s.start) < 1))
+    .map(sectionCandidate);
+  return [...kept, ...events].sort((a, b) => a.timestampSeconds - b.timestampSeconds);
+}
+
+/** Short status line for the analysis panel. */
+export function describeStatus(status: MusicAnalysisStatus): string {
+  switch (status.phase) {
+    case 'preparing': return 'Preparing the audio…';
+    case 'connecting': return 'Connecting to the model server (huggingface.co)…';
+    case 'downloading': {
+      const mb = (n: number) => (n / 1e6).toFixed(0);
+      return `Downloading analysis models (first time only): ${mb(status.loaded)} / ${mb(status.total)} MB…`;
+    }
+    case 'loading-models': return 'Starting the analysis engine…';
+    case 'analyzing': {
+      const stage = { spectrogram: 'Reading the audio', beats: 'Tracking beats and downbeats', sections: 'Finding song sections', events: 'Finding drops and builds' }[status.stage];
+      const engine = status.backend === 'wasm' ? ' (no GPU: slower)' : '';
+      return `${stage}…${status.stage === 'beats' ? ` ${Math.round(status.fraction * 100)}%` : ''}${engine}`;
+    }
+  }
+}

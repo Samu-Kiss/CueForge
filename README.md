@@ -19,7 +19,8 @@ CueForge bridges music production, audio analysis, and lighting design. It trans
 
 ### 🎧 Audio & Stem Analysis
 - **Multi-Stem Playback & Mixing:** Load master tracks or isolated stems (Drums, Bass, Vocals, Instruments) with independent gain, mute, and solo controls.
-- **Musical Structure Detection:** Analyzes multi-bar energy dynamics, rhythmic density, and instrument entrance/exit patterns to suggest song sections (Intro, Verse, Chorus, Drop, Bridge, Outro).
+- **Beat Grid & Song Structure (ML, in the browser):** [Beat This!](https://github.com/CPJKU/beat_this) tracks beats and downbeats and [LinkSeg](https://github.com/morgan76/LinkSeg) finds labelled sections (Intro, Verse, Chorus, Bridge, Instrumental, Outro), both through onnxruntime-web (WebGPU, WASM fallback) in a Web Worker. Bar-level rules on top suggest drops, builds, breakdowns and whether each section is rhythmic or melodic. The models (~190 MB) download from Hugging Face on first use and are cached by the browser.
+- **Stem-based Structure Detection:** With stems loaded, compares multi-bar energy and rhythmic density across stems to suggest builds, drops and instrumental sections.
 - **Transient & Accent Detection:** Per-stem audio attack detection with configurable thresholding and spectral peak targeting.
 - **Multi-Band Frequency Splitting:** Filter and inspect Sub-bass, Mid, and High-frequency bands in real-time.
 - **Metronome, Count-In & Tap Tempo:** Synchronized audio metronome with audible count-in leads and precision tap-tempo calculation.
@@ -151,3 +152,19 @@ The compiled static assets will be output to the `dist/` directory.
 ## 📄 License
 
 This is free and unencumbered software released into the public domain under **[The Unlicense](LICENSE)**. Anyone is free to copy, modify, publish, use, compile, sell, or distribute this software, in source code or compiled binary form, for any commercial or non-commercial purpose.
+
+## Hosting note
+
+The song analysis runs WebAssembly on several CPU threads only when the page is cross-origin isolated. `npm run dev` and `npm run preview` send the two headers; any other host must send them too:
+
+```
+Cross-Origin-Opener-Policy: same-origin
+Cross-Origin-Embedder-Policy: credentialless
+```
+
+Without them the analysis still works, on one thread (several times slower).
+
+## Model credits
+
+- **Beat This!** — F. Foscarin, J. Schlüter, G. Widmer, *Beat this! Accurate beat tracking without DBN postprocessing*, ISMIR 2024. MIT. ONNX export by musetric.
+- **LinkSeg** — M. Buisson, B. McFee, S. Essid, *Using Pairwise Link Prediction and Graph Attention Networks for Music Structure Analysis*, ISMIR 2024. Weights CC-BY 4.0. Browser port code vendored from [LinkSeg-web](https://github.com/elicwhite/LinkSeg-web) (MIT) in `src/vendor/linkseg-web`.

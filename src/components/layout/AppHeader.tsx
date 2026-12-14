@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { AlertTriangle, CheckCircle2 } from 'lucide-react';
 import { CompiledShow, ExportValidationReport } from '../../types/cueforge';
 
@@ -6,9 +7,11 @@ export interface AppHeaderProps {
   projectError: string;
   projectStatus: string;
   validationReport: ExportValidationReport;
+  /** Workflow step bar, shown in the middle of the header. */
+  children?: ReactNode;
 }
 
-export function AppHeader({ compiledShow, projectError, projectStatus, validationReport }: AppHeaderProps) {
+export function AppHeader({ compiledShow, projectError, projectStatus, validationReport, children }: AppHeaderProps) {
   return (
     <>
     {/* Top Header & Live 1:1:1 Invariant Telemetry */}
@@ -25,6 +28,8 @@ export function AppHeader({ compiledShow, projectError, projectStatus, validatio
           </div>
         </div>
       </div>
+
+      {children}
 
       <div className="invariant-ribbon" aria-label="Core Invariant Status">
         <div className="invariant-stat">

@@ -1,4 +1,4 @@
-import type { MutableRefObject, Dispatch, SetStateAction } from 'react';
+import type { MutableRefObject, Dispatch, ReactNode, SetStateAction } from 'react';
 import { BeatGridPoint, ExportConfiguration, Marker } from '../../types/cueforge';
 import { CountInMode, getCountInBeatInfo } from '../../core/countIn';
 import { AudioStem } from '../../core/stemManager';
@@ -11,6 +11,10 @@ import { PlayheadCursor } from '../playback/PlayheadCursor';
 import { WaveformDetail } from '../../core/waveformDetail';
 
 export interface WaveformTimelineProps {
+  /** Opens the cue's name for editing (double-click or F2 on its flag). */
+  onRenameMarker?: (markerId: string) => void;
+  /** Shows the cue in the inspector (click on its flag). */
+  onSelectMarker?: (markerId: string) => void;
   beatGrid: BeatGridPoint[];
   cancelCountIn: () => void;
   beginScrub: () => void;
@@ -36,9 +40,11 @@ export interface WaveformTimelineProps {
   updateMarker: (id: string, patch: Partial<Marker>) => void;
   viewport: TimelineViewport;
   waveformContainerRef: MutableRefObject<HTMLDivElement | null>;
+  /** Analysis sections and suggested cues drawn over the waveform. */
+  suggestionLayer?: ReactNode;
 }
 
-export function WaveformTimeline({ beatGrid, beginScrub, cancelCountIn, compiledByMarkerId, config, countInMode, countInState, draggingMarkerState, dragPointerRef, endScrub, markers, masterDetail, multitrackView, seekPlayheadTo, setDraggingMarkerState, setViewport, showBeatGridOverlay, snapToBeatGrid, stems, suppressNextWaveformClickRef, timeSignature, updateMarker, viewport, waveformContainerRef, waveformPeaks }: WaveformTimelineProps) {
+export function WaveformTimeline({ beatGrid, beginScrub, cancelCountIn, compiledByMarkerId, config, countInMode, countInState, draggingMarkerState, dragPointerRef, endScrub, markers, masterDetail, multitrackView, seekPlayheadTo, setDraggingMarkerState, setViewport, showBeatGridOverlay, snapToBeatGrid, stems, suppressNextWaveformClickRef, timeSignature, updateMarker, viewport, waveformContainerRef, waveformPeaks, suggestionLayer, onRenameMarker, onSelectMarker }: WaveformTimelineProps) {
   const pointerTime = (clientX: number, element: HTMLElement) => {
     const rect = element.getBoundingClientRect();
     const ratio = (clientX - rect.left) / Math.max(1, rect.width);
@@ -140,6 +146,8 @@ export function WaveformTimeline({ beatGrid, beginScrub, cancelCountIn, compiled
         />
       )}
 
+      {suggestionLayer}
+
       {/* Confirmed Markers Overlay — Rendered in stable ID order to preserve pointer capture during drag */}
       {markers.map((m) => {
         const isThisDragging = draggingMarkerState?.markerId === m.id;
@@ -182,13 +190,14 @@ export function WaveformTimeline({ beatGrid, beginScrub, cancelCountIn, compiled
                 compiledInfo ? `Cue ${compiledInfo.cueNumber}: ` : ''
               }${m.label} at ${m.timestampSeconds.toFixed(
                 3
-              )} seconds. Drag handle or use Left and Right arrow keys to move marker.`}
+              )} seconds. Drag handle or use Left and Right arrow keys to move marker. Double-click or press F2 to rename.`}
               style={{
                 backgroundColor: m.exportEnabled ? color : '#64748b',
               }}
               onClick={(ev) => {
                 ev.stopPropagation();
                 suppressNextWaveformClickRef.current = false;
+                onSelectMarker?.(m.id);
               }}
               onPointerDown={(ev) => {
                 if (ev.button !== 0) return;
@@ -275,7 +284,17 @@ export function WaveformTimeline({ beatGrid, beginScrub, cancelCountIn, compiled
                   suppressNextWaveformClickRef.current = false;
                 }, 0);
               }}
+              onDoubleClick={(ev) => {
+                ev.stopPropagation();
+                onRenameMarker?.(m.id);
+              }}
               onKeyDown={(ev) => {
+                if (ev.key === 'F2' || ev.key === 'Enter') {
+                  ev.preventDefault();
+                  ev.stopPropagation();
+                  onRenameMarker?.(m.id);
+                  return;
+                }
                 if (ev.key === 'ArrowLeft' || ev.key === 'ArrowRight') {
                   ev.preventDefault();
                   ev.stopPropagation();

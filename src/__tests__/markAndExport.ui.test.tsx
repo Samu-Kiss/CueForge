@@ -89,7 +89,7 @@ function invariantCounts() {
 }
 
 function markerTab() {
-  return screen.getByRole('tab', { name: /^Markers/ });
+  return screen.getByRole('tab', { name: /^Cues/ });
 }
 
 describe('Mark and export flow', () => {
@@ -108,7 +108,7 @@ describe('Mark and export flow', () => {
     const before = invariantCounts();
     const tabCountBefore = Number(within(markerTab()).getByText(String(before.markers)).textContent);
 
-    await user.click(screen.getByRole('button', { name: 'Add marker' }));
+    await user.click(screen.getByRole('button', { name: 'Add cue' }));
 
     const after = invariantCounts();
     expect(after.markers).toBe(before.markers + 1);
@@ -116,6 +116,42 @@ describe('Mark and export flow', () => {
     expect(after.events).toBe(before.events + 1);
     expect(within(markerTab()).getByText(String(tabCountBefore + 1))).toBeInTheDocument();
     expect(screen.getAllByDisplayValue(`Structure Cue ${before.markers + 1}`).length).toBeGreaterThan(0);
+  });
+
+  it('renames a cue from its timeline flag and changes its type in the list', async () => {
+    const user = userEvent.setup();
+    await renderApp();
+    await user.click(screen.getByRole('tab', { name: /^Export/ }));
+
+    const flag = document.querySelector<HTMLElement>('.marker-pin-flag')!;
+    fireEvent.doubleClick(flag);
+
+    const name = screen.getByRole('textbox', { name: 'Name of cue 1' });
+    await waitFor(() => expect(name).toHaveFocus());
+    await user.clear(name);
+    await user.type(name, 'House lights out');
+    expect(name).toHaveValue('House lights out');
+    expect(screen.getByRole('complementary', { name: 'Cue inspector' })).toHaveTextContent('Cue 1');
+
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Type of cue 1' }), 'Hit');
+    expect(screen.getByRole('combobox', { name: 'Type of cue 1' })).toHaveValue('Hit');
+  });
+
+  it('edits the selected cue in the inspector', async () => {
+    const user = userEvent.setup();
+    await renderApp();
+    const inspector = screen.getByRole('complementary', { name: 'Cue inspector' });
+    expect(inspector).toHaveTextContent('Select a cue');
+
+    await user.click(screen.getByRole('textbox', { name: 'Name of cue 2' }));
+    const name = within(inspector).getByRole('textbox', { name: 'Name' });
+    expect(name).toHaveValue((screen.getByRole('textbox', { name: 'Name of cue 2' }) as HTMLInputElement).value);
+
+    await user.clear(name);
+    await user.type(name, 'Strobe hit');
+    expect(screen.getByRole('textbox', { name: 'Name of cue 2' })).toHaveValue('Strobe hit');
+    await user.selectOptions(within(inspector).getByRole('combobox', { name: 'Type' }), 'Effect');
+    expect(screen.getByRole('combobox', { name: 'Type of cue 2' })).toHaveValue('Effect');
   });
 
   it('adds a marker with the M keyboard shortcut', async () => {
@@ -136,7 +172,7 @@ describe('Mark and export flow', () => {
     const { markers } = invariantCounts();
     const newLabel = `Structure Cue ${markers + 1}`;
 
-    await user.click(screen.getByRole('button', { name: 'Add marker' }));
+    await user.click(screen.getByRole('button', { name: 'Add cue' }));
     await user.click(screen.getByRole('tab', { name: /^Export/ }));
 
     await user.click(screen.getByRole('button', { name: 'Macro XML' }));
@@ -162,7 +198,7 @@ describe('Mark and export flow', () => {
     const { markers } = invariantCounts();
     const newLabel = `Structure Cue ${markers + 1}`;
 
-    await user.click(screen.getByRole('button', { name: 'Add marker' }));
+    await user.click(screen.getByRole('button', { name: 'Add cue' }));
     await user.click(screen.getByRole('tab', { name: /^Export/ }));
     await user.click(screen.getByRole('button', { name: /Download grandMA3 USB ZIP/ }));
 
@@ -183,7 +219,7 @@ describe('Mark and export flow', () => {
     const before = invariantCounts();
     const newLabel = `Structure Cue ${before.markers + 1}`;
 
-    await user.click(screen.getByRole('button', { name: 'Add marker' }));
+    await user.click(screen.getByRole('button', { name: 'Add cue' }));
     expect(invariantCounts().cues).toBe(before.cues + 1);
 
     const row = screen.getByDisplayValue(newLabel).closest('tr')!;

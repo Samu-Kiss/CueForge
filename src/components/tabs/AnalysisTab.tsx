@@ -6,6 +6,7 @@ import { AudioStem } from '../../core/stemManager';
 import { promoteCandidateToMarker, TransientCandidate, FrequencyBand } from '../../core/multiBandAnalysis';
 import { TimeSignature } from '../../core/metronome';
 import type { ActiveTab } from '../activeTab';
+import { MODEL_ATTRIBUTION } from '../../core/ml/musicAnalysis';
 
 export interface AnalysisTabProps {
   analysisMessage: string;
@@ -33,95 +34,84 @@ export interface AnalysisTabProps {
 export function AnalysisTab({ analysisMessage, analysisMode, analysisSensitivity, bandFilter, bpm, handleReanalyzeStems, isAnalyzingStems, playbackBlob, removeCandidates, seekPlayheadTo, setActiveTab, setAnalysisMode, setAnalysisSensitivity, setBandFilter, setMarkers, setSourceFilter, sourceFilter, stagedCandidates, stems, timeSignature }: AnalysisTabProps) {
   return (
                 <div>
-                  <div
-                    style={{
-                      display: 'flex',
-                      justifyContent: 'space-between',
-                      alignItems: 'center',
-                      marginBottom: '0.85rem',
-                      flexWrap: 'wrap',
-                      gap: '0.75rem',
-                      padding: '0.75rem 1rem',
-                      background: 'var(--bg-panel-elevated)',
-                      borderRadius: '8px',
-                      border: '1px solid var(--border-subtle)',
-                    }}
-                  >
-                    <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', maxWidth: '680px' }}>
-                      Structure groups repeated hits and suggests builds, drops and section changes. Accents finds individual attacks. Section times are approximate, based on the current tempo and meter; review before confirming.
-                    </div>
-
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
-                      <label style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
-                        Sensitivity:
-                        <input
-                          type="range"
-                          min={0.2}
-                          max={0.9}
-                          step={0.05}
-                          value={analysisSensitivity}
-                          onChange={(e) => setAnalysisSensitivity(Number(e.target.value))}
-                          style={{ width: '80px' }}
-                        />
+                  <section className="analyze-panel" aria-label="Analyze the song">
+                    <fieldset className="analyze-modes" disabled={isAnalyzingStems}>
+                      <legend>What should CueForge look for?</legend>
+                      {([
+                        ['structure', 'Song structure', 'Beats, bars and sections (intro, verse, chorus…). Suggests cues at builds, drops and breakdowns.'],
+                        ['accents', 'Accents', 'Individual hits and attacks, per frequency band. Good for strobes and bumps.'],
+                      ] as const).map(([mode, title, text]) => (
+                        <label key={mode} className={`analyze-mode ${analysisMode === mode ? 'is-selected' : ''}`}>
+                          <input type="radio" name="analysis-mode" value={mode} checked={analysisMode === mode}
+                            onChange={() => setAnalysisMode(mode)} />
+                          <span className="analyze-mode-title">{title}</span>
+                          <span className="analyze-mode-text">{text}</span>
+                        </label>
+                      ))}
+                    </fieldset>
+                    <div className="analyze-controls">
+                      <label className="analyze-sensitivity">
+                        Sensitivity
+                        <input type="range" min={0.2} max={0.9} step={0.05} value={analysisSensitivity}
+                          onChange={(e) => setAnalysisSensitivity(Number(e.target.value))} />
                         <span className="mono">{Math.round(analysisSensitivity * 100)}%</span>
                       </label>
-    <label className="field-label">Detection mode<select aria-label="Detection mode" value={analysisMode} disabled={isAnalyzingStems} onChange={(e) => {
-                        const mode = e.target.value as AnalysisMode; setAnalysisMode(mode);
-                        if (stems.length || playbackBlob.current) void handleReanalyzeStems(mode);
-                      }}><option value="structure">Structure · sections</option><option value="accents">Accents · individual hits</option></select></label>
-    <button className="btn btn-sm" disabled={isAnalyzingStems || (stems.length === 0 && !playbackBlob.current)} onClick={() => void handleReanalyzeStems()}>{isAnalyzingStems ? 'Analyzing…' : 'Analyze again'}</button>
-                      {analysisMode === 'accents' && <select aria-label="Candidate source" value={sourceFilter} onChange={(e) => setSourceFilter(e.target.value)} style={{ width: '160px' }}><option value="all">All sources</option>{stems.map((stem) => <option key={stem.id} value={stem.id}>{stem.name}</option>)}</select>}
-                      <span role="status">{analysisMessage || (analysisMode === 'structure' && stagedCandidates.some((candidate) => candidate.eventKind !== 'section') ? 'These are previous accent results. Analyze again for section suggestions.' : '')}</span>
-                      {analysisMode === 'structure' && <small className="analysis-meter">{bpm} BPM · {timeSignature.beats}/{timeSignature.unit} · adjust in Timeline tools</small>}
-                      {analysisMode === 'accents' && <><span style={{ fontSize: '0.76rem', color: 'var(--text-secondary)' }}>Band:</span>
-                      {(['all', 'low', 'mid', 'high', 'full'] as const).map((b) => (
-                        <button
-                          key={b}
-                          type="button"
-                          className={`btn btn-sm ${bandFilter === b ? 'btn-primary' : ''}`}
-                          onClick={() => setBandFilter(b)}
-                        >
-                          {b.toUpperCase()}
-                        </button>
-                      ))}</>}
-                      {stagedCandidates.length > 0 && (
-                        <button
-                          type="button"
-                          className="btn btn-sm btn-primary"
-                          onClick={() => {
-                            const toAdd = stagedCandidates
-                              .filter((c) => (bandFilter === 'all' || c.band === bandFilter) && (sourceFilter === 'all' || c.sourceStemId === sourceFilter))
-                              .map((c) => promoteCandidateToMarker(c));
-                            setMarkers((prev) => [...prev, ...toAdd]);
-                            removeCandidates(new Set(stagedCandidates.filter((c) => (bandFilter === 'all' || c.band === bandFilter) && (sourceFilter === 'all' || c.sourceStemId === sourceFilter)).map((c) => c.id)));
-                            setActiveTab('markers');
-                          }}
-                          disabled={isAnalyzingStems}
-                          title="Confirm all visible candidates into markers"
-                        >
-                          Confirm All Visible ({stagedCandidates.filter((c) => (bandFilter === 'all' || c.band === bandFilter) && (sourceFilter === 'all' || c.sourceStemId === sourceFilter)).length})
-                        </button>
-                      )}
+                      <button type="button" className="btn btn-primary btn-lg"
+                        disabled={isAnalyzingStems || (stems.length === 0 && !playbackBlob.current)}
+                        onClick={() => void handleReanalyzeStems(analysisMode)}>
+                        <Sparkles size={15} />
+                        {isAnalyzingStems ? 'Analyzing…' : stagedCandidates.length ? 'Analyze again' : 'Analyze song'}
+                      </button>
+                      <span role="status" className="analyze-status">{analysisMessage || (analysisMode === 'structure' && stagedCandidates.some((candidate) => candidate.eventKind !== 'section') ? 'These are earlier accent results. Analyze again for section suggestions.' : '')}</span>
                     </div>
-                  </div>
+                    <div className="analyze-meta">
+                      {analysisMode === 'structure' && <span>{bpm} BPM · {timeSignature.beats}/{timeSignature.unit} · adjust in Timeline tools</span>}
+                      {analysisMode === 'structure' && <span title={MODEL_ATTRIBUTION}>Models: Beat This! · LinkSeg (CC-BY 4.0)</span>}
+                      {stems.length > 0 && <span>{stems.length} stem{stems.length === 1 ? '' : 's'} sharpen the result</span>}
+                    </div>
+                  </section>
+
+                  {stagedCandidates.length > 0 && (
+                    <div className="analyze-results-bar">
+                      <strong>{stagedCandidates.length} suggestion{stagedCandidates.length === 1 ? '' : 's'}</strong>
+                      <span>Confirm or dismiss them here or on the timeline.</span>
+                      {analysisMode === 'accents' && (
+                        <>
+                          <select aria-label="Candidate source" value={sourceFilter} onChange={(e) => setSourceFilter(e.target.value)}>
+                            <option value="all">All sources</option>
+                            {stems.map((stem) => <option key={stem.id} value={stem.id}>{stem.name}</option>)}
+                          </select>
+                          <div className="view-tabs" role="group" aria-label="Band">
+                            {(['all', 'low', 'mid', 'high', 'full'] as const).map((b) => (
+                              <button key={b} type="button" className={`view-tab ${bandFilter === b ? 'active' : ''}`} aria-pressed={bandFilter === b} onClick={() => setBandFilter(b)}>
+                                {b === 'all' ? 'All' : b[0].toUpperCase() + b.slice(1)}
+                              </button>
+                            ))}
+                          </div>
+                        </>
+                      )}
+                      <button
+                        type="button"
+                        className="btn btn-sm"
+                        onClick={() => {
+                          const visible = stagedCandidates.filter((c) => (bandFilter === 'all' || c.band === bandFilter) && (sourceFilter === 'all' || c.sourceStemId === sourceFilter));
+                          setMarkers((prev) => [...prev, ...visible.map((c) => promoteCandidateToMarker(c))]);
+                          removeCandidates(new Set(visible.map((c) => c.id)));
+                          setActiveTab('markers');
+                        }}
+                        disabled={isAnalyzingStems}
+                      >
+                        <CheckCircle2 size={13} />
+                        Accept all shown ({stagedCandidates.filter((c) => (bandFilter === 'all' || c.band === bandFilter) && (sourceFilter === 'all' || c.sourceStemId === sourceFilter)).length})
+                      </button>
+                    </div>
+                  )}
 
                   {stagedCandidates.length === 0 ? (
-                    <div
-                      style={{
-                        padding: '2.5rem 1rem',
-                        textAlign: 'center',
-                        background: 'var(--bg-input)',
-                        borderRadius: '8px',
-                        border: '1px dashed var(--border-subtle)',
-                        color: 'var(--text-secondary)',
-                        fontSize: '0.85rem',
-                      }}
-                    >
-                      <Sparkles size={28} color="#f59e0b" style={{ margin: '0 auto 0.5rem' }} />
-                      <div>{stems.length || playbackBlob.current ? 'No pending suggestions for this analysis.' : 'Add audio or stems to begin.'}</div>
-                      <div style={{ fontSize: '0.76rem', color: 'var(--text-muted)', marginTop: '0.25rem' }}>
-                        Structure looks for sustained section changes. Use Accents when you need individual hits. Confirmed markers are kept when you analyze again.
-                      </div>
+                    <div className="analyze-empty">
+                      {stems.length || playbackBlob.current
+                        ? 'No suggestions waiting. Your confirmed cues stay when you analyze again.'
+                        : 'Add audio or stems in the Import step first.'}
                     </div>
                   ) : (
                     <div

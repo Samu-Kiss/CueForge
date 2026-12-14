@@ -66,6 +66,21 @@ import {
   promoteBeatGridPointToMarker,
 } from './core/audioAnalysis';
 import {
+  AnalysisSuperseded,
+  analyzeSongWithModels,
+  cancelSongAnalysis,
+  describeStatus,
+  mixStems,
+  refineWithStems,
+  SongAnalysis,
+  StemInput,
+  toBeatGridPoints,
+  toStructureCandidates,
+  withSensitivity,
+} from './core/ml/musicAnalysisClient';
+import { AnalysisProgressOverlay, AnalysisRunState } from './components/analysis/AnalysisProgressOverlay';
+import { sectionKey, SuggestionLayer, TimelineSection } from './components/timeline/SuggestionLayer';
+import {
   TimelineViewport,
   clampMarkerTime,
   computeZoomedViewport,
@@ -82,6 +97,7 @@ import { SequencePreviewTab } from './components/tabs/SequencePreviewTab';
 import { AnalysisTab } from './components/tabs/AnalysisTab';
 import { MixerTab } from './components/tabs/MixerTab';
 import { MarkersTab } from './components/tabs/MarkersTab';
+import { CueInspector } from './components/tabs/CueInspector';
 
 import type { ActiveTab } from './components/activeTab';
 import { PlaybackEngine } from './core/playback/PlaybackEngine';
@@ -89,7 +105,9 @@ import { createPlayheadStore } from './core/playback/playheadStore';
 import { stemGains } from './core/playback/audioClock';
 import { buildCompositeSliced, CompositeCancelled } from './core/playback/compositeBuilder';
 import { PlayheadContext } from './components/playback/PlayheadContext';
-import { TabBar } from './components/layout/TabBar';
+import { TransportBar } from './components/playback/TransportBar';
+import { StepBar, StepViewTabs, type StepSummary } from './components/layout/StepBar';
+import type { WorkflowStepId } from './components/layout/workflowSteps';
 import { TimelineGridOptions } from './components/timeline/TimelineGridOptions';
 import { TimelineNavBar } from './components/timeline/TimelineNavBar';
 import { TempoBar } from './components/timeline/TempoBar';
@@ -147,6 +165,7 @@ export function App() {
   const [snapToBeatGrid, setSnapToBeatGrid] = useState<boolean>(true);
   const [activeTab, setActiveTab] = useState<ActiveTab>('markers');
   const [showMarkerDetails, setShowMarkerDetails] = useState(false);
+  const [focusedMarkerId, setFocusedMarkerId] = useState<string | null>(null);
 
   // Multi-band analysis transient candidate review shelf
   const [stagedCandidates, setStagedCandidates] = useState<TransientCandidate[]>([]);
@@ -157,6 +176,18 @@ export function App() {
   const reviewedCandidateIds = useRef(new Set<string>());
   const [analysisMode, setAnalysisMode] = useState<AnalysisMode>('structure');
   const [analysisSensitivity, setAnalysisSensitivity] = useState<number>(0.5);
+  // Latest beat/structure model result for the loaded song (not for stems).
+  const songAnalysisRef = useRef<SongAnalysis | null>(null);
+  /** The analysis as last shown (tuned and stem-refined), so renaming a section can relabel its suggestions. */
+  const appliedAnalysisRef = useRef<SongAnalysis | null>(null);
+  /** Section names the user picked by hand, keyed by section start in ms. They survive re-analysis. */
+  const sectionNamesRef = useRef(new Map<number, string>());
+  // What the cached analysis was computed from: the uploaded song, or a set of stem ids.
+  const songAnalysisSourceRef = useRef<string>('');
+  const modelRunRef = useRef(0);
+  // Blocking progress panel while stems import and the models run; null when idle.
+  const [analysisRun, setAnalysisRun] = useState<AnalysisRunState | null>(null);
+  const [songSections, setSongSections] = useState<TimelineSection[]>([]);
 
   // Multi-Stem Audio Workspace
   const [stems, setStems] = useState<AudioStem[]>([]);
@@ -759,9 +790,13 @@ export function App() {
         decoded.sampleRate,
         { sensitivity: analysisSensitivity }
       );
-      setStagedCandidates(analysisMode === 'structure'
-        ? analyzeStructure([masterAnalysisStem(decoded)], { bpm: analysis.estimatedBpm, beats: timeSignature.beats, unit: timeSignature.unit, sensitivity: analysisSensitivity })
-        : multiBand.allCandidates);
+      // Structure suggestions come from the models (with a basic fallback if they fail).
+      setStagedCandidates(analysisMode === 'structure' ? [] : multiBand.allCandidates);
+      songAnalysisRef.current = null;
+      appliedAnalysisRef.current = null;
+      sectionNamesRef.current.clear();
+      setSongSections([]);
+      void runModelAnalysis(decoded, epoch, analysisMode, [], 'song');
 
       engine.seek(0);
       playheadStore.set(0);
@@ -791,9 +826,11 @@ export function App() {
     const epoch = projectEpoch.current;
 
     let maxDuration = config.songDurationSeconds;
+    setAnalysisRun({ startedAt: Date.now(), importing: { done: 0, total: files.length }, status: null });
 
     for (let i = 0; i < files.length; i++) {
       const file = files[i];
+      setAnalysisRun((prev) => prev && { ...prev, importing: { done: i, total: files.length } });
       try {
         const arrayBuffer = await file.arrayBuffer();
         const decoded = await audioCtx.decodeAudioData(arrayBuffer);
@@ -826,17 +863,19 @@ export function App() {
       }
     }
 
+    e.target.value = '';
+    if (epoch !== projectEpoch.current || newStems.length === 0 || analysisMode !== 'structure') setAnalysisRun(null);
     if (epoch !== projectEpoch.current) return;
     if (newStems.length > 0) {
       const combined = [...stems, ...newStems];
       rebuildCompositeFromStems(combined, true);
       setPlayStems(true);
       setConfig((prev) => ({ ...prev, songDurationSeconds: maxDuration }));
-      publishAnalysis(combined, analysisMode);
+      setViewport(computeZoomedViewport(maxDuration, 1, 0));
       setMultitrackView(true);
-      setActiveTab('stems');
+      setActiveTab(analysisMode === 'structure' ? 'candidate-shelf' : 'stems');
+      publishAnalysis(combined, analysisMode);
     }
-    e.target.value = '';
   };
 
   // The composite mix only feeds the master waveform, analysis and the saved project; playback
@@ -909,6 +948,128 @@ export function App() {
     setStems((prev) => removeReviewedCandidates(prev, ids));
   };
 
+  function stemInputs(list: AudioStem[]): StemInput[] {
+    return list.filter((stem) => stem.audioBuffer).map((stem) => ({
+      type: stem.stemType,
+      sampleRate: stem.audioBuffer!.sampleRate,
+      channels: Array.from({ length: stem.audioBuffer!.numberOfChannels }, (_, i) => stem.audioBuffer!.getChannelData(i)),
+    }));
+  }
+
+  function withSectionNames<S extends TimelineSection, T extends { sections: S[] }>(analysis: T): T {
+    const names = sectionNamesRef.current;
+    if (!names.size) return analysis;
+    return { ...analysis, sections: analysis.sections.map((s) => ({ ...s, label: names.get(sectionKey(s.start)) ?? s.label })) };
+  }
+
+  /** The user named a section: relabel it on the timeline and in the suggestions still waiting for review. */
+  function renameSection(start: number, label: string) {
+    sectionNamesRef.current.set(sectionKey(start), label);
+    setSongSections((prev) => prev.map((s) => (sectionKey(s.start) === sectionKey(start) ? { ...s, label } : s)));
+    const applied = appliedAnalysisRef.current;
+    if (!applied) return;
+    const renamed = withSectionNames(applied);
+    appliedAnalysisRef.current = renamed;
+    const fresh = new Map(toStructureCandidates(renamed).map((c) => [c.id, c]));
+    setStagedCandidates((prev) => prev.map((c) => fresh.get(c.id) ?? c));
+  }
+
+  /** Show the model result: real beat grid, tempo and meter; section suggestions in structure mode. */
+  function applySongAnalysis(base: SongAnalysis, mode: AnalysisMode, stemList: AudioStem[] = []) {
+    const tuned = withSensitivity(base, analysisSensitivity);
+    const analysis = withSectionNames(stemList.length ? refineWithStems(tuned, stemInputs(stemList), analysisSensitivity) : tuned);
+    appliedAnalysisRef.current = analysis;
+    setBeatGrid(toBeatGridPoints(analysis));
+    if (analysis.bpm > 0) setBpm(Math.round(analysis.bpm * 10) / 10);
+    setTimeSignature({ beats: analysis.beatsPerBar, unit: 4 });
+    setSongSections(analysis.sections);
+    if (mode !== 'structure') return;
+    const candidates = toStructureCandidates(analysis).filter((candidate) => !reviewedCandidateIds.current.has(candidate.id));
+    setStagedCandidates(candidates);
+    setSourceFilter('all'); setBandFilter('all');
+    const source = stemList.length ? ` · refined with ${stemList.length} stems` : '';
+    setAnalysisMessage(`${candidates.length} suggestions · ${analysis.bpm.toFixed(1)} BPM, ${analysis.beatsPerBar}/4${source}. Confirm ✓ or dismiss ✕ each one here or on the timeline; only confirmed cues are exported.`);
+  }
+
+  async function runModelAnalysis(buffer: AudioBuffer, epoch: number, mode: AnalysisMode, stemList: AudioStem[], source: string) {
+    const run = ++modelRunRef.current;
+    const current = () => run === modelRunRef.current && epoch === projectEpoch.current;
+    setAnalysisMessage('Analyzing beats and structure…');
+    setAnalysisRun((prev) => ({
+      startedAt: prev?.startedAt ?? Date.now(),
+      importing: prev?.importing && { done: prev.importing.total, total: prev.importing.total },
+      status: null,
+    }));
+    try {
+      const analysis = await analyzeSongWithModels(buffer, {
+        sensitivity: analysisSensitivity,
+        onStatus: (status) => {
+          if (!current()) return;
+          setAnalysisMessage(describeStatus(status));
+          setAnalysisRun((prev) => prev && { ...prev, status });
+        },
+        onPartial: (partial) => {
+          if (!current()) return;
+          if (partial.stage === 'beats') {
+            setBeatGrid(toBeatGridPoints(partial));
+            if (partial.bpm > 0) setBpm(Math.round(partial.bpm * 10) / 10);
+            setTimeSignature({ beats: partial.beatsPerBar, unit: 4 });
+            setShowBeatGridOverlay(true);
+            setAnalysisRun((prev) => prev && { ...prev, bpm: partial.bpm, beatsPerBar: partial.beatsPerBar });
+          } else {
+            setSongSections(withSectionNames(partial).sections);
+            setAnalysisRun((prev) => prev && { ...prev, sections: partial.sections.filter((x) => x.label !== 'Silence').length });
+          }
+        },
+      });
+      if (!current()) return;
+      songAnalysisRef.current = analysis;
+      songAnalysisSourceRef.current = source;
+      applySongAnalysis(analysis, mode, stemList);
+      if (mode === 'structure') setActiveTab('candidate-shelf');
+    } catch (error) {
+      if (error instanceof AnalysisSuperseded || !current()) return;
+      console.error('Model analysis failed:', error);
+      // Fall back to the basic energy-based suggestions so the user still gets something.
+      if (mode === 'structure') {
+        const inputs = stemList.length ? stemList : [masterAnalysisStem(buffer)];
+        const pending = (candidate: TransientCandidate) => !reviewedCandidateIds.current.has(candidate.id);
+        setStagedCandidates(analyzeStructure(inputs, { bpm, beats: timeSignature.beats, unit: timeSignature.unit, sensitivity: analysisSensitivity }).filter(pending));
+      }
+      setAnalysisMessage('Beat and structure models unavailable, showing basic suggestions. ' + (error instanceof Error ? error.message : ''));
+    } finally {
+      if (run === modelRunRef.current) setAnalysisRun(null);
+    }
+  }
+
+  const handleCancelAnalysis = () => {
+    modelRunRef.current++;
+    cancelSongAnalysis();
+    setAnalysisRun(null);
+    setAnalysisMessage('Analysis stopped. Use "Analyze again" to restart it.');
+  };
+
+  const confirmSuggestion = (id: string) => {
+    const candidate = stagedCandidates.find((c) => c.id === id);
+    if (!candidate) return;
+    setMarkers((prev) => [...prev, promoteCandidateToMarker(candidate)]);
+    removeCandidates(new Set([id]));
+  };
+
+  /** Structure with stems: the models run on the plain sum of the stems, then the stems refine the result. */
+  async function runStemModelAnalysis(stemList: AudioStem[]) {
+    const source = 'stems:' + stemList.map((stem) => stem.id).sort().join('|');
+    if (songAnalysisRef.current && songAnalysisSourceRef.current === source) {
+      applySongAnalysis(songAnalysisRef.current, 'structure', stemList);
+      return;
+    }
+    const mix = mixStems(stemInputs(stemList));
+    if (!mix) return;
+    const buffer = new AudioBuffer({ length: mix.channels[0].length, numberOfChannels: 1, sampleRate: mix.sampleRate });
+    buffer.copyToChannel(mix.channels[0], 0);
+    await runModelAnalysis(buffer, projectEpoch.current, 'structure', stemList, source);
+  }
+
   function masterAnalysisStem(buffer: AudioBuffer): AudioStem {
     return { id: 'master', name: 'Full mix', stemType: 'custom', audioBuffer: buffer, waveformPeaks: [],
       durationSeconds: buffer.duration, volume: 1, muted: false, solo: false, color: '#aaa', candidates: [] };
@@ -917,13 +1078,18 @@ export function App() {
   function publishAnalysis(inputs: AudioStem[], mode: AnalysisMode, masterOnly = false) {
     const pending = (candidate: TransientCandidate) => !reviewedCandidateIds.current.has(candidate.id);
     const updated = inputs.map((stem) => ({ ...stem, candidates: mode === 'accents' ? analyzeStem(stem, analysisSensitivity).filter(pending) : [] }));
-    const candidates = mode === 'structure'
+    // With stems in structure mode the models produce the suggestions (see runStemModelAnalysis).
+    const viaModels = mode === 'structure' && !masterOnly && inputs.length > 0 && typeof AudioBuffer !== 'undefined';
+    const candidates = viaModels ? []
+      : mode === 'structure'
       ? analyzeStructure(inputs, { bpm, beats: timeSignature.beats, unit: timeSignature.unit, sensitivity: analysisSensitivity }).filter(pending)
       : updated.flatMap((stem) => stem.candidates);
     if (!masterOnly) setStems(updated);
     setStagedCandidates(candidates.sort((a, b) => a.timestampSeconds - b.timestampSeconds));
     setSourceFilter('all'); setBandFilter('all');
     setAnalysisMessage(candidates.length + (mode === 'structure' ? ' section suggestions · confirmed markers unchanged' : ' accent suggestions · confirmed markers unchanged'));
+    // Quick stem-only suggestions show first; the model-based ones replace them when ready.
+    if (viaModels) void runStemModelAnalysis(inputs);
   }
 
   const handleStemTypeChange = (stemId: string, newType: StemType) => {
@@ -938,11 +1104,17 @@ export function App() {
     try {
       await new Promise<void>((resolve) => window.setTimeout(resolve, 0));
       if (stems.length) publishAnalysis(stems, mode);
-      else if (playbackBlob.current) {
+      else if (mode === 'structure' && songAnalysisRef.current) {
+        // Models already ran on this song: only the drop/build rules depend on sensitivity.
+        applySongAnalysis(songAnalysisRef.current, mode);
+      } else if (playbackBlob.current) {
         const context = new AudioContext();
         try {
           const buffer = await context.decodeAudioData(await playbackBlob.current.arrayBuffer());
-          if (epoch === projectEpoch.current) publishAnalysis([masterAnalysisStem(buffer)], mode, true);
+          if (epoch === projectEpoch.current) {
+            if (mode === 'structure') await runModelAnalysis(buffer, epoch, mode, [], 'song');
+            else publishAnalysis([masterAnalysisStem(buffer)], mode, true);
+          }
         } finally { await context.close(); }
       }
     } catch {
@@ -1214,6 +1386,11 @@ export function App() {
     if (cancelled()) return;
     setMasterDetail(restoredDetail);
     projectEpoch.current++;
+    songAnalysisRef.current = null;
+    appliedAnalysisRef.current = null;
+    sectionNamesRef.current.clear();
+    setSongSections([]);
+    setAnalysisRun(null);
     cancelCountIn();
     setIsPlaying(false);
     engine.pause();
@@ -1230,7 +1407,8 @@ export function App() {
     setBpm(snapshot.project.bpm);
     setTimeSignature(snapshot.project.timeSignature ?? { beats: 4, unit: 4 });
     setWaveformPeaks(snapshot.project.waveformPeaks ?? []);
-    setStems(restoredStems);
+    // Older projects stored bright stem colours; use the current muted palette.
+    setStems(restoredStems.map((stem) => ({ ...stem, color: STEM_COLORS[stem.stemType] ?? stem.color })));
     setStagedCandidates(snapshot.candidates);
     reviewedCandidateIds.current = new Set(snapshot.reviewedIds);
     setAnalysisSensitivity(snapshot.sensitivity);
@@ -1340,9 +1518,43 @@ export function App() {
     await applyProject(incoming);
   });
 
+  /** Shows the cue list and puts the cursor in that cue's name, ready to type. */
+  const handleRenameMarker = useCallback((markerId: string) => {
+    setActiveTab('markers');
+    setFocusedMarkerId(markerId);
+    const focusName = (tries: number) => {
+      const input = document.querySelector<HTMLInputElement>(`[data-marker-name="${CSS.escape(markerId)}"]`);
+      if (input) {
+        input.scrollIntoView?.({ block: 'nearest' });
+        input.focus();
+        input.select();
+      } else if (tries > 0) {
+        requestAnimationFrame(() => focusName(tries - 1));
+      }
+    };
+    requestAnimationFrame(() => focusName(5));
+  }, []);
+
+  const focusedMarker = focusedMarkerId ? markers.find((m) => m.id === focusedMarkerId) : undefined;
+
+  const stepSummaries: Record<WorkflowStepId, StepSummary> = {
+    import: { state: 'done', hint: stems.length ? `${stems.length} stem${stems.length === 1 ? '' : 's'}` : 'Master audio' },
+    analyze: stagedCandidates.length
+      ? { state: 'attention', hint: `${stagedCandidates.length} to review` }
+      : songSections.length
+        ? { state: 'done', hint: `${songSections.length} sections` }
+        : { state: 'todo', hint: 'Not run yet' },
+    review: markers.length
+      ? { state: 'done', hint: `${markers.length} cue${markers.length === 1 ? '' : 's'}` }
+      : { state: 'todo', hint: 'No cues yet' },
+    export: validationReport.isValid
+      ? { state: 'todo', hint: 'Ready' }
+      : { state: 'attention', hint: `${validationReport.errors.length} issue${validationReport.errors.length === 1 ? '' : 's'}` },
+  };
+
   return (
     <PlayheadContext.Provider value={playheadStore}>
-    <div className="app-shell" aria-busy={projectBusy || !projectReady}>
+    <div className="app-shell" aria-busy={projectBusy || !projectReady || !!analysisRun}>
       <ProjectManager open={projectsOpen} busy={projectBusy || isAnalyzingStems} currentId={projectId} name={config.songTitle}
         projects={projectList} status={projectError || projectStatus} onClose={() => setProjectsOpen(false)}
         onRename={(name) => setConfig((prev) => ({ ...prev, songTitle: name }))}
@@ -1365,7 +1577,9 @@ export function App() {
           await applyProject(saved);
         })} />
       {!projectReady && <div className="project-loading" role="status">Opening your workspace…</div>}
-      <AppHeader compiledShow={compiledShow} projectError={projectError} projectStatus={projectStatus} validationReport={validationReport} />
+      <AppHeader compiledShow={compiledShow} projectError={projectError} projectStatus={projectStatus} validationReport={validationReport}>
+        <StepBar activeTab={activeTab} setActiveTab={setActiveTab} summaries={stepSummaries} />
+      </AppHeader>
 
       <TrackBrowser
         audioFileName={audioFileName}
@@ -1383,27 +1597,15 @@ export function App() {
         <TimelineToolbar
           addManualMarkerAtPlayhead={addManualMarkerAtPlayhead}
           audioFileName={audioFileName}
-          cancelCountIn={cancelCountIn}
           config={config}
-          countInState={countInState}
-          handleAudioUpload={handleAudioUpload}
-          handleDawFileImport={handleDawFileImport}
           handleDownloadProject={handleDownloadProject}
           handleResetToDemo={handleResetToDemo}
-          handleStemUpload={handleStemUpload}
-          handleTogglePlay={handleTogglePlay}
           isAnalyzingStems={isAnalyzingStems}
-          isPlaying={isPlaying}
           projectBusy={projectBusy}
           projectReady={projectReady}
-          seekPlayheadTo={seekPlayheadTo}
-          setIsPlaying={setIsPlaying}
           setProjectList={setProjectList}
           setProjectsOpen={setProjectsOpen}
           setProjectStatus={setProjectStatus}
-          setSnapToBeatGrid={setSnapToBeatGrid}
-          snapToBeatGrid={snapToBeatGrid}
-          stems={stems}
         />
 
         <TimelineViewControls
@@ -1441,6 +1643,19 @@ export function App() {
           updateMarker={updateMarker}
           viewport={viewport}
           waveformContainerRef={waveformContainerRef}
+          onRenameMarker={handleRenameMarker}
+          onSelectMarker={setFocusedMarkerId}
+          suggestionLayer={
+            <SuggestionLayer
+              sections={songSections}
+              suggestions={analysisMode === 'structure' ? stagedCandidates : []}
+              viewport={viewport}
+              onConfirm={confirmSuggestion}
+              onDismiss={(id) => removeCandidates(new Set([id]))}
+              onSeek={(t) => seekPlayheadTo(t)}
+              onRename={renameSection}
+            />
+          }
         />
 
 <details className="disclosure timeline-options"><summary>Timeline tools <span>Tempo, zoom & sync</span></summary><div className="disclosure-content">          <TimecodeReadout config={config} />
@@ -1493,12 +1708,10 @@ export function App() {
 
         {/* Right Main Panel: Marker Editor, Sequence & Timecode Preview, Validation & Code */}
         <main className="isolated-panel" aria-label="Marker Editor and grandMA3 Compiler Preview">
-          <TabBar
+          <StepViewTabs
             activeTab={activeTab}
-            markers={markers}
             setActiveTab={setActiveTab}
-            stagedCandidates={stagedCandidates}
-            stems={stems}
+            counts={{ markers: markers.length }}
           />
 
           {/* TAB 1: MARKER & CUE EDITOR */}
@@ -1530,12 +1743,27 @@ export function App() {
               sortedMarkers={sortedMarkers}
               toggleMarkerSelection={toggleMarkerSelection}
               updateMarker={updateMarker}
+              focusedMarkerId={focusedMarkerId}
+              onFocusMarker={setFocusedMarkerId}
+              inspector={
+                <CueInspector
+                  marker={focusedMarker}
+                  cueNumber={focusedMarker ? compiledByMarkerId.get(focusedMarker.id)?.cueNumber : undefined}
+                  absoluteSmpte={focusedMarker ? compiledByMarkerId.get(focusedMarker.id)?.absoluteSmpte : undefined}
+                  config={config}
+                  updateMarker={updateMarker}
+                  deleteMarker={deleteMarker}
+                  seekPlayheadTo={seekPlayheadTo}
+                />
+              }
             />
           )}
 
           {/* TAB: MULTI-STEM TRACKS & MIXER */}
           {activeTab === 'stems' && (
             <MixerTab
+              handleAudioUpload={handleAudioUpload}
+              handleDawFileImport={handleDawFileImport}
               analysisMode={analysisMode}
               config={config}
               handlePromoteAllStemCandidates={handlePromoteAllStemCandidates}
@@ -1599,6 +1827,21 @@ export function App() {
               isExportingZip={isExportingZip}
               isGeneratingLtc={isGeneratingLtc}
               validationReport={validationReport}
+              cueCount={compiledShow.cues.length}
+              settings={
+                <ShowSettingsPanel
+                  baseAppearancePoolId={baseAppearancePoolId}
+                  config={config}
+                  includeCueAppearances={includeCueAppearances}
+                  includeMarkerTrack={includeMarkerTrack}
+                  setBaseAppearancePoolId={setBaseAppearancePoolId}
+                  setConfig={setConfig}
+                  setIncludeCueAppearances={setIncludeCueAppearances}
+                  setIncludeMarkerTrack={setIncludeMarkerTrack}
+                  setSmpteOffsetInput={setSmpteOffsetInput}
+                  smpteOffsetInput={smpteOffsetInput}
+                />
+              }
             />
           )}
 
@@ -1615,25 +1858,24 @@ export function App() {
             />
           )}
         </main>
-        <ShowSettingsPanel
-          baseAppearancePoolId={baseAppearancePoolId}
-          config={config}
-          downloadFile={downloadFile}
-          exportBundle={exportBundle}
-          handleDownloadLtcWav={handleDownloadLtcWav}
-          handleExportUsbZip={handleExportUsbZip}
-          includeCueAppearances={includeCueAppearances}
-          includeMarkerTrack={includeMarkerTrack}
-          isExportingZip={isExportingZip}
-          isGeneratingLtc={isGeneratingLtc}
-          setBaseAppearancePoolId={setBaseAppearancePoolId}
-          setConfig={setConfig}
-          setIncludeCueAppearances={setIncludeCueAppearances}
-          setIncludeMarkerTrack={setIncludeMarkerTrack}
-          setSmpteOffsetInput={setSmpteOffsetInput}
-          smpteOffsetInput={smpteOffsetInput}
-        />
+
       </div>
+      <TransportBar
+        beatGrid={beatGrid}
+        config={config}
+        isPlaying={isPlaying || !!countInState?.active}
+        metronomeEnabled={metronomeEnabled}
+        onReturn={() => {
+          cancelCountIn();
+          setIsPlaying(false);
+          seekPlayheadTo(0, true);
+        }}
+        onTogglePlay={handleTogglePlay}
+        setMetronomeEnabled={setMetronomeEnabled}
+        setSnapToBeatGrid={setSnapToBeatGrid}
+        snapToBeatGrid={snapToBeatGrid}
+      />
+      {analysisRun && <AnalysisProgressOverlay run={analysisRun} onCancel={handleCancelAnalysis} />}
     </div>
     </PlayheadContext.Provider>
   );
