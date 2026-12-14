@@ -35,12 +35,12 @@ export class MetronomeEngine {
    * @param isDownbeat whether this is beat 1 of the measure (higher pitch, stronger accent)
    * @param when optional AudioContext schedule time (seconds)
    */
-  public playClick(isDownbeat: boolean, when?: number): void {
+  public playClick(isDownbeat: boolean, when?: number): () => void {
     if (!this.audioCtx) {
       try {
         this.audioCtx = new AudioContext();
       } catch {
-        return;
+        return () => {};
       }
     }
     const ctx = this.audioCtx;
@@ -66,6 +66,7 @@ export class MetronomeEngine {
 
     osc.start(t);
     osc.stop(t + 0.05);
+    return () => gain.disconnect();
   }
 }
 

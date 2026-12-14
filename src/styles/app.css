@@ -1660,3 +1660,12 @@ table.cue-table input:focus, table.cue-table select:focus { border-color: var(--
 .ghost-pin-action.is-dismiss:hover, .ghost-pin-action.is-dismiss:focus-visible { color: var(--accent-red); }
 .ghost-pin-label { max-width: 96px; overflow: hidden; text-overflow: ellipsis; }
 .ghost-pin:hover .ghost-pin-label, .ghost-pin:focus-within .ghost-pin-label { max-width: none; }
+/* Playback: layered waveform lanes and a transform-driven playhead */
+.waveform-lane { position: relative; width: 100%; height: 100%; display: block; }
+.waveform-lane-layer { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.waveform-lane-mask { position: absolute; inset: 0; overflow: hidden; will-change: transform; transform: translate3d(-100%, 0, 0); }
+.waveform-lane-played { will-change: transform; transform: translate3d(100%, 0, 0); }
+.playhead-track { position: absolute; inset: 0; pointer-events: none; z-index: 15; }
+.playhead-track > .playhead-line { left: 0; margin-left: -1px; will-change: transform; }
+.waveform-container.is-scrubbing { cursor: ew-resize; }
+.stem-waveform-box .playhead-track > .playhead-line { background: #ffffff; }

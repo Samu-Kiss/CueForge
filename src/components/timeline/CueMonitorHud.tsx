@@ -1,12 +1,18 @@
-import { CueMonitorStatus } from '../../core/cueStatusMonitor';
-
+import { CompiledCue, Marker, TimecodeFrameRate } from '../../types/cueforge';
+import { computeCueMonitorStatus } from '../../core/cueStatusMonitor';
+import { usePlayheadSeconds } from '../playback/PlayheadContext';
 
 export interface CueMonitorHudProps {
-  cueMonitorStatus: CueMonitorStatus;
+  cues: CompiledCue[];
+  markers: Marker[];
+  frameRate: TimecodeFrameRate;
   isPlaying: boolean;
 }
 
-export function CueMonitorHud({ cueMonitorStatus, isPlaying }: CueMonitorHudProps) {
+export function CueMonitorHud({ cues, markers, frameRate, isPlaying }: CueMonitorHudProps) {
+  // Re-renders once per timecode frame, which is what the countdown displays.
+  const playheadSeconds = usePlayheadSeconds(1 / Math.ceil(Number(frameRate) || 30));
+  const cueMonitorStatus = computeCueMonitorStatus(cues, markers, playheadSeconds, frameRate);
   return (
     <div
       className={`cue-monitor-hud ${cueMonitorStatus.isTriggerMoment && isPlaying ? 'cue-monitor-flash' : ''}`}
