@@ -182,8 +182,11 @@ local function timecode_xml(seq_name, dp_name)
     '                    <CmdSubTrack>',
   }
   for _, cue in ipairs(DATA.cues) do
-    table.insert(lines, '                        <CmdEvent Time="' .. cue.time .. '" Token="' .. xml(DATA.token) ..
-      '" CueDestination="' .. xml(cue.name) .. '" ExecuteCommand="Yes" />')
+    table.insert(lines, '                        <CmdEvent Name="' .. xml(DATA.token) .. '" Time="' .. cue.time ..
+      '" CueDestination="' .. xml(cue.name) .. '">')
+    table.insert(lines, '                            <RealtimeCmd ' .. DATA.realtimeCmdAttrs ..
+      ' ExecToken="' .. xml(DATA.token) .. '"/>')
+    table.insert(lines, '                        </CmdEvent>')
   end
   for _, l in ipairs({ '                    </CmdSubTrack>', '                </TimeRange>', '            </Track>',
     '        </TrackGroup>', '    </Timecode>', '</GMA3>' }) do

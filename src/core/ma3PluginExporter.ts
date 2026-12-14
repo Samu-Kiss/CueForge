@@ -10,6 +10,7 @@ import {
   formatMa3Seconds,
   getMa3FrameReadout,
   getMa3TimecodeFileName,
+  MA3_REALTIME_CMD_ATTRS,
   resolveMa3DataPoolName,
   resolveMa3SequenceName,
   resolveMa3TimecodeName,
@@ -96,7 +97,8 @@ export function buildMa3BuildPlugin(
   const data: LuaValue = {
     title,
     dataPool: resolveMa3DataPoolName(config),
-    token: events[0]?.token ?? 'Go+',
+    token: events[0]?.token ?? 'Goto',
+    realtimeCmdAttrs: MA3_REALTIME_CMD_ATTRS,
     cueCount: cues.length,
     sequence: { preferredNo: config.sequenceId, name: resolveMa3SequenceName(config) },
     timecode: {

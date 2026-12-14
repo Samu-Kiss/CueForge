@@ -168,7 +168,8 @@ describe('CueForge Core Requirement: One Marker = One Cue = One Timecode Event',
     expect(compiled.events.every((e) => e.token === 'Goto')).toBe(true);
 
     const bundle = generateMa3ExportBundle(compiled);
-    expect(bundle.timecodeXml).toContain('Token="Goto"');
+    expect(bundle.timecodeXml).toContain('ExecToken="Goto"/>');
+    expect(bundle.timecodeXml).toContain('<CmdEvent Name="Goto"');
     expect(bundle.timecodeXml).not.toContain('Token="Go+"');
   });
 
@@ -184,7 +185,9 @@ describe('CueForge Core Requirement: One Marker = One Cue = One Timecode Event',
     expect(bundle.macroXml).toContain('Set Sequence 101 Cue 1 Property &quot;TrigType&quot; &quot;Go&quot;');
     expect(bundle.macroXml).toContain('Sequence 101 Cue 1 CueFade 2.5/3 CueDelay 0.5');
     expect(bundle.macroXml).toContain('CueForge Safety Stop');
-    expect(bundle.timecodeXml).toContain('Token="Go+" CueDestination="Intro Wash" ExecuteCommand="Yes"');
+    expect(bundle.timecodeXml).toContain('<CmdEvent Name="Go+" Time="');
+    expect(bundle.timecodeXml).toContain('CueDestination="Intro Wash">');
+    expect(bundle.timecodeXml).toContain('ExecToken="Go+"/>');
     expect(bundle.macroCommandText).toContain(
       `Import Timecode Library "${bundle.timecodeFileName}" At Timecode ${baseConfig.timecodeId}`
     );
@@ -201,7 +204,7 @@ describe('grandMA3 2.5 Timecode XML (format verified on onPC 2.5.1)', () => {
       'Target="ShowData.DataPools.CANCIONES.Sequences.Test Track Seq"'
     );
     const ev = compiled.events[0];
-    expect(bundle.timecodeXml).toContain(`<CmdEvent Time="${ev.timing.absoluteSeconds.toFixed(3)}" Token="Go+"`);
+    expect(bundle.timecodeXml).toContain(`<CmdEvent Name="Go+" Time="${ev.timing.absoluteSeconds.toFixed(3)}"`);
     expect(bundle.timecodeXml).not.toMatch(/Time="\d+h/);
 
     const defaultPool = generateMa3ExportBundle(compileShow(sampleMarkers, baseConfig));

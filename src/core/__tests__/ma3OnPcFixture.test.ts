@@ -5,6 +5,7 @@ import { buildMa3TimecodeXml } from '../ma3Exporter';
 import { buildMa3BuildPlugin } from '../ma3PluginExporter';
 import { ExportConfiguration, Marker } from '../../types/cueforge';
 import FIXTURE from './fixtures/ma3-onpc-2.5.1/timecode_cueforge_test.xml?raw';
+import NATIVE from './fixtures/ma3-onpc-2.5.1/native_export_goto.xml?raw';
 
 // Regression guard: this XML was imported on grandMA3 onPC 2.5.1.1 and fired every cue.
 
@@ -36,26 +37,35 @@ const marker = (id: string, label: string, t: number, category: Marker['category
   delaySeconds: 0,
 });
 
-const show = compileShow(
-  [
+const markers = [
     marker('a', 'Intro', 2, 'Structure'),
     marker('b', 'Verse', 8.5, 'Structure'),
     marker('c', 'Hit', 15, 'Hit'),
     marker('d', 'Chorus', 20, 'Structure'),
-  ],
-  config
-);
+  ];
 
-const withoutComments = (xml: string) =>
-  xml
-    .split('\n')
-    .filter((line) => !line.trim().startsWith('<!--'))
-    .join('\n')
-    .trim();
+const show = compileShow(markers, config);
+
 
 describe('grandMA3 onPC 2.5.1 validated fixture', () => {
-  it('Timecode XML matches the file grandMA3 onPC 2.5.1 accepted', () => {
-    expect(withoutComments(buildMa3TimecodeXml(show))).toBe(withoutComments(FIXTURE));
+  it('writes each CmdEvent in the native layout MA3 exports (RealtimeCmd ExecToken)', () => {
+    const nativeGoto = NATIVE.split('\n')
+      .map((l) => l.trim())
+      .find((l) => l.startsWith('<RealtimeCmd') && l.includes('ExecToken="Goto"'));
+    const gotoShow = compileShow(markers, { ...config, executionMode: 'Goto(Status)' });
+    const xml = buildMa3TimecodeXml(gotoShow);
+    const ours = xml.split('\n').map((l) => l.trim());
+    expect(ours).toContain('<CmdEvent Name="Goto" Time="2.000" CueDestination="Intro">');
+    expect(ours).toContain(nativeGoto);
+    expect(xml).not.toContain(' Token=');
+    expect(xml).not.toContain('ExecuteCommand');
+  });
+
+  it('keeps the event timing of the file onPC 2.5.1 imported', () => {
+    for (const time of ['2.000', '8.500', '15.000', '20.000']) {
+      expect(FIXTURE).toContain(`Time="${time}"`);
+      expect(buildMa3TimecodeXml(show)).toContain(`Time="${time}"`);
+    }
   });
 
   it('the build plugin carries the same timing, names and frame readout', () => {
@@ -67,5 +77,6 @@ describe('grandMA3 onPC 2.5.1 validated fixture', () => {
     expect(lua).toContain('duration = "30.000"');
     expect(lua).toContain('frameReadout = "30 fps"');
     expect(lua).toContain('token = "Go+"');
+    expect(lua).toContain('ExecToken=');
   });
 });

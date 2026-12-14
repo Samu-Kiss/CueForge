@@ -113,8 +113,27 @@ export function computeTimecodeShowDurationSeconds(show: CompiledShow): number {
 }
 
 /**
+ * Attributes of the `<RealtimeCmd>` child that grandMA3 2.5.1 writes for every timecode CmdEvent.
+ * MA3 reads the event's token from `ExecToken` here; a `Token="..."` attribute on the CmdEvent is
+ * ignored on import (the event silently falls back to Go+). Copied from a native onPC 2.5.1.1 export.
+ */
+export const MA3_REALTIME_CMD_ATTRS =
+  'Type="Key" Source="Original" UserProfile="0" Environment="0" User="0" Status="On" IsRealtime="0" IsXFade="0" IgnoreFollow="0" IgnoreCommand="0" Assert="0" IgnoreNetwork="0" FromTriggerNode="0" IgnoreExecTime="0" IssuedByTimecode="0" IgnoreExecXFade="0" IsExecXFade="0"';
+
+/** One timecode CmdEvent in the native grandMA3 2.5.1 layout (Name + RealtimeCmd ExecToken). */
+export function buildMa3CmdEventLines(token: string, timeSeconds: string, cueDestination: string): string[] {
+  const indent = '                        ';
+  return [
+    `${indent}<CmdEvent Name="${escapeXml(token)}" Time="${timeSeconds}" CueDestination="${escapeXml(cueDestination)}">`,
+    `${indent}    <RealtimeCmd ${MA3_REALTIME_CMD_ATTRS} ExecToken="${escapeXml(token)}"/>`,
+    `${indent}</CmdEvent>`,
+  ];
+}
+
+/**
  * Builds the grandMA3 2.5 Timecode show XML in the format verified on grandMA3 onPC 2.5.1:
- * times in seconds, one `CmdEvent` per cue with `Token` and `CueDestination` (cue name),
+ * times in seconds, one `CmdEvent` per cue with `CueDestination` (cue name) and the token in a
+ * `RealtimeCmd ExecToken` child (the native layout; a `Token` attribute is ignored by MA3),
  * and a Track whose `Target` is the full Sequence path in the configured DataPool.
  * grandMA3 resolves `CueDestination` against the Track's target Sequence on import.
  */
@@ -125,10 +144,7 @@ export function buildMa3TimecodeXml(show: CompiledShow): string {
   const target = `ShowData.DataPools.${resolveMa3DataPoolName(config)}.Sequences.${seqName}`;
   const duration = formatMa3Seconds(computeTimecodeShowDurationSeconds(show));
 
-  const cmdEvents = events.map(
-    (ev) =>
-      `                        <CmdEvent Time="${formatMa3Seconds(ev.timing.absoluteSeconds)}" Token="${escapeXml(ev.token)}" CueDestination="${escapeXml(ev.cueDestinationName)}" ExecuteCommand="Yes" />`
-  );
+  const cmdEvents = events.flatMap((ev) => buildMa3CmdEventLines(ev.token, formatMa3Seconds(ev.timing.absoluteSeconds), ev.cueDestinationName));
 
   return [
     `<?xml version="1.0" encoding="UTF-8"?>`,
