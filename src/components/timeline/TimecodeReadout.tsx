@@ -1,12 +1,12 @@
-import { TimecodeTimestamp } from '../../types/cueforge';
 import { ExportConfiguration } from '../../types/cueforge';
+import { useLiveTimecode } from '../playback/PlayheadContext';
 
 export interface TimecodeReadoutProps {
   config: ExportConfiguration;
-  playheadTiming: TimecodeTimestamp;
 }
 
-export function TimecodeReadout({ config, playheadTiming }: TimecodeReadoutProps) {
+export function TimecodeReadout({ config }: TimecodeReadoutProps) {
+  const playheadTiming = useLiveTimecode(config);
   return (
     <div className="timecode-readout-group">
       <div className="tc-readout-box">

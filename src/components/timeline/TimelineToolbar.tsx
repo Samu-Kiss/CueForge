@@ -1,6 +1,6 @@
 import type { ChangeEvent, Dispatch, SetStateAction } from 'react';
 import { Download, FileAudio, FileCode, Layers, Magnet, Pause, Play, Plus, RotateCcw } from 'lucide-react';
-import { TimecodeTimestamp } from '../../types/cueforge';
+import { LivePlaybackTime } from '../playback/LivePlaybackTime';
 import { ExportConfiguration, MarkerCategory } from '../../types/cueforge';
 import { ProjectSummary, listLibraryProjects } from '../../core/projectLibrary';
 import { AudioStem } from '../../core/stemManager';
@@ -19,7 +19,6 @@ export interface TimelineToolbarProps {
   handleTogglePlay: () => void;
   isAnalyzingStems: boolean;
   isPlaying: boolean;
-  playheadTiming: TimecodeTimestamp;
   projectBusy: boolean;
   projectReady: boolean;
   seekPlayheadTo: (targetSeconds: number, ensureVisible?: boolean) => void;
@@ -32,7 +31,7 @@ export interface TimelineToolbarProps {
   stems: AudioStem[];
 }
 
-export function TimelineToolbar({ addManualMarkerAtPlayhead, audioFileName, cancelCountIn, config, countInState, handleAudioUpload, handleDawFileImport, handleDownloadProject, handleResetToDemo, handleStemUpload, handleTogglePlay, isAnalyzingStems, isPlaying, playheadTiming, projectBusy, projectReady, seekPlayheadTo, setIsPlaying, setProjectList, setProjectsOpen, setProjectStatus, setSnapToBeatGrid, snapToBeatGrid, stems }: TimelineToolbarProps) {
+export function TimelineToolbar({ addManualMarkerAtPlayhead, audioFileName, cancelCountIn, config, countInState, handleAudioUpload, handleDawFileImport, handleDownloadProject, handleResetToDemo, handleStemUpload, handleTogglePlay, isAnalyzingStems, isPlaying, projectBusy, projectReady, seekPlayheadTo, setIsPlaying, setProjectList, setProjectsOpen, setProjectStatus, setSnapToBeatGrid, snapToBeatGrid, stems }: TimelineToolbarProps) {
   return (
     <>
             <div className="workspace-heading">
@@ -40,7 +39,7 @@ export function TimelineToolbar({ addManualMarkerAtPlayhead, audioFileName, canc
               <span className="workspace-meta"><span className="status-dot" />{audioFileName}</span>
             </div>
             <div className="timeline-toolbar">
-              <div className="transport-group"><span className="transport-time mono" aria-label="Playback position">{playheadTiming.formattedRelative}</span>
+              <div className="transport-group"><LivePlaybackTime config={config} className="transport-time mono" />
                 <button
                   type="button"
                   className="btn btn-primary"
