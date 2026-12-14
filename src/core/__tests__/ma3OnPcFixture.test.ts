@@ -1,16 +1,12 @@
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
+/// <reference types="vite/client" />
 import { describe, expect, it } from 'vitest';
 import { compileShow } from '../compiler';
 import { buildMa3TimecodeXml } from '../ma3Exporter';
 import { buildMa3BuildPlugin } from '../ma3PluginExporter';
 import { ExportConfiguration, Marker } from '../../types/cueforge';
+import FIXTURE from './fixtures/ma3-onpc-2.5.1/timecode_cueforge_test.xml?raw';
 
 // Regression guard: this XML was imported on grandMA3 onPC 2.5.1.1 and fired every cue.
-const FIXTURE = readFileSync(
-  join(__dirname, 'fixtures', 'ma3-onpc-2.5.1', 'timecode_cueforge_test.xml'),
-  'utf8'
-);
 
 const config: ExportConfiguration = {
   songTitle: 'CueForge Test',
