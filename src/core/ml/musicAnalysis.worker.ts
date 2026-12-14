@@ -22,6 +22,8 @@ class Superseded extends Error {}
 
 // Typed loosely: the project compiles against the DOM lib, which conflicts with the webworker lib.
 const ctx = self as unknown as { postMessage: (message: WorkerResponse) => void; onmessage: ((event: MessageEvent<WorkerRequest>) => void) | null };
+// The Beat This export carries unused initializers; ORT warns about each one on load.
+ort.env.logLevel = 'error';
 const isolated = Boolean((self as { crossOriginIsolated?: boolean }).crossOriginIsolated);
 // Threads need cross-origin isolation (COOP/COEP headers, see vite.config.ts).
 ort.env.wasm.numThreads = isolated ? Math.max(1, Math.min(8, (navigator.hardwareConcurrency || 2) - 1)) : 1;
