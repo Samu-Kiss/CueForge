@@ -11,6 +11,7 @@ import type { SongEvent, SongSection } from './songStructure';
 
 export type { SongAnalysis } from './musicAnalysis';
 export { MODEL_ATTRIBUTION, withSensitivity } from './musicAnalysis';
+export { mixStems, refineWithStems, type StemInput } from './stemFusion';
 
 export type MusicAnalysisStatus =
   | { phase: 'downloading'; loaded: number; total: number }
@@ -92,8 +93,13 @@ const CHARACTER_TEXT: Record<SongSection['character'], string> = {
   rhythmic: 'rhythmic', melodic: 'melodic', mixed: 'rhythmic + melodic', quiet: 'quiet',
 };
 
+function describeSection(section: SongSection): string {
+  const voice = section.vocals === undefined ? '' : section.vocals ? ' · vocals' : ' · no vocals';
+  return `${CHARACTER_TEXT[section.character]}${voice}`;
+}
+
 function sectionCandidate(section: SongSection): TransientCandidate {
-  const character = CHARACTER_TEXT[section.character];
+  const character = describeSection(section);
   return {
     id: `ml:section:${Math.round(section.start * 1000)}`,
     timestampSeconds: Number(section.start.toFixed(3)),
@@ -139,7 +145,7 @@ export function toStructureCandidates(analysis: SongAnalysis): TransientCandidat
     const section = sections.find((s) => Math.abs(s.start - event.start) < 1);
     if (section && event.kind !== 'breakdown') {
       candidate.suggestedLabel = `${EVENT_TEXT[event.kind].label} · ${section.label} (suggested)`;
-      candidate.explanation += ` Section: ${section.label}, ${CHARACTER_TEXT[section.character]}.`;
+      candidate.explanation += ` Section: ${section.label}, ${describeSection(section)}.`;
     }
     return candidate;
   });

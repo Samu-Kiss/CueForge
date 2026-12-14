@@ -11,7 +11,12 @@ export interface Bar {
   beats: number;
 }
 
+/** Per-bar presence (0..1) of each stem role, when stems are loaded. */
+export interface StemPresence { drums?: number; kick?: number; bass?: number; vocals?: number; other?: number }
+
 export interface BarFeatures extends Bar {
+  /** Stem presence in this bar, only when stems are loaded. */
+  stems?: StemPresence;
   /** Sub-bass and kick region, about 30–150 Hz. */
   low: number;
   /** Body of the mix, about 200–2500 Hz: vocals, chords, leads. */

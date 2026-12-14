@@ -15,6 +15,8 @@ export interface SongSection {
   character: SectionCharacter;
   /** Average intensity of the section, 0..1 relative to the rest of the song. */
   energy: number;
+  /** Whether a voice is present, known only when a vocal stem is loaded. */
+  vocals?: boolean;
 }
 
 export type SongEventKind = 'drop' | 'build' | 'breakdown';
@@ -106,7 +108,12 @@ export function findBuildStart(bars: BarFeatures[], dropBar: number, boundaryBar
 
 /** Breakdowns: four or more bars with little percussion and little bass. */
 export function detectBreakdowns(bars: BarFeatures[], exclude: Set<number>): { start: number; end: number }[] {
-  const quiet = bars.map((b, i) => !exclude.has(i) && b.flux < 0.35 && b.low < 0.4);
+  const quiet = bars.map((b, i) => {
+    if (exclude.has(i)) return false;
+    // With stems we can see directly that drums and bass dropped out.
+    if (b.stems?.drums !== undefined && b.stems?.bass !== undefined) return b.stems.drums < 0.25 && b.stems.bass < 0.3;
+    return b.flux < 0.35 && b.low < 0.4;
+  });
   const runs: { start: number; end: number }[] = [];
   for (let i = 0; i < bars.length; i++) {
     if (!quiet[i]) continue;
@@ -121,6 +128,17 @@ export function detectBreakdowns(bars: BarFeatures[], exclude: Set<number>): { s
 
 export function characterOf(bars: BarFeatures[]): SectionCharacter {
   if (!bars.length) return 'quiet';
+  const stemMean = (key: 'drums' | 'vocals' | 'other') => {
+    const values = bars.map((b) => b.stems?.[key]).filter((v): v is number => v !== undefined);
+    return values.length ? mean(values) : undefined;
+  };
+  const drums = stemMean('drums');
+  if (drums !== undefined) {
+    const tonal = Math.max(stemMean('vocals') ?? 0, stemMean('other') ?? 0);
+    if (drums < 0.15 && tonal < 0.15) return 'quiet';
+    if (drums >= 0.45) return tonal >= 0.45 ? 'mixed' : 'rhythmic';
+    return tonal >= 0.3 ? 'melodic' : 'mixed';
+  }
   const flux = avg(bars, 'flux');
   const mid = avg(bars, 'mid');
   const loud = avg(bars, 'loudness');
@@ -171,10 +189,12 @@ export function nearestBar(bars: BarFeatures[], time: number): number {
 export function describeSections(sections: { start: number; end: number; label: string }[], bars: BarFeatures[]): SongSection[] {
   return sections.map((section) => {
     const inside = bars.filter((b) => b.start >= section.start - 0.05 && b.end <= section.end + 0.05);
+    const vocalLevels = inside.map((b) => b.stems?.vocals).filter((v): v is number => v !== undefined);
     return {
       ...section,
       character: characterOf(inside),
       energy: Number((inside.length ? mean(inside.map(barEnergy)) : 0).toFixed(2)),
+      ...(vocalLevels.length ? { vocals: mean(vocalLevels) >= 0.2 } : {}),
     };
   });
 }

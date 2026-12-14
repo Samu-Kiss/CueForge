@@ -73,7 +73,10 @@ import {
 import {
   analyzeSongWithModels,
   describeStatus,
+  mixStems,
+  refineWithStems,
   SongAnalysis,
+  StemInput,
   toBeatGridPoints,
   toStructureCandidates,
   withSensitivity,
@@ -170,6 +173,8 @@ export function App() {
   const [analysisSensitivity, setAnalysisSensitivity] = useState<number>(0.5);
   // Latest beat/structure model result for the loaded song (not for stems).
   const songAnalysisRef = useRef<SongAnalysis | null>(null);
+  // What the cached analysis was computed from: the uploaded song, or a set of stem ids.
+  const songAnalysisSourceRef = useRef<string>('');
   const modelRunRef = useRef(0);
 
   // Multi-Stem Audio Workspace
@@ -777,7 +782,7 @@ export function App() {
         ? analyzeStructure([masterAnalysisStem(decoded)], { bpm: analysis.estimatedBpm, beats: timeSignature.beats, unit: timeSignature.unit, sensitivity: analysisSensitivity })
         : multiBand.allCandidates);
       songAnalysisRef.current = null;
-      void runModelAnalysis(decoded, epoch);
+      void runModelAnalysis(decoded, epoch, analysisMode, [], 'song');
 
       setPlayheadSeconds(0);
       setViewport(computeZoomedViewport(newDuration, 1, 0));
@@ -922,8 +927,18 @@ export function App() {
     setStems((prev) => removeReviewedCandidates(prev, ids));
   };
 
+  function stemInputs(list: AudioStem[]): StemInput[] {
+    return list.filter((stem) => stem.audioBuffer).map((stem) => ({
+      type: stem.stemType,
+      sampleRate: stem.audioBuffer!.sampleRate,
+      channels: Array.from({ length: stem.audioBuffer!.numberOfChannels }, (_, i) => stem.audioBuffer!.getChannelData(i)),
+    }));
+  }
+
   /** Show the model result: real beat grid, tempo and meter; section suggestions in structure mode. */
-  function applySongAnalysis(analysis: SongAnalysis, mode: AnalysisMode) {
+  function applySongAnalysis(base: SongAnalysis, mode: AnalysisMode, stemList: AudioStem[] = []) {
+    const tuned = withSensitivity(base, analysisSensitivity);
+    const analysis = stemList.length ? refineWithStems(tuned, stemInputs(stemList), analysisSensitivity) : tuned;
     setBeatGrid(toBeatGridPoints(analysis));
     if (analysis.bpm > 0) setBpm(Math.round(analysis.bpm * 10) / 10);
     setTimeSignature({ beats: analysis.beatsPerBar, unit: 4 });
@@ -931,10 +946,11 @@ export function App() {
     const candidates = toStructureCandidates(analysis).filter((candidate) => !reviewedCandidateIds.current.has(candidate.id));
     setStagedCandidates(candidates);
     setSourceFilter('all'); setBandFilter('all');
-    setAnalysisMessage(`${candidates.length} section suggestions · ${analysis.bpm.toFixed(1)} BPM, ${analysis.beatsPerBar}/4 · confirmed markers unchanged`);
+    const source = stemList.length ? ` · refined with ${stemList.length} stems` : '';
+    setAnalysisMessage(`${candidates.length} section suggestions · ${analysis.bpm.toFixed(1)} BPM, ${analysis.beatsPerBar}/4${source} · confirmed markers unchanged`);
   }
 
-  async function runModelAnalysis(buffer: AudioBuffer, epoch: number, mode: AnalysisMode = analysisMode) {
+  async function runModelAnalysis(buffer: AudioBuffer, epoch: number, mode: AnalysisMode, stemList: AudioStem[], source: string) {
     const run = ++modelRunRef.current;
     const current = () => run === modelRunRef.current && epoch === projectEpoch.current;
     setAnalysisMessage('Preparing beat and structure models…');
@@ -945,13 +961,28 @@ export function App() {
       });
       if (!current()) return;
       songAnalysisRef.current = analysis;
-      applySongAnalysis(analysis, mode);
+      songAnalysisSourceRef.current = source;
+      applySongAnalysis(analysis, mode, stemList);
     } catch (error) {
       console.error('Model analysis failed:', error);
       if (current()) {
         setAnalysisMessage('Beat and structure models unavailable, showing basic suggestions. ' + (error instanceof Error ? error.message : ''));
       }
     }
+  }
+
+  /** Structure with stems: the models run on the plain sum of the stems, then the stems refine the result. */
+  async function runStemModelAnalysis(stemList: AudioStem[]) {
+    const source = 'stems:' + stemList.map((stem) => stem.id).sort().join('|');
+    if (songAnalysisRef.current && songAnalysisSourceRef.current === source) {
+      applySongAnalysis(songAnalysisRef.current, 'structure', stemList);
+      return;
+    }
+    const mix = mixStems(stemInputs(stemList));
+    if (!mix) return;
+    const buffer = new AudioBuffer({ length: mix.channels[0].length, numberOfChannels: 1, sampleRate: mix.sampleRate });
+    buffer.copyToChannel(mix.channels[0], 0);
+    await runModelAnalysis(buffer, projectEpoch.current, 'structure', stemList, source);
   }
 
   function masterAnalysisStem(buffer: AudioBuffer): AudioStem {
@@ -969,6 +1000,8 @@ export function App() {
     setStagedCandidates(candidates.sort((a, b) => a.timestampSeconds - b.timestampSeconds));
     setSourceFilter('all'); setBandFilter('all');
     setAnalysisMessage(candidates.length + (mode === 'structure' ? ' section suggestions · confirmed markers unchanged' : ' accent suggestions · confirmed markers unchanged'));
+    // Quick stem-only suggestions show first; the model-based ones replace them when ready.
+    if (mode === 'structure' && !masterOnly && inputs.length && typeof AudioBuffer !== 'undefined') void runStemModelAnalysis(inputs);
   }
 
   const handleStemTypeChange = (stemId: string, newType: StemType) => {
@@ -985,14 +1018,14 @@ export function App() {
       if (stems.length) publishAnalysis(stems, mode);
       else if (mode === 'structure' && songAnalysisRef.current) {
         // Models already ran on this song: only the drop/build rules depend on sensitivity.
-        applySongAnalysis(withSensitivity(songAnalysisRef.current, analysisSensitivity), mode);
+        applySongAnalysis(songAnalysisRef.current, mode);
       } else if (playbackBlob.current) {
         const context = new AudioContext();
         try {
           const buffer = await context.decodeAudioData(await playbackBlob.current.arrayBuffer());
           if (epoch === projectEpoch.current) {
             publishAnalysis([masterAnalysisStem(buffer)], mode, true);
-            if (mode === 'structure') await runModelAnalysis(buffer, epoch, mode);
+            if (mode === 'structure') await runModelAnalysis(buffer, epoch, mode, [], 'song');
           }
         } finally { await context.close(); }
       }
