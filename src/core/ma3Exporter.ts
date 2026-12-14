@@ -1,5 +1,4 @@
-import { CompiledShow } from '../types/cueforge';
-import { MA3_TICKS_PER_SECOND, computeTimecodeTimestamp } from './timecodeMath';
+import { CompiledShow, ExportConfiguration } from '../types/cueforge';
 import { validateCompiledShow } from './validator';
 
 export interface Ma3MacroLine {
@@ -15,6 +14,8 @@ export interface Ma3ExportBundle {
   macroXml: string;
   macroCommandText: string;
   timecodeXml: string;
+  /** File name the macro imports the Timecode XML from (gma3_library/datapools/timecodes/). */
+  timecodeFileName: string;
 }
 
 /**
@@ -47,7 +48,180 @@ export function escapeLuaSingleQuotedString(str: string): string {
 }
 
 /**
+ * Characters grandMA3 2.5 strips from object names (seen on import of MacroLine names).
+ */
+export function sanitizeMa3Name(str: string): string {
+  return str.replace(/[",.]/g, '').replace(/\s+/g, ' ').trim();
+}
+
+/** Sequence name as stored in grandMA3 (falls back to song title, then "Sequence N"). */
+export function resolveMa3SequenceName(config: ExportConfiguration): string {
+  return config.sequenceName.trim() || config.songTitle.trim() || `Sequence ${config.sequenceId}`;
+}
+
+/** Timecode name as stored in grandMA3 (falls back to song title, then "Timecode N"). */
+export function resolveMa3TimecodeName(config: ExportConfiguration): string {
+  return config.timecodeName.trim() || config.songTitle.trim() || `Timecode ${config.timecodeId}`;
+}
+
+/** DataPool that holds the target Sequence (default "Default"). */
+export function resolveMa3DataPoolName(config: ExportConfiguration): string {
+  return config.ma3DataPoolName?.trim() || 'Default';
+}
+
+/** File-system-safe song title used in export file names. */
+export function cleanExportTitle(config: ExportConfiguration): string {
+  return config.songTitle.replace(/[^a-zA-Z0-9_-]/g, '_');
+}
+
+/**
+ * File name of the Timecode XML. The build macro imports this file from the selected
+ * drive's `gma3_library/datapools/timecodes/` folder, so the name must match on disk.
+ */
+export function getMa3TimecodeFileName(config: ExportConfiguration): string {
+  return `Timecode_${config.timecodeId}_${cleanExportTitle(config)}.xml`;
+}
+
+/** grandMA3 seconds notation used in Timecode XML (`Time="8.500"`). */
+export function formatMa3Seconds(seconds: number): string {
+  return Math.max(0, seconds).toFixed(3);
+}
+
+const FRAME_READOUT_BY_RATE: Record<number, string> = {
+  24: '24 fps',
+  25: '25 fps',
+  29.97: '29.97 fps',
+  30: '30 fps',
+};
+
+/** Value for the Timecode `FrameReadout` property. */
+export function getMa3FrameReadout(config: ExportConfiguration): string {
+  return FRAME_READOUT_BY_RATE[config.frameRate] || '30 fps';
+}
+
+/** Total Timecode show length: song end, or last event + 5 s, whichever is later. */
+export function computeTimecodeShowDurationSeconds(show: CompiledShow): number {
+  const { config, events } = show;
+  const lastEventAbsSeconds =
+    events.length > 0
+      ? events[events.length - 1].timing.absoluteSeconds
+      : config.songDurationSeconds;
+  return Math.max(
+    config.timecodeOffsetSeconds + config.songDurationSeconds,
+    lastEventAbsSeconds + 5
+  );
+}
+
+/**
+ * Attributes of the `<RealtimeCmd>` child that grandMA3 2.5.1 writes for every timecode CmdEvent.
+ * MA3 reads the event's token from `ExecToken` here; a `Token="..."` attribute on the CmdEvent is
+ * ignored on import (the event silently falls back to Go+). Copied from a native onPC 2.5.1.1 export.
+ */
+export const MA3_REALTIME_CMD_ATTRS =
+  'Type="Key" Source="Original" UserProfile="0" Environment="0" User="0" Status="On" IsRealtime="0" IsXFade="0" IgnoreFollow="0" IgnoreCommand="0" Assert="0" IgnoreNetwork="0" FromTriggerNode="0" IgnoreExecTime="0" IssuedByTimecode="0" IgnoreExecXFade="0" IsExecXFade="0"';
+
+/** One timecode CmdEvent in the native grandMA3 2.5.1 layout (Name + RealtimeCmd ExecToken). */
+export function buildMa3CmdEventLines(token: string, timeSeconds: string, cueDestination: string): string[] {
+  const indent = '                        ';
+  return [
+    `${indent}<CmdEvent Name="${escapeXml(token)}" Time="${timeSeconds}" CueDestination="${escapeXml(cueDestination)}">`,
+    `${indent}    <RealtimeCmd ${MA3_REALTIME_CMD_ATTRS} ExecToken="${escapeXml(token)}"/>`,
+    `${indent}</CmdEvent>`,
+  ];
+}
+
+/**
+ * Builds the grandMA3 2.5 Timecode show XML in the format verified on grandMA3 onPC 2.5.1:
+ * times in seconds, one `CmdEvent` per cue with `CueDestination` (cue name) and the token in a
+ * `RealtimeCmd ExecToken` child (the native layout; a `Token` attribute is ignored by MA3),
+ * and a Track whose `Target` is the full Sequence path in the configured DataPool.
+ * grandMA3 resolves `CueDestination` against the Track's target Sequence on import.
+ */
+export function buildMa3TimecodeXml(show: CompiledShow): string {
+  const { config, events } = show;
+  const seqName = resolveMa3SequenceName(config);
+  const tcName = resolveMa3TimecodeName(config);
+  const target = `ShowData.DataPools.${resolveMa3DataPoolName(config)}.Sequences.${seqName}`;
+  const duration = formatMa3Seconds(computeTimecodeShowDurationSeconds(show));
+
+  const cmdEvents = events.flatMap((ev) => buildMa3CmdEventLines(ev.token, formatMa3Seconds(ev.timing.absoluteSeconds), ev.cueDestinationName));
+
+  return [
+    `<?xml version="1.0" encoding="UTF-8"?>`,
+    `<GMA3 DataVersion="2.5.1.0">`,
+    `    <!-- Generated by CueForge for grandMA3 2.5.x -->`,
+    `    <Timecode Name="${escapeXml(tcName)}" Duration="${duration}" TCSlot="0" AutoStop="No" SwitchOff="Keep Playbacks" Goto="as Go" AssertPrevEvents="No" FrameReadout="${escapeXml(getMa3FrameReadout(config))}">`,
+    `        <TrackGroup Name="${escapeXml(seqName)}">`,
+    `            <MarkerTrack Name="Marker" />`,
+    `            <Track Name="${escapeXml(seqName)}" Target="${escapeXml(target)}">`,
+    `                <TimeRange Duration="To End">`,
+    `                    <CmdSubTrack>`,
+    ...cmdEvents,
+    `                    </CmdSubTrack>`,
+    `                </TimeRange>`,
+    `            </Track>`,
+    `        </TrackGroup>`,
+    `    </Timecode>`,
+    `</GMA3>`,
+  ].join('\n');
+}
+
+/** Renders macro lines as grandMA3 2.5 Macro XML. */
+export function buildMa3MacroXml(
+  macroName: string,
+  macroLines: Ma3MacroLine[],
+  cueCount: number,
+  eventCount: number
+): string {
+  const xmlMacroLines = macroLines.map((line) => {
+    const name = sanitizeMa3Name(line.note || `Step ${line.index}`);
+    return `        <MacroLine Name="${escapeXml(name)}" Command="${escapeXml(line.command)}" Wait="${escapeXml(line.wait)}" />`;
+  });
+  return [
+    `<?xml version="1.0" encoding="UTF-8"?>`,
+    `<GMA3 DataVersion="2.5.1.0">`,
+    `    <!-- Generated by CueForge for grandMA3 2.5.x -->`,
+    `    <!-- Invariant: ${cueCount} Markers = ${cueCount} Cues = ${eventCount} Timecode Events -->`,
+    `    <Macro Name="${escapeXml(macroName)}">`,
+    ...xmlMacroLines,
+    `    </Macro>`,
+    `</GMA3>`,
+  ].join('\n');
+}
+
+/** Macro name, also used by the safety guard to switch the running macro off. */
+export function getMa3MacroName(config: ExportConfiguration): string {
+  return `CF_${cleanExportTitle(config) || 'Show'}_Build`;
+}
+
+/**
+ * Lua safety guard: stops the build macro (by name, so it works from any Macro slot)
+ * when any of the given pool objects already exists.
+ */
+export function buildSafetyGuardLua(
+  config: ExportConfiguration,
+  existenceChecks: string[],
+  description: string
+): string {
+  const macroName = getMa3MacroName(config);
+  return [
+    `local dp = DataPool()`,
+    `if ${existenceChecks.join(' or ')} then`,
+    `  Confirm('CueForge Safety Stop', '${description} already exists. Enable Overwrite in CueForge or choose unused Pool IDs.')`,
+    // string.char(34) is a double quote: avoids nesting quotes inside the `Lua "..."` command
+    `  Cmd('Off Macro ' .. string.char(34) .. '${macroName}' .. string.char(34))`,
+    `  return`,
+    `end`,
+  ].join(' ');
+}
+
+/**
  * Generates the complete grandMA3 2.5.x Macro XML, command script, and Timecode XML.
+ *
+ * The macro builds the Sequence and its cues with plain commands, then imports the
+ * Timecode XML (`Import Timecode Library ... At Timecode N`). Building the timecode
+ * tracks through Lua failed on grandMA3 onPC 2.5.1, so no Lua is used for it.
+ *
  * Throws an error if `validateCompiledShow(show)` fails.
  */
 export function generateMa3ExportBundle(show: CompiledShow): Ma3ExportBundle {
@@ -61,9 +235,9 @@ export function generateMa3ExportBundle(show: CompiledShow): Ma3ExportBundle {
   const { config, cues, events } = show;
   const seqId = config.sequenceId;
   const tcId = config.timecodeId;
-  const seqName = escapeMa3CommandString(config.sequenceName.trim() || config.songTitle.trim() || `Sequence ${seqId}`);
-  const tcName = escapeMa3CommandString(config.timecodeName.trim() || config.songTitle.trim() || `Timecode ${tcId}`);
+  const seqName = escapeMa3CommandString(resolveMa3SequenceName(config));
   const storeFlag = config.allowOverwriteExistingObjects ? '/Overwrite' : '/NoConfirm';
+  const timecodeFileName = getMa3TimecodeFileName(config);
 
   const macroLines: Ma3MacroLine[] = [];
   const pushLine = (command: string, note?: string, wait: string = 'Follow') => {
@@ -77,16 +251,12 @@ export function generateMa3ExportBundle(show: CompiledShow): Ma3ExportBundle {
 
   // 1. Overwrite protection / programmer cleanup
   if (!config.allowOverwriteExistingObjects) {
-    const safeGuardLua = [
-      `local dp = DataPool()`,
-      `if dp.sequences[${seqId}] or dp.timecodes[${tcId}] then`,
-      `  Confirm('CueForge Safety Stop', 'Sequence ${seqId} or Timecode ${tcId} already exists. Enable Overwrite in CueForge or choose unused Pool IDs.')`,
-      `  Cmd('Off Macro ${config.macroId}')`,
-      `  return`,
-      `end`,
-    ].join(' ');
     pushLine(
-      `Lua "${safeGuardLua}"`,
+      `Lua "${buildSafetyGuardLua(
+        config,
+        [`dp.sequences[${seqId}]`, `dp.timecodes[${tcId}]`],
+        `Sequence ${seqId} or Timecode ${tcId}`
+      )}"`,
       'Abort macro safely if Sequence or Timecode pool object already exists (Overwrite not authorized)',
       '0.05'
     );
@@ -107,7 +277,7 @@ export function generateMa3ExportBundle(show: CompiledShow): Ma3ExportBundle {
   // 2. Create Sequence
   pushLine(
     `Store Sequence ${seqId} "${seqName}" ${storeFlag}`,
-    `Create Sequence ${seqId} ("${config.sequenceName}")`
+    `Create Sequence ${seqId} ("${resolveMa3SequenceName(config)}")`
   );
 
   // 3. Create sequentially numbered Cues (1..N) with GO trigger, label, fade, and delay
@@ -132,148 +302,25 @@ export function generateMa3ExportBundle(show: CompiledShow): Ma3ExportBundle {
     );
   }
 
-  // 4. Create Timecode Show and configure frame rate & duration
-  const lastEventAbsSeconds =
-    events.length > 0
-      ? events[events.length - 1].timing.absoluteSeconds
-      : config.songDurationSeconds;
-  const totalShowDurationSeconds = Math.max(
-    config.timecodeOffsetSeconds + config.songDurationSeconds,
-    lastEventAbsSeconds + 5
-  );
-  const totalDurationTicks = Math.round(totalShowDurationSeconds * MA3_TICKS_PER_SECOND);
-
-  const frameRateUnitMap: Record<number, string> = {
-    24: '24 fps',
-    25: '25 fps',
-    29.97: '29.97 fps',
-    30: '30 fps',
-  };
-  const frameReadout = frameRateUnitMap[config.frameRate] || '30 fps';
-
+  // 4. Import the Timecode show (track + one Go event per cue) from the Timecode XML.
+  //    The Sequence must exist first: the track Target and CueDestinations resolve by name.
   pushLine(
-    `Store Timecode ${tcId} "${tcName}" ${storeFlag}`,
-    `Create Timecode Show ${tcId} ("${config.timecodeName}")`
-  );
-  pushLine(
-    `Set Timecode ${tcId} Property "FrameReadout" "${frameReadout}"`,
-    `Configure Timecode ${tcId} frame rate to ${frameReadout}`
+    `Import Timecode Library "${timecodeFileName}" At Timecode ${tcId}`,
+    `Import Timecode ${tcId} with ${events.length} ${events[0]?.token ?? 'Go+'} events targeting Sequence ${seqId}`,
+    '0.5'
   );
 
-  // 5. Initialize TrackGroup 1, Sequence Track, TimeRange, and CmdSubTrack in grandMA3 2.5.x
-  const playbackAndRecordMode =
-    config.executionMode === 'Goto(Status)' ? 'Goto (Status)' : 'Go+ ( Events)';
-  const initTrackLua = [
-    `local dp = DataPool()`,
-    `local seq = dp.sequences[${seqId}]`,
-    `local tc = dp.timecodes[${tcId}]`,
-    `tc:Set('duration', ${totalDurationTicks})`,
-    `local tg = tc[1] or tc:Acquire()`,
-    `tg:Set('name', '${escapeLuaSingleQuotedString(config.sequenceName)}')`,
-    `local trk = tg[2] or tg:Acquire()`,
-    `trk:Set('name', '${escapeLuaSingleQuotedString(config.sequenceName)}')`,
-    `trk:Set('target', seq)`,
-    `local tr = trk[1] or trk:Acquire()`,
-    `local sub = tr[1] or tr:Acquire('CmdSubTrack')`,
-  ].join('; ');
+  // 5. Build grandMA3 2.5.x Macro XML
+  const macroName = getMa3MacroName(config);
+  const macroXml = buildMa3MacroXml(macroName, macroLines, cues.length, events.length);
 
-  pushLine(
-    `Lua "${initTrackLua}"`,
-    `Assign Sequence ${seqId} to Timecode ${tcId} Track and initialize CmdSubTrack (${playbackAndRecordMode})`,
-    '0.05'
-  );
-
-  // 6. Create 1 Timecode Event per Cue with explicit CueDestination and GO action
-  for (const ev of events) {
-    const escapedEventName = escapeLuaSingleQuotedString(ev.label);
-    const eventLuaParts = [
-      `local dp = DataPool()`,
-      `local seq = dp.sequences[${seqId}]`,
-      `local tc = dp.timecodes[${tcId}]`,
-      `local tg = tc[1]`,
-      `local trk = tg[2] or tg[1]`,
-      `local tr = trk[1]`,
-      `local sub = tr[1]`,
-      `local ev = sub:Acquire()`,
-      `ev:Set('name', '${escapedEventName}')`,
-      `ev:Set('time', ${ev.timing.ma3InternalTicks})`,
-      `ev:Set('token', '${ev.token}')`,
-      `ev:Set('cuedestination', seq[${ev.cueDestinationNumber + 1}] and seq[${ev.cueDestinationNumber + 1}][1] or GetObject('Sequence ${seqId} Cue ${ev.cueDestinationNumber} Part 0'))`,
-    ];
-    if (ev.fadeOverrideSeconds !== undefined) {
-      eventLuaParts.push(`pcall(function() ev:Set('cuefade', ${ev.fadeOverrideSeconds}) end)`);
-    }
-
-    pushLine(
-      `Lua "${eventLuaParts.join('; ')}"`,
-      `Event #${ev.eventIndex} @ ${ev.timing.formattedAbsoluteSmpte} (${ev.timing.formattedRelative}) -> ${ev.token} Sequence ${seqId} Cue ${ev.cueDestinationNumber} ("${ev.cueDestinationName}")`
-    );
-  }
-
-  // 7. Build grandMA3 2.5.x Macro XML
-  const macroName = `CF_${config.songTitle.replace(/[^a-zA-Z0-9_-]/g, '_') || 'Show'}_Build`;
-  const xmlMacroLines = macroLines
-    .map(
-      (line) =>
-        `        <MacroLine Name="${escapeXml(line.note || `Step ${line.index}`)}" Command="${escapeXml(line.command)}" Wait="${escapeXml(line.wait)}" Execute="Yes" Enabled="Yes" />`
-    )
-    .join('\n');
-
-  const macroXml = [
-    `<?xml version="1.0" encoding="UTF-8"?>`,
-    `<GMA3 DataVersion="2.5.0.0">`,
-    `    <!-- Generated by CueForge for grandMA3 2.5.x -->`,
-    `    <!-- Invariant: ${cues.length} Markers = ${cues.length} Cues = ${events.length} Timecode Events -->`,
-    `    <Macro Name="${escapeXml(macroName)}" Index="${config.macroId}">`,
-    xmlMacroLines,
-    `    </Macro>`,
-    `</GMA3>`,
-  ].join('\n');
-
-  // 8. Build plain-text Command Script reference
+  // 6. Build plain-text Command Script reference
   const macroCommandText = macroLines
     .map((l) => `# [${l.index}] ${l.note ?? ''}\n${l.command}`)
     .join('\n\n');
 
-  // 9. Build Direct grandMA3 2.5.x Timecode Show XML
-  const durationTiming = computeTimecodeTimestamp(
-    totalShowDurationSeconds,
-    config.frameRate,
-    0,
-    0
-  );
-  const xmlCmdEvents = events
-    .map((ev) => {
-      const fadeAttr =
-        ev.fadeOverrideSeconds !== undefined
-          ? ` CueFade="${ev.fadeOverrideSeconds}"`
-          : '';
-      return [
-        `                        <CmdEvent Name="${escapeXml(ev.token)}" Time="${ev.timing.formattedMa3Time}" CueDestination="${escapeXml(ev.cueDestinationName)}" CueDestinationIndex="${ev.cueDestinationNumber}" ExecuteCommand="Yes"${fadeAttr}>`,
-        `                            <RealtimeCmd Type="Key" Source="Original" IsRealtime="1" Status="On" Object="ShowData.DataPools.Default.Sequences.${escapeXml(config.sequenceName)}" Token="${escapeXml(ev.token)}" />`,
-        `                        </CmdEvent>`,
-      ].join('\n');
-    })
-    .join('\n');
-
-  const timecodeXml = [
-    `<?xml version="1.0" encoding="UTF-8"?>`,
-    `<GMA3 DataVersion="2.5.0.0">`,
-    `    <!-- Generated by CueForge for grandMA3 2.5.x -->`,
-    `    <Timecode Name="${escapeXml(config.timecodeName)}" Duration="${durationTiming.formattedMa3Time}" FrameReadout="${escapeXml(frameReadout)}" TCSlot="0" AutoStop="No" SwitchOff="Keep Playbacks">`,
-    `        <TrackGroup Name="${escapeXml(config.sequenceName)}" Play="" Rec="">`,
-    `            <MarkerTrack Name="Marker" />`,
-    `            <Track Name="${escapeXml(config.sequenceName)}" Target="ShowData.DataPools.Default.Sequences.${escapeXml(config.sequenceName)}" Play="" Rec="">`,
-    `                <TimeRange Duration="To End" Play="" Rec="">`,
-    `                    <CmdSubTrack>`,
-    xmlCmdEvents,
-    `                    </CmdSubTrack>`,
-    `                </TimeRange>`,
-    `            </Track>`,
-    `        </TrackGroup>`,
-    `    </Timecode>`,
-    `</GMA3>`,
-  ].join('\n');
+  // 7. Build the grandMA3 2.5.x Timecode Show XML
+  const timecodeXml = buildMa3TimecodeXml(show);
 
   return {
     macroName,
@@ -281,5 +328,6 @@ export function generateMa3ExportBundle(show: CompiledShow): Ma3ExportBundle {
     macroXml,
     macroCommandText,
     timecodeXml,
+    timecodeFileName,
   };
 }

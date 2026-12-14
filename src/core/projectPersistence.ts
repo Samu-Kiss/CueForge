@@ -268,12 +268,17 @@ export function sanitizeExportConfiguration(raw: unknown): ExportConfiguration {
     raw.executionMode as TimecodeExecutionMode
   )
     ? (raw.executionMode as TimecodeExecutionMode)
-    : 'Go+';
+    : 'Goto(Status)';
 
   const allowOverwriteExistingObjects =
     typeof raw.allowOverwriteExistingObjects === 'boolean'
       ? raw.allowOverwriteExistingObjects
       : false;
+
+  const ma3DataPoolName =
+    typeof raw.ma3DataPoolName === 'string' && raw.ma3DataPoolName.trim()
+      ? raw.ma3DataPoolName.trim()
+      : undefined;
 
   const songDurationSeconds =
     typeof raw.songDurationSeconds === 'number' &&
@@ -296,6 +301,7 @@ export function sanitizeExportConfiguration(raw: unknown): ExportConfiguration {
     executionMode,
     allowOverwriteExistingObjects,
     songDurationSeconds,
+    ...(ma3DataPoolName ? { ma3DataPoolName } : {}),
   };
 
   if (globalEventFadeOverrideSeconds !== undefined) {

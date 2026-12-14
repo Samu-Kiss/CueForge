@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<GMA3 DataVersion="2.5.1.0">
+    <Timecode Name="CueForge Test" Duration="30.000" TCSlot="0" AutoStop="No" SwitchOff="Keep Playbacks" Goto="as Go" AssertPrevEvents="No" FrameReadout="30 fps">
+        <TrackGroup Name="CueForge Test">
+            <MarkerTrack Name="Marker" />
+            <Track Name="CueForge Test" Target="ShowData.DataPools.Default.Sequences.CueForge Test">
+                <TimeRange Duration="To End">
+                    <CmdSubTrack>
+                        <CmdEvent Time="2.000" Token="Go+" CueDestination="Intro" ExecuteCommand="Yes" />
+                        <CmdEvent Time="8.500" Token="Go+" CueDestination="Verse" ExecuteCommand="Yes" />
+                        <CmdEvent Time="15.000" Token="Go+" CueDestination="Hit" ExecuteCommand="Yes" />
+                        <CmdEvent Time="20.000" Token="Go+" CueDestination="Chorus" ExecuteCommand="Yes" />
+                    </CmdSubTrack>
+                </TimeRange>
+            </Track>
+        </TrackGroup>
+    </Timecode>
+</GMA3>

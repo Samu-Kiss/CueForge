@@ -5,14 +5,14 @@ import {
   TimecodeTimestamp,
 } from '../types/cueforge';
 import {
-  escapeLuaSingleQuotedString,
+  buildMa3MacroXml,
+  buildSafetyGuardLua,
   escapeMa3CommandString,
   escapeXml,
   generateMa3ExportBundle,
   Ma3ExportBundle,
   Ma3MacroLine,
 } from './ma3Exporter';
-import { computeTimecodeTimestamp } from './timecodeMath';
 import { validateCompiledShow } from './validator';
 
 /**
@@ -223,85 +223,13 @@ export function buildTimecodeMarkerTrackEntries(
 }
 
 /**
- * Generates grandMA3 2.5.x Lua macro lines to populate the Timecode `MarkerTrack` (`tg[1]`)
- * with visual section/cue markers at frame-accurate internal tick positions.
- * Explicitly verifies that `mtrk` is the MarkerTrack (`tg[2] ~= nil and not mtrk.target`)
- * so it can never accidentally write to the Sequence Track's `CmdSubTrack`.
- */
-export function generateMarkerTrackMacroLines(
-  entries: Ma3TimecodeMarkerEntry[],
-  timecodeId: number,
-  startIndex: number = 1
-): Ma3MacroLine[] {
-  if (!Number.isSafeInteger(timecodeId) || timecodeId < 1) {
-    throw new Error(`timecodeId must be a positive integer (>= 1), received: ${timecodeId}`);
-  }
-  if (!Number.isSafeInteger(startIndex) || startIndex < 1) {
-    throw new Error(`startIndex must be a positive integer (>= 1), received: ${startIndex}`);
-  }
-
-  const lines: Ma3MacroLine[] = [];
-  for (const entry of entries) {
-    const escapedLabel = escapeLuaSingleQuotedString(entry.label);
-    const luaCmd = [
-      `local dp = DataPool()`,
-      `local tc = dp.timecodes[${timecodeId}]`,
-      `local tg = tc and tc[1]`,
-      `local mtrk = tg and tg[2] and tg[1]`,
-      `if mtrk and not mtrk.target then`,
-      `  local tr = mtrk[1] or mtrk:Acquire()`,
-      `  local sub = tr[1] or tr:Acquire('MarkerSubTrack')`,
-      `  local mk = sub:Acquire()`,
-      `  mk:Set('name', '${escapedLabel}')`,
-      `  mk:Set('time', ${entry.timing.ma3InternalTicks})`,
-      `end`,
-    ].join('; ');
-
-    lines.push({
-      index: startIndex + lines.length,
-      command: `Lua "${luaCmd}"`,
-      wait: 'Follow',
-      note: `MarkerTrack #${entry.markerIndex} @ ${entry.timing.formattedAbsoluteSmpte} -> "${entry.label}" (${entry.category}, Cue ${entry.cueNumber})`,
-    });
-  }
-
-  return lines;
-}
-
-/**
- * Generates the `<MarkerTrack Name="Marker">...</MarkerTrack>` XML block for grandMA3 2.5.x.
- */
-export function generateMarkerTrackXml(
-  entries: Ma3TimecodeMarkerEntry[],
-  indent: string = '            '
-): string {
-  if (entries.length === 0) {
-    return `${indent}<MarkerTrack Name="Marker" />`;
-  }
-
-  const markerEventsXml = entries
-    .map(
-      (entry) =>
-        `${indent}            <MarkerEvent Name="${escapeXml(entry.label)}" Time="${entry.timing.formattedMa3Time}" Category="${escapeXml(entry.category)}" CueIndex="${entry.cueNumber}" AppearancePoolId="${entry.appearancePoolId}" />`
-    )
-    .join('\n');
-
-  return [
-    `${indent}<MarkerTrack Name="Marker">`,
-    `${indent}    <TimeRange Duration="To End" Play="" Rec="">`,
-    `${indent}        <MarkerSubTrack>`,
-    markerEventsXml,
-    `${indent}        </MarkerSubTrack>`,
-    `${indent}    </TimeRange>`,
-    `${indent}</MarkerTrack>`,
-  ].join('\n');
-}
-
-/**
  * Generates an enhanced grandMA3 2.5.x Export Bundle that preserves the strict
- * `1 Confirmed Marker = 1 Cue = 1 Timecode Event` invariant while optionally adding:
- * - Color-coded Appearance pool objects and Cue Appearance assignments
- * - Timecode `MarkerTrack` visual timeline markers
+ * `1 Confirmed Marker = 1 Cue = 1 Timecode Event` invariant while optionally adding
+ * color-coded Appearance pool objects and Cue Appearance assignments.
+ *
+ * `markerTrackEntries` are still computed for the UI, but they are not written to the
+ * grandMA3 Timecode yet: the MarkerTrack event format has not been verified on a console,
+ * and the Lua route that wrote them failed on grandMA3 onPC 2.5.1.
  */
 export function generateEnhancedMa3ExportBundle(
   show: CompiledShow,
@@ -336,15 +264,12 @@ export function generateEnhancedMa3ExportBundle(
       const tcId = show.config.timecodeId;
       const appChecks = ALL_MARKER_CATEGORIES.map(
         (_, offset) => `GetObject('Appearance ${baseAppearancePoolId + offset}')`
-      ).join(' or ');
-      const safeGuardLua = [
-        `local dp = DataPool()`,
-        `if dp.sequences[${seqId}] or dp.timecodes[${tcId}] or ${appChecks} then`,
-        `  Confirm('CueForge Safety Stop', 'Sequence ${seqId}, Timecode ${tcId}, or Appearance ${baseAppearancePoolId}-${endAppearancePoolId} already exists. Enable Overwrite in CueForge or choose unused Pool IDs.')`,
-        `  Cmd('Off Macro ${show.config.macroId}')`,
-        `  return`,
-        `end`,
-      ].join(' ');
+      );
+      const safeGuardLua = buildSafetyGuardLua(
+        show.config,
+        [`dp.sequences[${seqId}]`, `dp.timecodes[${tcId}]`, ...appChecks],
+        `Sequence ${seqId}, Timecode ${tcId}, or Appearance ${baseAppearancePoolId}-${endAppearancePoolId}`
+      );
       combinedMacroLines[0] = {
         index: 1,
         command: `Lua "${safeGuardLua}"`,
@@ -363,103 +288,45 @@ export function generateEnhancedMa3ExportBundle(
     combinedMacroLines.push(...appearanceLines);
   }
 
-  if (includeMarkerTrack && markerTrackEntries.length > 0) {
-    const markerLines = generateMarkerTrackMacroLines(
-      markerTrackEntries,
-      show.config.timecodeId,
-      combinedMacroLines.length + 1
-    );
-    combinedMacroLines.push(...markerLines);
-  }
-
-  const { config, cues, events } = show;
-  const xmlMacroLines = combinedMacroLines
-    .map(
-      (line) =>
-        `        <MacroLine Name="${escapeXml(line.note || `Step ${line.index}`)}" Command="${escapeXml(line.command)}" Wait="${escapeXml(line.wait)}" Execute="Yes" Enabled="Yes" />`
-    )
-    .join('\n');
-
-  const macroXml = [
-    `<?xml version="1.0" encoding="UTF-8"?>`,
-    `<GMA3 DataVersion="2.5.0.0">`,
-    `    <!-- Generated by CueForge for grandMA3 2.5.x -->`,
-    `    <!-- Invariant: ${cues.length} Markers = ${cues.length} Cues = ${events.length} Timecode Events -->`,
-    `    <Macro Name="${escapeXml(coreBundle.macroName)}" Index="${config.macroId}">`,
-    xmlMacroLines,
-    `    </Macro>`,
-    `</GMA3>`,
-  ].join('\n');
+  const { cues, events } = show;
+  const macroXml = buildMa3MacroXml(
+    coreBundle.macroName,
+    combinedMacroLines,
+    cues.length,
+    events.length
+  );
 
   const macroCommandText = combinedMacroLines
     .map((l) => `# [${l.index}] ${l.note ?? ''}\n${l.command}`)
     .join('\n\n');
-
-  // Build Timecode XML with optional MarkerTrack entries alongside mandatory CmdSubTrack
-  const lastEventAbsSeconds =
-    events.length > 0
-      ? events[events.length - 1].timing.absoluteSeconds
-      : config.songDurationSeconds;
-  const totalShowDurationSeconds = Math.max(
-    config.timecodeOffsetSeconds + config.songDurationSeconds,
-    lastEventAbsSeconds + 5
-  );
-  const durationTiming = computeTimecodeTimestamp(
-    totalShowDurationSeconds,
-    config.frameRate,
-    0,
-    0
-  );
-  const frameRateUnitMap: Record<number, string> = {
-    24: '24 fps',
-    25: '25 fps',
-    29.97: '29.97 fps',
-    30: '30 fps',
-  };
-  const frameReadout = frameRateUnitMap[config.frameRate] || '30 fps';
-
-  const markerTrackXmlBlock = generateMarkerTrackXml(markerTrackEntries, '            ');
-
-  const xmlCmdEvents = events
-    .map((ev) => {
-      const fadeAttr =
-        ev.fadeOverrideSeconds !== undefined
-          ? ` CueFade="${ev.fadeOverrideSeconds}"`
-          : '';
-      return [
-        `                        <CmdEvent Name="${escapeXml(ev.token)}" Time="${ev.timing.formattedMa3Time}" CueDestination="${escapeXml(ev.cueDestinationName)}" CueDestinationIndex="${ev.cueDestinationNumber}" ExecuteCommand="Yes"${fadeAttr}>`,
-        `                            <RealtimeCmd Type="Key" Source="Original" IsRealtime="1" Status="On" Object="ShowData.DataPools.Default.Sequences.${escapeXml(config.sequenceName)}" Token="${escapeXml(ev.token)}" />`,
-        `                        </CmdEvent>`,
-      ].join('\n');
-    })
-    .join('\n');
-
-  const timecodeXml = [
-    `<?xml version="1.0" encoding="UTF-8"?>`,
-    `<GMA3 DataVersion="2.5.0.0">`,
-    `    <!-- Generated by CueForge for grandMA3 2.5.x -->`,
-    `    <Timecode Name="${escapeXml(config.timecodeName)}" Duration="${durationTiming.formattedMa3Time}" FrameReadout="${escapeXml(frameReadout)}" TCSlot="0" AutoStop="No" SwitchOff="Keep Playbacks">`,
-    `        <TrackGroup Name="${escapeXml(config.sequenceName)}" Play="" Rec="">`,
-    markerTrackXmlBlock,
-    `            <Track Name="${escapeXml(config.sequenceName)}" Target="ShowData.DataPools.Default.Sequences.${escapeXml(config.sequenceName)}" Play="" Rec="">`,
-    `                <TimeRange Duration="To End" Play="" Rec="">`,
-    `                    <CmdSubTrack>`,
-    xmlCmdEvents,
-    `                    </CmdSubTrack>`,
-    `                </TimeRange>`,
-    `            </Track>`,
-    `        </TrackGroup>`,
-    `    </Timecode>`,
-    `</GMA3>`,
-  ].join('\n');
 
   return {
     macroName: coreBundle.macroName,
     macroLines: combinedMacroLines,
     macroXml,
     macroCommandText,
-    timecodeXml,
+    timecodeXml: coreBundle.timecodeXml,
+    timecodeFileName: coreBundle.timecodeFileName,
     appearances,
     markerTrackEntries,
   };
+}
+
+/**
+ * Builds the Appearance library XML in the grandMA3 2.5 format
+ * (bare `<Appearance>` elements under `<GMA3>`, stored in `gma3_library/appearances/`).
+ */
+export function buildMa3AppearancesXml(
+  appearances: Record<MarkerCategory, Ma3CategoryAppearanceSpec>
+): string {
+  return [
+    `<?xml version="1.0" encoding="UTF-8"?>`,
+    `<GMA3 DataVersion="2.5.1.0">`,
+    `    <!-- Generated by CueForge for grandMA3 2.5.x -->`,
+    ...ALL_MARKER_CATEGORIES.map((category) => {
+      const app = appearances[category];
+      return `    <Appearance Name="${escapeXml(app.name)}" Color="${app.ma3ColorRgba}" BackR="${app.rgb.r}" BackG="${app.rgb.g}" BackB="${app.rgb.b}" BackAlpha="255" />`;
+    }),
+    `</GMA3>`,
+  ].join('\n');
 }

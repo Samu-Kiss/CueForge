@@ -133,7 +133,7 @@ export function ExportTab({ config, copiedType, copyToClipboard, downloadFile, e
                     if (exportBundle) {
                       downloadFile(
                         exportBundle.timecodeXml,
-                        `${config.timecodeName}_Timecode_2.5.xml`
+                        exportBundle.timecodeFileName
                       );
                     }
                   }}
@@ -194,7 +194,7 @@ export function ExportTab({ config, copiedType, copyToClipboard, downloadFile, e
             >
               <h3 style={{ fontSize: '0.88rem', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
                 <FileCode size={16} color="#06b6d4" />
-                Direct grandMA3 2.5.x Timecode Pool XML (<code>{config.timecodeName}_Timecode_2.5.xml</code>)
+                Direct grandMA3 2.5.x Timecode Pool XML (<code>{exportBundle?.timecodeFileName ?? 'Timecode XML'}</code>)
               </h3>
               <button
                 type="button"

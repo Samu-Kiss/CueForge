@@ -6,8 +6,6 @@ import {
   buildTimecodeMarkerTrackEntries,
   generateAppearanceMacroLines,
   generateEnhancedMa3ExportBundle,
-  generateMarkerTrackMacroLines,
-  generateMarkerTrackXml,
   getCategoryAppearanceSpecs,
 } from '../ma3AppearanceAndMarkers';
 import { computeTimecodeTimestamp, MA3_TICKS_PER_SECOND } from '../timecodeMath';
@@ -126,12 +124,6 @@ describe('grandMA3 2.5.x Appearance & Timecode MarkerTrack Integration', () => {
     expect(() => generateAppearanceMacroLines([], 1, false, 101, 0)).toThrow(
       /startIndex must be a positive integer/i
     );
-    expect(() => generateMarkerTrackMacroLines([], 0)).toThrow(
-      /timecodeId must be a positive integer/i
-    );
-    expect(() => generateMarkerTrackMacroLines([], 1, 0)).toThrow(
-      /startIndex must be a positive integer/i
-    );
   });
 
   it('assigns the matching category Appearance to every Cue while respecting overwrite flags', () => {
@@ -166,7 +158,7 @@ describe('grandMA3 2.5.x Appearance & Timecode MarkerTrack Integration', () => {
     expect(overwriteLines[0].command).toBe('Store Appearance 401 "CF_Structure" /Overwrite');
   });
 
-  it('preserves all marker labels, categories, and frame-accurate timestamps on MarkerTrack XML and Lua', () => {
+  it('preserves all marker labels, categories, and frame-accurate timestamps on MarkerTrack entries', () => {
     const config25FpsWithLatency: ExportConfiguration = {
       ...baseConfig,
       frameRate: 25,
@@ -202,32 +194,6 @@ describe('grandMA3 2.5.x Appearance & Timecode MarkerTrack Integration', () => {
       );
     });
 
-    // Verify XML escaping and attributes on MarkerTrack XML
-    const markerXml = generateMarkerTrackXml(entries, '');
-    expect(markerXml).toContain('<MarkerTrack Name="Marker">');
-    expect(markerXml).toContain('<MarkerSubTrack>');
-    expect(markerXml).toContain(
-      'Name="Prism Sweep &amp; Blind" Time="2h00m16.200s" Category="Effect" CueIndex="3" AppearancePoolId="103"'
-    );
-    expect(markerXml).toContain(
-      'Name="Singer&apos;s Spotlight &quot;Center&quot;" Time="2h00m23.960s" Category="Note" CueIndex="4" AppearancePoolId="104"'
-    );
-    expect(markerXml).toContain(
-      'Name="Pyro &lt;Safety&gt; Trigger" Time="2h00m40.720s" Category="Custom" CueIndex="5" AppearancePoolId="105"'
-    );
-
-    // Verify Lua escaping, tick accuracy, and MarkerTrack vs SequenceTrack isolation guard
-    const luaLines = generateMarkerTrackMacroLines(entries, 201, 1);
-    expect(luaLines).toHaveLength(5);
-    expect(luaLines[0].command).toContain('local mtrk = tg and tg[2] and tg[1]');
-    expect(luaLines[0].command).toContain('if mtrk and not mtrk.target then');
-    expect(luaLines[0].command).toContain("tr:Acquire('MarkerSubTrack')");
-    expect(luaLines[3].command).toContain(
-      `mk:Set('name', 'Singer\\'s Spotlight \\"Center\\"')`
-    );
-    expect(luaLines[3].command).toContain(
-      `mk:Set('time', ${entries[3].timing.ma3InternalTicks})`
-    );
   });
 
   it('supports filtering visual MarkerTrack by category and protects Appearance pool IDs in safe mode', () => {
@@ -257,8 +223,10 @@ describe('grandMA3 2.5.x Appearance & Timecode MarkerTrack Integration', () => {
     const cmdEventMatches = bundle.timecodeXml.match(/<CmdEvent /g) ?? [];
     expect(cmdEventMatches).toHaveLength(5);
 
-    const markerEventMatches = bundle.timecodeXml.match(/<MarkerEvent /g) ?? [];
-    expect(markerEventMatches).toHaveLength(2);
+    // MarkerTrack events are not written to grandMA3 until their XML format is verified
+    expect(bundle.timecodeXml).toContain('<MarkerTrack Name="Marker" />');
+    expect(bundle.timecodeXml).not.toContain('<MarkerEvent');
+    expect(bundle.macroCommandText).not.toContain('MarkerSubTrack');
 
     // Macro lines still store all 5 cues and assign appearances to all 5 cues
     for (let cueNum = 1; cueNum <= 5; cueNum++) {

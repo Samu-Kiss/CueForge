@@ -69,6 +69,21 @@ export function ShowSettingsPanel({ baseAppearancePoolId, config, downloadFile, 
                   </label>
                 </div>
 
+                <label className="field-label">
+                  MA3 DataPool
+                  <input
+                    type="text"
+                    value={config.ma3DataPoolName ?? 'Default'}
+                    placeholder="Default"
+                    onChange={(e) =>
+                      setConfig((prev) => ({ ...prev, ma3DataPoolName: e.target.value }))
+                    }
+                  />
+                  <span className="field-hint">
+                    DataPool that holds the Sequence. The timecode track targets ShowData.DataPools.{(config.ma3DataPoolName ?? '').trim() || 'Default'}.Sequences.
+                  </span>
+                </label>
+
                 <div className="form-row-2">
                   <label className="field-label">
                     MA3 Timecode ID
@@ -202,8 +217,8 @@ export function ShowSettingsPanel({ baseAppearancePoolId, config, downloadFile, 
                       }))
                     }
                   >
-                    <option value="Go+">Go+ with Explicit CueDestination (Default)</option>
-                    <option value="Goto(Status)">Goto(Status) — Advanced Status Tracking</option>
+                    <option value="Goto(Status)">Goto with Explicit CueDestination (Default)</option>
+                    <option value="Go+">Go+ with Explicit CueDestination</option>
                   </select>
                   <span className="field-hint">
                     Target-specific events ensure the right cue triggers even when scrubbing timeline.
@@ -355,7 +370,7 @@ export function ShowSettingsPanel({ baseAppearancePoolId, config, downloadFile, 
                     if (exportBundle) {
                       downloadFile(
                         exportBundle.timecodeXml,
-                        `${config.timecodeName}_Timecode_2.5.xml`
+                        exportBundle.timecodeFileName
                       );
                     }
                   }}

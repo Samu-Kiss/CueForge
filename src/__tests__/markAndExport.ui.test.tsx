@@ -144,7 +144,8 @@ describe('Mark and export flow', () => {
 
     expect(downloads.map((d) => d.filename)).toEqual([
       expect.stringMatching(/_grandMA3_2\.5\.xml$/),
-      expect.stringMatching(/_Timecode_2\.5\.xml$/),
+      // Must match the file name the build macro imports (Import Timecode Library "...").
+      expect.stringMatching(/^Timecode_\d+_.+\.xml$/),
     ]);
     const [macro, timecode] = await Promise.all(downloads.map((d) => blobText(d.blob)));
     expect(macro).toContain('<?xml');

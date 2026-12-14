@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<GMA3 DataVersion="2.5.1.1">
+    <Timecode Name="CueForge Test" Guid="AD 19 FF 6B F7 9D 10 04 B6 AD 46 41 2C 84 40 61" Duration="30.00" TCSlot="0" AutoStop="No" SwitchOff="Keep Playbacks" Goto="as Go" AssertPrevEvents="No" TimeDisplayFormat="10d11h23m45" FrameReadout="30 fps">
+        <TrackGroup Name="CueForge Test" Play="" Rec="">
+            <MarkerTrack Name="Marker" Guid="AD 19 FF 6B 3F 9E 10 04 63 23 51 44 2F 84 40 61"/>
+            <Track Name="CueForge Test" Guid="AD 19 FF 6B 8E AD 10 04 D8 B8 39 5B 2E 84 40 61" Target="ShowData.DataPools.Default.Sequences.CueForge Test" Play="" Rec="">
+                <TimeRange Guid="AD 19 FF 6B 18 E1 10 04 95 31 00 5E 2E 84 40 61" Duration="To End" Play="" Rec="">
+                    <CmdSubTrack>
+                        <CmdEvent Name="Goto" Time="2.000" CueDestination="Intro">
+                            <RealtimeCmd Type="Key" Source="Original" UserProfile="0" Environment="0" User="0" Status="On" IsRealtime="0" IsXFade="0" IgnoreFollow="0" IgnoreCommand="0" Assert="0" IgnoreNetwork="0" FromTriggerNode="0" IgnoreExecTime="0" IssuedByTimecode="0" IgnoreExecXFade="0" IsExecXFade="0" ExecToken="Goto"/>
+                        </CmdEvent>
+                        <CmdEvent Name="Go+" Time="8.500" CueDestination="Intro">
+                            <RealtimeCmd Type="Key" Source="Original" UserProfile="0" Environment="0" User="0" Status="On" IsRealtime="0" IsXFade="0" IgnoreFollow="0" IgnoreCommand="0" Assert="0" IgnoreNetwork="0" FromTriggerNode="0" IgnoreExecTime="0" IssuedByTimecode="0" IgnoreExecXFade="0" IsExecXFade="0" ExecToken="Go+"/>
+                        </CmdEvent>
+                        <CmdEvent Name="Go+" Time="15.000" CueDestination="Verse">
+                            <RealtimeCmd Type="Key" Source="Original" UserProfile="0" Environment="0" User="0" Status="On" IsRealtime="0" IsXFade="0" IgnoreFollow="0" IgnoreCommand="0" Assert="0" IgnoreNetwork="0" FromTriggerNode="0" IgnoreExecTime="0" IssuedByTimecode="0" IgnoreExecXFade="0" IsExecXFade="0" ExecToken="Go+"/>
+                        </CmdEvent>
+                        <CmdEvent Name="Go+" Time="20.000" CueDestination="Hit">
+                            <RealtimeCmd Type="Key" Source="Original" UserProfile="0" Environment="0" User="0" Status="On" IsRealtime="0" IsXFade="0" IgnoreFollow="0" IgnoreCommand="0" Assert="0" IgnoreNetwork="0" FromTriggerNode="0" IgnoreExecTime="0" IssuedByTimecode="0" IgnoreExecXFade="0" IsExecXFade="0" ExecToken="Go+"/>
+                        </CmdEvent>
+                    </CmdSubTrack>
+                </TimeRange>
+            </Track>
+        </TrackGroup>
+    </Timecode>
+</GMA3>
