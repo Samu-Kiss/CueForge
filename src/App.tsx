@@ -1,4 +1,4 @@
-import { createWaveformDetail, detailFromBuffer, WaveformDetail } from './core/waveformDetail';
+import { detailFromBuffer, WaveformDetail } from './core/waveformDetail';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   BeatGridPoint,
@@ -34,10 +34,8 @@ import {
 import { importMarkersFromFileContent } from './core/dawImporter';
 import {
   AudioStem,
-  audioSamplesToWavBlob,
   extractWaveformPeaks,
   inferStemType,
-  mixStemsAudio,
   STEM_COLORS,
   StemType,
 } from './core/stemManager';
@@ -89,6 +87,7 @@ import type { ActiveTab } from './components/activeTab';
 import { PlaybackEngine } from './core/playback/PlaybackEngine';
 import { createPlayheadStore } from './core/playback/playheadStore';
 import { stemGains } from './core/playback/audioClock';
+import { buildCompositeSliced, CompositeCancelled } from './core/playback/compositeBuilder';
 import { PlayheadContext } from './components/playback/PlayheadContext';
 import { TabBar } from './components/layout/TabBar';
 import { TimelineGridOptions } from './components/timeline/TimelineGridOptions';
@@ -594,40 +593,60 @@ export function App() {
     return () => window.removeEventListener('keydown', handleGlobalKeyDown);
   }, [handleTogglePlay, addManualMarkerAtPlayhead, projectsOpen, projectBusy, projectReady]);
 
-  // Non-passive wheel listener on waveform container for Ctrl/Alt+Wheel zoom and Shift+Wheel pan
+  // Non-passive wheel listener on waveform container for Ctrl/Alt+Wheel zoom and Shift+Wheel pan.
+  // Wheel events can arrive several times per frame, so they are summed and applied once per frame.
   useEffect(() => {
     const container = waveformContainerRef.current;
     if (!container) return;
+    let pending: { zoom: number; anchorRatio: number; panRatio: number } | null = null;
+    let rafId = 0;
+
+    const flush = () => {
+      rafId = 0;
+      const step = pending;
+      pending = null;
+      if (!step) return;
+      const current = viewportRef.current;
+      if (step.zoom !== 1) {
+        const anchorTime = viewportRatioToTime(step.anchorRatio, current, config.songDurationSeconds);
+        handleZoom(current.zoomFactor * step.zoom, anchorTime);
+      }
+      if (step.panRatio !== 0) handlePan(step.panRatio * current.visibleDurationSeconds);
+    };
+    const queue = () => {
+      if (!rafId) rafId = requestAnimationFrame(flush);
+    };
 
     const handleWheel = (e: WheelEvent) => {
+      const current = viewportRef.current;
       if (e.ctrlKey || e.metaKey || e.altKey) {
         const zoomDelta = e.deltaY !== 0 ? e.deltaY : e.deltaX;
         if (zoomDelta === 0) return;
         e.preventDefault();
         const rect = container.getBoundingClientRect();
-        const ratio = (e.clientX - rect.left) / Math.max(1, rect.width);
-        const anchorTime = viewportRatioToTime(
-          ratio,
-          viewport,
-          config.songDurationSeconds
-        );
-        const factor = zoomDelta < 0 ? 1.25 : 1 / 1.25;
-        handleZoom(viewport.zoomFactor * factor, anchorTime);
+        pending ??= { zoom: 1, anchorRatio: 0, panRatio: 0 };
+        pending.anchorRatio = (e.clientX - rect.left) / Math.max(1, rect.width);
+        pending.zoom *= zoomDelta < 0 ? 1.25 : 1 / 1.25;
+        queue();
       } else if (
-        viewport.zoomFactor > 1 &&
+        current.zoomFactor > 1 &&
         (e.shiftKey || Math.abs(e.deltaX) > Math.abs(e.deltaY))
       ) {
         const rawDelta = Math.abs(e.deltaX) > 0 ? e.deltaX : e.deltaY;
         if (rawDelta === 0) return;
         e.preventDefault();
-        const deltaSec = (rawDelta / 320) * viewport.visibleDurationSeconds;
-        handlePan(deltaSec);
+        pending ??= { zoom: 1, anchorRatio: 0, panRatio: 0 };
+        pending.panRatio += rawDelta / 320;
+        queue();
       }
     };
 
     container.addEventListener('wheel', handleWheel, { passive: false });
-    return () => container.removeEventListener('wheel', handleWheel);
-  }, [viewport, config.songDurationSeconds, handleZoom, handlePan]);
+    return () => {
+      container.removeEventListener('wheel', handleWheel);
+      if (rafId) cancelAnimationFrame(rafId);
+    };
+  }, [config.songDurationSeconds, handleZoom, handlePan]);
 
   // Keep the engine in step with isPlaying for callers that only flip the state
   // (Return button, loading audio or a project).
@@ -823,6 +842,7 @@ export function App() {
   // The composite mix only feeds the master waveform, analysis and the saved project; playback
   // uses the stems directly. Rebuilding it is expensive, so mixer moves are debounced.
   const compositeTimerRef = useRef<number | null>(null);
+  const compositeGenerationRef = useRef(0);
   useEffect(() => () => {
     if (compositeTimerRef.current) window.clearTimeout(compositeTimerRef.current);
   }, []);
@@ -830,18 +850,19 @@ export function App() {
     (currentStems: AudioStem[], immediate = false) => {
       if (compositeTimerRef.current) window.clearTimeout(compositeTimerRef.current);
       compositeTimerRef.current = null;
+      const generation = ++compositeGenerationRef.current;
       const rebuild = () => {
-        if (currentStems.length === 0) return;
-        const sampleRate = currentStems[0]?.audioBuffer?.sampleRate || 44100;
-        const maxSamples = Math.max(...currentStems.map((s) => s.audioBuffer?.length || 0));
-        if (maxSamples === 0) return;
-
-        const mixedData = mixStemsAudio(currentStems, maxSamples);
-        const peaks = extractWaveformPeaks(mixedData);
-        setMasterDetail(createWaveformDetail([mixedData], sampleRate));
-        setWaveformPeaks(peaks);
-        playbackBlob.current = audioSamplesToWavBlob(mixedData, sampleRate);
-        setAudioFileName(`Multi-Stem Mix (${currentStems.length} Stems)`);
+        void buildCompositeSliced(currentStems, () => generation !== compositeGenerationRef.current)
+          .then((composite) => {
+            if (!composite || generation !== compositeGenerationRef.current) return;
+            setMasterDetail(composite.detail);
+            setWaveformPeaks(composite.peaks);
+            playbackBlob.current = composite.wav;
+            setAudioFileName(`Multi-Stem Mix (${currentStems.length} Stems)`);
+          })
+          .catch((error) => {
+            if (!(error instanceof CompositeCancelled)) console.error('Failed to mix stems:', error);
+          });
       };
       if (immediate) rebuild();
       else compositeTimerRef.current = window.setTimeout(rebuild, 400);
@@ -1197,6 +1218,7 @@ export function App() {
     setIsPlaying(false);
     engine.pause();
     if (compositeTimerRef.current) window.clearTimeout(compositeTimerRef.current);
+    compositeGenerationRef.current++;
     setMasterBuffer(restoredBuffer);
     setPlayStems(restoredStems.some((stem) => stem.audioBuffer));
     playbackBlob.current = snapshot.audio;

@@ -129,8 +129,8 @@ export function WaveformTimeline({ beatGrid, beginScrub, cancelCountIn, compiled
           className="waveform-canvas"
           peaks={waveformPeaks}
           detail={masterDetail}
-          color="#6da7d0"
-          playedColor="#b8d6ff"
+          color="#6b6f78"
+          playedColor="#d4d6dc"
           viewport={viewport}
           songDurationSeconds={config.songDurationSeconds}
           beatGrid={beatGrid}
