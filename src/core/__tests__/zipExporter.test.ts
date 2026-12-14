@@ -41,13 +41,13 @@ describe('grandMA3 USB Zip Exporter', () => {
     // Verify grandMA3 directory paths
     expect(files.some((f) => f.startsWith('gma3_library/datapools/macros/'))).toBe(true);
     expect(files.some((f) => f.startsWith('gma3_library/datapools/timecodes/'))).toBe(true);
-    expect(files.some((f) => f.startsWith('gma3_library/datapools/appearances/'))).toBe(true);
+    expect(files.some((f) => f.startsWith('gma3_library/appearances/'))).toBe(true);
     expect(files.some((f) => f.startsWith('scripts/'))).toBe(true);
     expect(files).toContain('README_MA3_USB_IMPORT.txt');
 
     const readme = await zip.file('README_MA3_USB_IMPORT.txt')?.async('string');
-    expect(readme).toContain('SelectDrive 2');
-    expect(readme).toContain('Import Macro');
+    expect(readme).toContain('Import Macro Library "Macro_');
+    expect(readme).not.toContain('/Drive 2');
     expect(readme).toContain('Strict 1:1:1 Invariant Guaranteed');
   });
 });

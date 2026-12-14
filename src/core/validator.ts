@@ -278,6 +278,31 @@ export function validateCompiledShow(show: CompiledShow): ExportValidationReport
     severity: 'warning',
   });
 
+  // 9. Unique cue names: grandMA3 resolves a timecode event's CueDestination by cue name,
+  // so two cues with the same name can make an event fire the wrong cue.
+  const seenNames = new Map<string, number>();
+  const duplicateNames = new Set<string>();
+  for (const cue of cues) {
+    const key = cue.name.trim().toLowerCase();
+    if (seenNames.has(key)) duplicateNames.add(cue.name);
+    else seenNames.set(key, cue.cueNumber);
+  }
+  const uniqueNames = duplicateNames.size === 0;
+  checks.push({
+    id: 'unique-cue-names',
+    title: 'Unique Cue Names (grandMA3 CueDestination)',
+    passed: uniqueNames,
+    details: uniqueNames
+      ? 'Every cue name is unique, so each timecode event resolves to exactly one cue.'
+      : `Duplicate cue names: ${[...duplicateNames].map((n) => `"${n}"`).join(', ')}. grandMA3 resolves timecode events by cue name, so rename these markers to keep each event on the right cue.`,
+    severity: 'warning',
+  });
+  if (!uniqueNames) {
+    warnings.push(
+      `Duplicate cue names (${[...duplicateNames].join(', ')}) may make grandMA3 timecode events target the wrong cue.`
+    );
+  }
+
   return {
     isValid: errors.length === 0,
     checks,

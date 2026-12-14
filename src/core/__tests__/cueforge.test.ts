@@ -168,9 +168,8 @@ describe('CueForge Core Requirement: One Marker = One Cue = One Timecode Event',
     expect(compiled.events.every((e) => e.token === 'Goto')).toBe(true);
 
     const bundle = generateMa3ExportBundle(compiled);
-    expect(bundle.macroCommandText).toContain("ev:Set('token', 'Goto')");
-    expect(bundle.macroXml).toContain("ev:Set(&apos;token&apos;, &apos;Goto&apos;)");
-    expect(bundle.timecodeXml).toContain('<CmdEvent Name="Goto"');
+    expect(bundle.timecodeXml).toContain('Token="Goto"');
+    expect(bundle.timecodeXml).not.toContain('Token="Go+"');
   });
 
   it('validates all mandatory export checks and generates valid grandMA3 2.5.x Macro & Timecode XML', () => {
@@ -180,12 +179,41 @@ describe('CueForge Core Requirement: One Marker = One Cue = One Timecode Event',
     expect(report.errors).toHaveLength(0);
 
     const bundle = generateMa3ExportBundle(compiled);
-    expect(bundle.macroXml).toContain('<GMA3 DataVersion="2.5.0.0">');
+    expect(bundle.macroXml).toContain('<GMA3 DataVersion="2.5.1.0">');
     expect(bundle.macroXml).toContain('Store Sequence 101 &quot;Test Track Seq&quot; /NoConfirm');
     expect(bundle.macroXml).toContain('Set Sequence 101 Cue 1 Property &quot;TrigType&quot; &quot;Go&quot;');
     expect(bundle.macroXml).toContain('Sequence 101 Cue 1 CueFade 2.5/3 CueDelay 0.5');
     expect(bundle.macroXml).toContain('CueForge Safety Stop');
-    expect(bundle.timecodeXml).toContain('CueDestination="Intro Wash" CueDestinationIndex="1"');
+    expect(bundle.timecodeXml).toContain('Token="Go+" CueDestination="Intro Wash" ExecuteCommand="Yes"');
+    expect(bundle.macroCommandText).toContain(
+      `Import Timecode Library "${bundle.timecodeFileName}" At Timecode ${baseConfig.timecodeId}`
+    );
+    // The Lua route for timecode tracks failed on grandMA3 onPC 2.5.1; only the safety guard may use Lua
+    expect(bundle.macroLines.filter((l) => l.command.startsWith('Lua ')).length).toBe(1);
+  });
+});
+
+describe('grandMA3 2.5 Timecode XML (format verified on onPC 2.5.1)', () => {
+  it('targets the configured DataPool and writes event times in seconds', () => {
+    const compiled = compileShow(sampleMarkers, { ...baseConfig, ma3DataPoolName: 'CANCIONES' });
+    const bundle = generateMa3ExportBundle(compiled);
+    expect(bundle.timecodeXml).toContain(
+      'Target="ShowData.DataPools.CANCIONES.Sequences.Test Track Seq"'
+    );
+    const ev = compiled.events[0];
+    expect(bundle.timecodeXml).toContain(`<CmdEvent Time="${ev.timing.absoluteSeconds.toFixed(3)}" Token="Go+"`);
+    expect(bundle.timecodeXml).not.toMatch(/Time="\d+h/);
+
+    const defaultPool = generateMa3ExportBundle(compileShow(sampleMarkers, baseConfig));
+    expect(defaultPool.timecodeXml).toContain('Target="ShowData.DataPools.Default.Sequences.');
+  });
+
+  it('warns when two cues share a name, since grandMA3 resolves CueDestination by name', () => {
+    const dupes = sampleMarkers.map((m) => ({ ...m, label: 'Hit' }));
+    const report = validateCompiledShow(compileShow(dupes, baseConfig));
+    expect(report.isValid).toBe(true);
+    expect(report.checks.find((c) => c.id === 'unique-cue-names')?.passed).toBe(false);
+    expect(report.warnings.some((w) => w.includes('Duplicate cue names'))).toBe(true);
   });
 });
 

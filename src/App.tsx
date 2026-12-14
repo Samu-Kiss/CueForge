@@ -461,6 +461,7 @@ export function App() {
     globalEventFadeOverrideSeconds: initialSavedProject?.config?.globalEventFadeOverrideSeconds,
     executionMode: initialSavedProject?.config?.executionMode ?? 'Go+',
     allowOverwriteExistingObjects: initialSavedProject?.config?.allowOverwriteExistingObjects ?? false,
+    ma3DataPoolName: initialSavedProject?.config?.ma3DataPoolName ?? 'Default',
     songDurationSeconds: initialSavedProject?.config?.songDurationSeconds ?? defaultDemo.durationSeconds,
   }));
 
@@ -3709,7 +3710,7 @@ export function App() {
                             if (exportBundle) {
                               downloadFile(
                                 exportBundle.timecodeXml,
-                                `${config.timecodeName}_Timecode_2.5.xml`
+                                exportBundle.timecodeFileName
                               );
                             }
                           }}
@@ -3961,6 +3962,21 @@ export function App() {
                 />
               </label>
             </div>
+
+            <label className="field-label">
+              MA3 DataPool
+              <input
+                type="text"
+                value={config.ma3DataPoolName ?? 'Default'}
+                placeholder="Default"
+                onChange={(e) =>
+                  setConfig((prev) => ({ ...prev, ma3DataPoolName: e.target.value }))
+                }
+              />
+              <span className="field-hint">
+                DataPool that holds the Sequence. The timecode track targets ShowData.DataPools.{(config.ma3DataPoolName ?? '').trim() || 'Default'}.Sequences.
+              </span>
+            </label>
 
             <div className="form-row-2">
               <label className="field-label">
@@ -4248,7 +4264,7 @@ export function App() {
                 if (exportBundle) {
                   downloadFile(
                     exportBundle.timecodeXml,
-                    `${config.timecodeName}_Timecode_2.5.xml`
+                    exportBundle.timecodeFileName
                   );
                 }
               }}

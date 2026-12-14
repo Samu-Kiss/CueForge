@@ -107,6 +107,11 @@ export interface ExportConfiguration {
   allowOverwriteExistingObjects: boolean;
   /** Total song duration in seconds */
   songDurationSeconds: number;
+  /**
+   * grandMA3 DataPool that holds the target Sequence (default: "Default").
+   * Used in the Timecode track Target path: ShowData.DataPools.<pool>.Sequences.<name>.
+   */
+  ma3DataPoolName?: string;
 }
 
 /**
