@@ -43,10 +43,13 @@ describe('grandMA3 USB Zip Exporter', () => {
     expect(files.some((f) => f.startsWith('gma3_library/datapools/timecodes/'))).toBe(true);
     expect(files.some((f) => f.startsWith('gma3_library/appearances/'))).toBe(true);
     expect(files.some((f) => f.startsWith('scripts/'))).toBe(true);
+    expect(files.some((f) => /^gma3_library\/datapools\/plugins\/CueForge_.+\.lua$/.test(f))).toBe(true);
+    expect(files.some((f) => /^gma3_library\/datapools\/plugins\/CueForge_.+\.xml$/.test(f))).toBe(true);
     expect(files).toContain('README_MA3_USB_IMPORT.txt');
 
     const readme = await zip.file('README_MA3_USB_IMPORT.txt')?.async('string');
     expect(readme).toContain('Import Macro Library "Macro_');
+    expect(readme).toContain('Import Plugin Library "CueForge_');
     expect(readme).not.toContain('/Drive 2');
     expect(readme).toContain('Strict 1:1:1 Invariant Guaranteed');
   });
