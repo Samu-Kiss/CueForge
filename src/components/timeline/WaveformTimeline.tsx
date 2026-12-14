@@ -6,11 +6,17 @@ import { TimeSignature } from '../../core/metronome';
 import { TimelineViewport, ensureTimeVisibleInViewport, nudgeMarkerTimestamp, snapTimeToBeatGrid, timeToViewportPercent, viewportRatioToTime } from '../../core/timelineNavigation';
 import { CATEGORY_COLORS } from '../categoryColors';
 import { MultitrackLaneCanvas } from '../waveform/MultitrackLaneCanvas';
+import { WaveformLaneCanvas } from '../waveform/WaveformLaneCanvas';
+import { PlayheadCursor } from '../playback/PlayheadCursor';
+import { WaveformDetail } from '../../core/waveformDetail';
 
 export interface WaveformTimelineProps {
   beatGrid: BeatGridPoint[];
   cancelCountIn: () => void;
-  canvasRef: MutableRefObject<HTMLCanvasElement | null>;
+  beginScrub: () => void;
+  endScrub: () => void;
+  masterDetail?: WaveformDetail;
+  waveformPeaks: number[];
   compiledByMarkerId: Map<string, { cueNumber: number; eventIndex: number; token: string; relativeTime: string; absoluteSmpte: string; ma3Time: string; totalFrames: number; }>;
   config: ExportConfiguration;
   countInMode: CountInMode;
@@ -19,8 +25,6 @@ export interface WaveformTimelineProps {
   dragPointerRef: MutableRefObject<{ markerId: string; pointerId: number; offsetX: number; startClientX: number; hasExceededThreshold: boolean; } | null>;
   markers: Marker[];
   multitrackView: boolean;
-  playheadSeconds: number;
-  playheadViewportPct: number | null;
   seekPlayheadTo: (targetSeconds: number, ensureVisible?: boolean) => void;
   setDraggingMarkerState: Dispatch<SetStateAction<{ markerId: string; snappedBeat: BeatGridPoint | null; } | null>>;
   setViewport: Dispatch<SetStateAction<TimelineViewport>>;
@@ -36,7 +40,12 @@ export interface WaveformTimelineProps {
   suggestionLayer?: ReactNode;
 }
 
-export function WaveformTimeline({ beatGrid, cancelCountIn, canvasRef, compiledByMarkerId, config, countInMode, countInState, draggingMarkerState, dragPointerRef, markers, multitrackView, playheadSeconds, playheadViewportPct, seekPlayheadTo, setDraggingMarkerState, setViewport, showBeatGridOverlay, snapToBeatGrid, stems, suppressNextWaveformClickRef, timeSignature, updateMarker, viewport, waveformContainerRef, suggestionLayer }: WaveformTimelineProps) {
+export function WaveformTimeline({ beatGrid, beginScrub, cancelCountIn, compiledByMarkerId, config, countInMode, countInState, draggingMarkerState, dragPointerRef, endScrub, markers, masterDetail, multitrackView, seekPlayheadTo, setDraggingMarkerState, setViewport, showBeatGridOverlay, snapToBeatGrid, stems, suppressNextWaveformClickRef, timeSignature, updateMarker, viewport, waveformContainerRef, waveformPeaks, suggestionLayer }: WaveformTimelineProps) {
+  const pointerTime = (clientX: number, element: HTMLElement) => {
+    const rect = element.getBoundingClientRect();
+    const ratio = (clientX - rect.left) / Math.max(1, rect.width);
+    return viewportRatioToTime(ratio, viewport, config.songDurationSeconds);
+  };
   return (
     <>
     {/* Waveform Canvas with Interactive Confirmed Marker Flags */}
@@ -48,6 +57,28 @@ export function WaveformTimeline({ beatGrid, cancelCountIn, canvasRef, compiledB
           ? { height: `${Math.max(148, stems.length * 64)}px` }
           : undefined
       }
+      onPointerDown={(e) => {
+        if (e.button !== 0) return;
+        const target = e.target as HTMLElement;
+        if (target.closest('.marker-pin, button, .count-in-overlay')) return;
+        const container = e.currentTarget;
+        container.setPointerCapture(e.pointerId);
+        container.classList.add('is-scrubbing');
+        suppressNextWaveformClickRef.current = true;
+        beginScrub();
+        seekPlayheadTo(pointerTime(e.clientX, container));
+      }}
+      onPointerMove={(e) => {
+        if (!e.currentTarget.hasPointerCapture(e.pointerId) || dragPointerRef.current) return;
+        seekPlayheadTo(pointerTime(e.clientX, e.currentTarget));
+      }}
+      onLostPointerCapture={(e) => {
+        e.currentTarget.classList.remove('is-scrubbing');
+        endScrub();
+        window.setTimeout(() => {
+          suppressNextWaveformClickRef.current = false;
+        }, 0);
+      }}
       onClick={(e) => {
         if (suppressNextWaveformClickRef.current) {
           suppressNextWaveformClickRef.current = false;
@@ -87,7 +118,6 @@ export function WaveformTimeline({ beatGrid, cancelCountIn, canvasRef, compiledB
                 stem={stem}
                 viewport={viewport}
                 songDurationSeconds={config.songDurationSeconds}
-                playheadSeconds={playheadSeconds}
                 beatGrid={beatGrid}
                 showBeatGridOverlay={showBeatGridOverlay}
                 snappedBeatId={draggingMarkerState?.snappedBeat?.id}
@@ -97,7 +127,19 @@ export function WaveformTimeline({ beatGrid, cancelCountIn, canvasRef, compiledB
           ))}
         </div>
       ) : (
-        <canvas ref={canvasRef} className="waveform-canvas" />
+        <WaveformLaneCanvas
+          className="waveform-canvas"
+          peaks={waveformPeaks}
+          detail={masterDetail}
+          color="#6b6f78"
+          playedColor="#d4d6dc"
+          viewport={viewport}
+          songDurationSeconds={config.songDurationSeconds}
+          beatGrid={beatGrid}
+          showBeatGridOverlay={showBeatGridOverlay}
+          snappedBeatId={draggingMarkerState?.snappedBeat?.id}
+          showTimeRuler
+        />
       )}
 
       {suggestionLayer}
@@ -274,14 +316,7 @@ export function WaveformTimeline({ beatGrid, cancelCountIn, canvasRef, compiledB
       })}
 
       {/* Playhead Line */}
-      {playheadViewportPct !== null && (
-        <div
-          className="playhead-line"
-          style={{
-            left: `${playheadViewportPct}%`,
-          }}
-        />
-      )}
+      <PlayheadCursor viewport={viewport} />
 
       {/* Visual Pre-Roll / Count-In Metronome Overlay */}
       {countInState?.active && (() => {
