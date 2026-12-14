@@ -71,6 +71,14 @@ import {
   promoteBeatGridPointToMarker,
 } from './core/audioAnalysis';
 import {
+  analyzeSongWithModels,
+  describeStatus,
+  SongAnalysis,
+  toBeatGridPoints,
+  toStructureCandidates,
+  withSensitivity,
+} from './core/ml/musicAnalysisClient';
+import {
   TimelineViewport,
   clampMarkerTime,
   computeZoomedViewport,
@@ -160,6 +168,9 @@ export function App() {
   const reviewedCandidateIds = useRef(new Set<string>());
   const [analysisMode, setAnalysisMode] = useState<AnalysisMode>('structure');
   const [analysisSensitivity, setAnalysisSensitivity] = useState<number>(0.5);
+  // Latest beat/structure model result for the loaded song (not for stems).
+  const songAnalysisRef = useRef<SongAnalysis | null>(null);
+  const modelRunRef = useRef(0);
 
   // Multi-Stem Audio Workspace
   const [stems, setStems] = useState<AudioStem[]>([]);
@@ -765,6 +776,8 @@ export function App() {
       setStagedCandidates(analysisMode === 'structure'
         ? analyzeStructure([masterAnalysisStem(decoded)], { bpm: analysis.estimatedBpm, beats: timeSignature.beats, unit: timeSignature.unit, sensitivity: analysisSensitivity })
         : multiBand.allCandidates);
+      songAnalysisRef.current = null;
+      void runModelAnalysis(decoded, epoch);
 
       setPlayheadSeconds(0);
       setViewport(computeZoomedViewport(newDuration, 1, 0));
@@ -909,6 +922,38 @@ export function App() {
     setStems((prev) => removeReviewedCandidates(prev, ids));
   };
 
+  /** Show the model result: real beat grid, tempo and meter; section suggestions in structure mode. */
+  function applySongAnalysis(analysis: SongAnalysis, mode: AnalysisMode) {
+    setBeatGrid(toBeatGridPoints(analysis));
+    if (analysis.bpm > 0) setBpm(Math.round(analysis.bpm * 10) / 10);
+    setTimeSignature({ beats: analysis.beatsPerBar, unit: 4 });
+    if (mode !== 'structure') return;
+    const candidates = toStructureCandidates(analysis).filter((candidate) => !reviewedCandidateIds.current.has(candidate.id));
+    setStagedCandidates(candidates);
+    setSourceFilter('all'); setBandFilter('all');
+    setAnalysisMessage(`${candidates.length} section suggestions · ${analysis.bpm.toFixed(1)} BPM, ${analysis.beatsPerBar}/4 · confirmed markers unchanged`);
+  }
+
+  async function runModelAnalysis(buffer: AudioBuffer, epoch: number, mode: AnalysisMode = analysisMode) {
+    const run = ++modelRunRef.current;
+    const current = () => run === modelRunRef.current && epoch === projectEpoch.current;
+    setAnalysisMessage('Preparing beat and structure models…');
+    try {
+      const analysis = await analyzeSongWithModels(buffer, {
+        sensitivity: analysisSensitivity,
+        onStatus: (status) => { if (current()) setAnalysisMessage(describeStatus(status)); },
+      });
+      if (!current()) return;
+      songAnalysisRef.current = analysis;
+      applySongAnalysis(analysis, mode);
+    } catch (error) {
+      console.error('Model analysis failed:', error);
+      if (current()) {
+        setAnalysisMessage('Beat and structure models unavailable, showing basic suggestions. ' + (error instanceof Error ? error.message : ''));
+      }
+    }
+  }
+
   function masterAnalysisStem(buffer: AudioBuffer): AudioStem {
     return { id: 'master', name: 'Full mix', stemType: 'custom', audioBuffer: buffer, waveformPeaks: [],
       durationSeconds: buffer.duration, volume: 1, muted: false, solo: false, color: '#aaa', candidates: [] };
@@ -938,11 +983,17 @@ export function App() {
     try {
       await new Promise<void>((resolve) => window.setTimeout(resolve, 0));
       if (stems.length) publishAnalysis(stems, mode);
-      else if (playbackBlob.current) {
+      else if (mode === 'structure' && songAnalysisRef.current) {
+        // Models already ran on this song: only the drop/build rules depend on sensitivity.
+        applySongAnalysis(withSensitivity(songAnalysisRef.current, analysisSensitivity), mode);
+      } else if (playbackBlob.current) {
         const context = new AudioContext();
         try {
           const buffer = await context.decodeAudioData(await playbackBlob.current.arrayBuffer());
-          if (epoch === projectEpoch.current) publishAnalysis([masterAnalysisStem(buffer)], mode, true);
+          if (epoch === projectEpoch.current) {
+            publishAnalysis([masterAnalysisStem(buffer)], mode, true);
+            if (mode === 'structure') await runModelAnalysis(buffer, epoch, mode);
+          }
         } finally { await context.close(); }
       }
     } catch {
@@ -1211,6 +1262,7 @@ export function App() {
     if (cancelled()) return;
     setMasterDetail(restoredDetail);
     projectEpoch.current++;
+    songAnalysisRef.current = null;
     cancelCountIn();
     setIsPlaying(false);
     audioElRef.current?.pause();

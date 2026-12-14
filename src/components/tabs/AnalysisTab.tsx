@@ -6,6 +6,7 @@ import { AudioStem } from '../../core/stemManager';
 import { promoteCandidateToMarker, TransientCandidate, FrequencyBand } from '../../core/multiBandAnalysis';
 import { TimeSignature } from '../../core/metronome';
 import type { ActiveTab } from '../activeTab';
+import { MODEL_ATTRIBUTION } from '../../core/ml/musicAnalysis';
 
 export interface AnalysisTabProps {
   analysisMessage: string;
@@ -48,7 +49,7 @@ export function AnalysisTab({ analysisMessage, analysisMode, analysisSensitivity
                     }}
                   >
                     <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', maxWidth: '680px' }}>
-                      Structure groups repeated hits and suggests builds, drops and section changes. Accents finds individual attacks. Section times are approximate, based on the current tempo and meter; review before confirming.
+                      Structure finds beats, bars and song sections (intro, verse, chorus…) with ML models, then suggests builds, drops and breakdowns on that grid. With stems loaded it compares the stems instead. Accents finds individual attacks. Review before confirming.
                     </div>
 
                     <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
@@ -73,6 +74,7 @@ export function AnalysisTab({ analysisMessage, analysisMode, analysisSensitivity
                       {analysisMode === 'accents' && <select aria-label="Candidate source" value={sourceFilter} onChange={(e) => setSourceFilter(e.target.value)} style={{ width: '160px' }}><option value="all">All sources</option>{stems.map((stem) => <option key={stem.id} value={stem.id}>{stem.name}</option>)}</select>}
                       <span role="status">{analysisMessage || (analysisMode === 'structure' && stagedCandidates.some((candidate) => candidate.eventKind !== 'section') ? 'These are previous accent results. Analyze again for section suggestions.' : '')}</span>
                       {analysisMode === 'structure' && <small className="analysis-meter">{bpm} BPM · {timeSignature.beats}/{timeSignature.unit} · adjust in Timeline tools</small>}
+                      {analysisMode === 'structure' && <small className="analysis-meter" title={MODEL_ATTRIBUTION}>Models: Beat This! · LinkSeg (CC-BY 4.0)</small>}
                       {analysisMode === 'accents' && <><span style={{ fontSize: '0.76rem', color: 'var(--text-secondary)' }}>Band:</span>
                       {(['all', 'low', 'mid', 'high', 'full'] as const).map((b) => (
                         <button
