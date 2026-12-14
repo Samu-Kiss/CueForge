@@ -1,5 +1,6 @@
 import type { ChangeEvent, Dispatch, SetStateAction } from 'react';
-import { Layers, Plus, ShieldCheck, Sparkles, Trash2 } from 'lucide-react';
+import { ImportDropZone } from '../layout/ImportDropZone';
+import { FileAudio, FileCode, Layers, Plus, Sparkles, Trash2 } from 'lucide-react';
 import { ExportConfiguration } from '../../types/cueforge';
 import { AnalysisMode } from '../../core/structureAnalysis';
 import { STEM_ANALYSIS_LABELS } from '../../core/stemAnalysis';
@@ -16,6 +17,8 @@ export interface MixerTabProps {
   handleRemoveStem: (stemId: string) => void;
   handleStemTypeChange: (stemId: string, newType: StemType) => void;
   handleStemUpload: (e: ChangeEvent<HTMLInputElement>) => Promise<void>;
+  handleAudioUpload: (e: ChangeEvent<HTMLInputElement>) => Promise<void>;
+  handleDawFileImport: (e: ChangeEvent<HTMLInputElement>) => Promise<void>;
   handleStemVolumeChange: (stemId: string, volume: number) => void;
   handleToggleStemMute: (stemId: string) => void;
   handleToggleStemSolo: (stemId: string) => void;
@@ -27,114 +30,63 @@ export interface MixerTabProps {
   stems: AudioStem[];
 }
 
-export function MixerTab({ analysisMode, config, handlePromoteAllStemCandidates, handlePromoteStemCandidates, handleRemoveStem, handleStemTypeChange, handleStemUpload, handleStemVolumeChange, handleToggleStemMute, handleToggleStemSolo, isAnalyzingStems, seekPlayheadTo, setActiveTab, setStems, stagedCandidates, stems }: MixerTabProps) {
+export function MixerTab({ analysisMode, config, handlePromoteAllStemCandidates, handlePromoteStemCandidates, handleRemoveStem, handleStemTypeChange, handleStemUpload, handleAudioUpload, handleDawFileImport, handleStemVolumeChange, handleToggleStemMute, handleToggleStemSolo, isAnalyzingStems, seekPlayheadTo, setActiveTab, setStems, stagedCandidates, stems }: MixerTabProps) {
   return (
     <div>
-      <div
-        style={{
-          display: 'flex',
-          justifyContent: 'space-between',
-          alignItems: 'center',
-          marginBottom: '1rem',
-          flexWrap: 'wrap',
-          gap: '0.75rem',
-        }}
-      >
-        <div>
-          <h3
-            style={{
-              fontSize: '1.05rem',
-              fontWeight: 700,
-              display: 'flex',
-              alignItems: 'center',
-              gap: '0.5rem',
-            }}
-          >
-            <Layers size={18} color="#38bdf8" />
-            Track mixer
-          </h3>
-          <p
-            style={{
-              fontSize: '0.8rem',
-              color: 'var(--text-secondary)',
-              marginTop: '0.2rem',
-            }}
-          >
-            Balance your stems with mute, solo and volume. Review detected sections in Analysis before adding them to the timeline.
-          </p>
-        </div>
+      <div className="import-zones">
+        <ImportDropZone
+          title="Master audio"
+          hint="The full mix. Drop a WAV, MP3, FLAC or AIFF here."
+          buttonLabel="Choose master audio"
+          accept="audio/*"
+          icon={<FileAudio size={20} />}
+          onFiles={handleAudioUpload}
+          disabled={isAnalyzingStems}
+        />
+        <ImportDropZone
+          title="Stems"
+          hint="Drums, bass, vocals, synths… They sharpen the analysis and get their own lanes."
+          buttonLabel="Add stems"
+          accept="audio/*"
+          multiple
+          icon={<Layers size={20} />}
+          onFiles={handleStemUpload}
+          disabled={isAnalyzingStems}
+        />
+        <ImportDropZone
+          title="Markers from a DAW"
+          hint="Reaper (.csv), Audacity (.txt) or a CueForge file (.json)."
+          buttonLabel="Import markers"
+          accept=".csv,.txt,.tsv,.json"
+          icon={<FileCode size={20} />}
+          onFiles={handleDawFileImport}
+        />
+      </div>
 
-        <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
-          <label
-            className="btn btn-sm btn-accent"
-            style={{ cursor: 'pointer' }}
-          >
-            <Plus size={14} />
-            Add More Stems
-            <input
-              type="file"
-              multiple
-              accept="audio/*"
-              onChange={handleStemUpload}
-              style={{ display: 'none' }}
-            />
-          </label>
-
-          {stems.length > 0 && (
-            <>
-              <button
-                type="button"
-                className="btn btn-sm"
-                onClick={handlePromoteAllStemCandidates}
-                title="Convert all unconfirmed stem transient candidates into confirmed 1:1:1 cues"
-                disabled={isAnalyzingStems || stems.every((s) => s.candidates.length === 0)}
-              >
-                <Sparkles size={14} color="#f59e0b" />
-                Promote All Transients to Cues ({stems.reduce((acc, s) => acc + s.candidates.length, 0)})
-              </button>
-
-              <button
-                type="button"
-                className="btn btn-sm"
-                onClick={() => setActiveTab('candidate-shelf')}
-              >
-                Review in Candidate Shelf ({stagedCandidates.length})
-              </button>
-
-              <button
-                type="button"
-                className="btn btn-sm"
-                onClick={() => setStems([])}
-                title="Remove all loaded stems"
-              >
-                <Trash2 size={14} />
-                Clear Stems
-              </button>
-            </>
+      {stems.length > 0 && (
+        <div className="import-stems-bar">
+          <strong>{stems.length} stem{stems.length === 1 ? '' : 's'}</strong>
+          <span>Mute, solo and balance them here; they play in sync with the master.</span>
+          <button type="button" className="btn btn-sm" onClick={() => setActiveTab('candidate-shelf')}>
+            <Sparkles size={13} />
+            Go to Analyze ({stagedCandidates.length})
+          </button>
+          {analysisMode === 'accents' && (
+            <button
+              type="button"
+              className="btn btn-sm"
+              onClick={handlePromoteAllStemCandidates}
+              disabled={isAnalyzingStems || stems.every((s) => s.candidates.length === 0)}
+            >
+              Accept all stem hits ({stems.reduce((acc, s) => acc + s.candidates.length, 0)})
+            </button>
           )}
+          <button type="button" className="btn btn-sm" onClick={() => setStems([])}>
+            <Trash2 size={13} />
+            Remove all stems
+          </button>
         </div>
-      </div>
-
-      {/* Informational callout regarding the 1:1:1 invariant */}
-      <div
-        style={{
-          padding: '0.75rem 1rem',
-          background: 'rgba(56, 189, 248, 0.08)',
-          border: '1px solid rgba(56, 189, 248, 0.25)',
-          borderRadius: '8px',
-          marginBottom: '1rem',
-          fontSize: '0.78rem',
-          color: '#bae6fd',
-          display: 'flex',
-          alignItems: 'center',
-          gap: '0.65rem',
-        }}
-      >
-        <ShieldCheck size={18} color="#38bdf8" />
-        <span>
-          <strong>1:1:1 Core Invariant Guaranteed:</strong> Detected stem transients remain isolated in staging and will never generate grandMA3 cues or timecode events until you explicitly promote them.
-        </span>
-      </div>
+      )}
 
       {/* Stem Tracks List */}
       {stems.length === 0 ? (

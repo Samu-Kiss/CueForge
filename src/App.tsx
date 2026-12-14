@@ -1598,18 +1598,14 @@ export function App() {
           addManualMarkerAtPlayhead={addManualMarkerAtPlayhead}
           audioFileName={audioFileName}
           config={config}
-          handleAudioUpload={handleAudioUpload}
-          handleDawFileImport={handleDawFileImport}
           handleDownloadProject={handleDownloadProject}
           handleResetToDemo={handleResetToDemo}
-          handleStemUpload={handleStemUpload}
           isAnalyzingStems={isAnalyzingStems}
           projectBusy={projectBusy}
           projectReady={projectReady}
           setProjectList={setProjectList}
           setProjectsOpen={setProjectsOpen}
           setProjectStatus={setProjectStatus}
-          stems={stems}
         />
 
         <TimelineViewControls
@@ -1766,6 +1762,8 @@ export function App() {
           {/* TAB: MULTI-STEM TRACKS & MIXER */}
           {activeTab === 'stems' && (
             <MixerTab
+              handleAudioUpload={handleAudioUpload}
+              handleDawFileImport={handleDawFileImport}
               analysisMode={analysisMode}
               config={config}
               handlePromoteAllStemCandidates={handlePromoteAllStemCandidates}
