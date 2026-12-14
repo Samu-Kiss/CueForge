@@ -3,6 +3,10 @@
 import * as ort from 'onnxruntime-web/webgpu';
 import { analyzeSong, AnalysisProgress, PartialSongAnalysis, SongAnalysis } from './musicAnalysis';
 import { DownloadProgress, getModelBytes, ModelId } from './modelStore';
+// Served as plain files so ORT can start its WebAssembly threads from a real module URL.
+// Bundled into this worker, ORT would spawn copies of the worker instead and hang.
+import ortMjsUrl from 'onnxruntime-web/ort-wasm-simd-threaded.asyncify.mjs?url';
+import ortWasmUrl from 'onnxruntime-web/ort-wasm-simd-threaded.asyncify.wasm?url';
 
 export type Backend = 'webgpu' | 'wasm';
 export type WorkerRequest = { type: 'analyze'; id: number; wave: Float32Array; sensitivity: number; allowWebGpu: boolean };
@@ -18,7 +22,11 @@ class Superseded extends Error {}
 
 // Typed loosely: the project compiles against the DOM lib, which conflicts with the webworker lib.
 const ctx = self as unknown as { postMessage: (message: WorkerResponse) => void; onmessage: ((event: MessageEvent<WorkerRequest>) => void) | null };
-ort.env.wasm.numThreads = (self as { crossOriginIsolated?: boolean }).crossOriginIsolated ? Math.min(4, navigator.hardwareConcurrency || 1) : 1;
+const isolated = Boolean((self as { crossOriginIsolated?: boolean }).crossOriginIsolated);
+// Threads need cross-origin isolation (COOP/COEP headers, see vite.config.ts).
+ort.env.wasm.numThreads = isolated ? Math.max(1, Math.min(8, (navigator.hardwareConcurrency || 2) - 1)) : 1;
+ort.env.wasm.wasmPaths = { mjs: new URL(ortMjsUrl, self.location.href).href, wasm: new URL(ortWasmUrl, self.location.href).href };
+console.info('[CueForge analysis] worker: cross-origin isolated', isolated, '- WebAssembly threads', ort.env.wasm.numThreads);
 
 const sessions = new Map<string, Promise<{ session: ort.InferenceSession; backend: string }>>();
 

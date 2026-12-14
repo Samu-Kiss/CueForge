@@ -1,3 +1,4 @@
+import { useEffect, useRef, useState } from 'react';
 import { Check, X } from 'lucide-react';
 import type { TransientCandidate } from '../../core/multiBandAnalysis';
 import { TimelineViewport, timeToViewportPercent } from '../../core/timelineNavigation';
@@ -5,9 +6,16 @@ import { TimelineViewport, timeToViewportPercent } from '../../core/timelineNavi
 export interface TimelineSection { start: number; end: number; label: string }
 
 const SECTION_COLORS: Record<string, string> = {
-  Intro: '#64748b', Verse: '#3b82f6', Chorus: '#f59e0b', Bridge: '#a855f7',
-  Instrumental: '#10b981', Outro: '#64748b', Silence: '#334155',
+  Intro: '#64748b', Verse: '#3b82f6', 'Pre-Chorus': '#06b6d4', Chorus: '#f59e0b', Hook: '#eab308',
+  Bridge: '#a855f7', Build: '#f97316', Drop: '#ef4444', Breakdown: '#14b8a6',
+  Instrumental: '#10b981', Solo: '#ec4899', Outro: '#64748b', Silence: '#334155',
 };
+
+/** Names offered when renaming a section by hand. */
+export const SECTION_NAMES = ['Intro', 'Verse', 'Pre-Chorus', 'Chorus', 'Hook', 'Build', 'Drop', 'Breakdown', 'Bridge', 'Instrumental', 'Solo', 'Outro'];
+
+/** Stable key of a section across re-analyses: its start in milliseconds. */
+export const sectionKey = (start: number) => Math.round(start * 1000);
 
 const clampPct = (t: number, viewport: TimelineViewport) => {
   const pct = ((t - viewport.startSeconds) / Math.max(1e-6, viewport.visibleDurationSeconds)) * 100;
@@ -19,15 +27,32 @@ const clampPct = (t: number, viewport: TimelineViewport) => {
  * suggested cues that can be confirmed or dismissed in place. Ghost pins are not cues until
  * confirmed, so they never reach the export.
  */
-export function SuggestionLayer({ sections, suggestions, viewport, onConfirm, onDismiss, onSeek }: {
+export function SuggestionLayer({ sections, suggestions, viewport, onConfirm, onDismiss, onSeek, onRename }: {
   sections: TimelineSection[];
   suggestions: TransientCandidate[];
   viewport: TimelineViewport;
   onConfirm: (id: string) => void;
   onDismiss: (id: string) => void;
   onSeek: (seconds: number) => void;
+  onRename: (start: number, label: string) => void;
 }) {
   const end = viewport.startSeconds + viewport.visibleDurationSeconds;
+  const [editing, setEditing] = useState<TimelineSection | null>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!editing) return;
+    menuRef.current?.querySelector<HTMLButtonElement>('[aria-checked="true"], button')?.focus();
+    const close = (e: Event) => {
+      if (e instanceof KeyboardEvent ? e.key === 'Escape' : !menuRef.current?.contains(e.target as Node)) setEditing(null);
+    };
+    window.addEventListener('keydown', close);
+    window.addEventListener('pointerdown', close);
+    return () => { window.removeEventListener('keydown', close); window.removeEventListener('pointerdown', close); };
+  }, [editing]);
+  const rename = (label: string) => {
+    if (editing && label !== editing.label) onRename(editing.start, label);
+    setEditing(null);
+  };
   return (
     <>
       {sections.length > 0 && (
@@ -38,12 +63,31 @@ export function SuggestionLayer({ sections, suggestions, viewport, onConfirm, on
             return (
               <button key={`${s.start}-${s.label}`} type="button" className="section-band"
                 style={{ left: `${left}%`, width: `${width}%`, ['--band' as string]: SECTION_COLORS[s.label] ?? '#475569' }}
-                title={`${s.label}: ${s.start.toFixed(1)}–${s.end.toFixed(1)} s (click to jump)`}
-                onClick={(e) => { e.stopPropagation(); onSeek(s.start); }}>
+                title={`${s.label}: ${s.start.toFixed(1)}–${s.end.toFixed(1)} s. Click to jump there and rename it.`}
+                aria-haspopup="menu" aria-expanded={editing?.start === s.start}
+                onPointerDown={(e) => e.stopPropagation()}
+                onClick={(e) => { e.stopPropagation(); onSeek(s.start); setEditing(s); }}>
                 <span>{s.label}</span>
               </button>
             );
           })}
+        </div>
+      )}
+      {editing && (
+        <div ref={menuRef} className="section-menu" role="menu" aria-label={`Rename section at ${editing.start.toFixed(1)} s`}
+          style={{ left: `${Math.min(clampPct(editing.start, viewport), 70)}%` }}
+          onClick={(e) => e.stopPropagation()}>
+          <p className="section-menu-title">What is this part?</p>
+          <div className="section-menu-grid">
+            {SECTION_NAMES.map((name) => (
+              <button key={name} type="button" role="menuitemradio" aria-checked={name === editing.label}
+                className={name === editing.label ? 'is-current' : undefined}
+                style={{ ['--band' as string]: SECTION_COLORS[name] }}
+                onClick={() => rename(name)}>
+                {name}
+              </button>
+            ))}
+          </div>
         </div>
       )}
       {suggestions.map((c) => {

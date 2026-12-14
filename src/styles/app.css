@@ -1523,7 +1523,20 @@ table.cue-table thead th { padding-top: 8px; padding-bottom: 8px; }
   color: var(--text-primary); font-size: 0.66rem; font-weight: 600; text-align: left; white-space: nowrap;
   pointer-events: auto; cursor: pointer;
 }
-.section-band:hover, .section-band:focus-visible { background: color-mix(in srgb, var(--band) 45%, transparent); }
+.section-band:hover, .section-band:focus-visible, .section-band[aria-expanded="true"] { background: color-mix(in srgb, var(--band) 45%, transparent); }
+.section-menu {
+  position: absolute; bottom: 20px; z-index: 30; width: 330px; padding: 6px;
+  border: 1px solid var(--border-subtle); border-radius: 8px;
+  background: var(--bg-panel-elevated); box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+}
+.section-menu-title { margin: 0 0 4px; font-size: 0.72rem; color: var(--text-secondary); }
+.section-menu-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 3px; }
+.section-menu-grid button {
+  padding: 3px 6px; border: 1px solid transparent; border-left: 3px solid var(--band); white-space: nowrap; border-radius: 4px;
+  background: var(--bg-input); color: var(--text-primary); font-size: 0.72rem; text-align: left; cursor: pointer;
+}
+.section-menu-grid button:hover, .section-menu-grid button:focus-visible { background: color-mix(in srgb, var(--band) 30%, var(--bg-input)); }
+.section-menu-grid button.is-current { border-color: var(--band); background: color-mix(in srgb, var(--band) 35%, var(--bg-input)); }
 .ghost-pin {
   position: absolute; top: 0; bottom: 18px; width: 0; z-index: 4;
   border-left: 1.5px dashed rgba(241, 245, 249, 0.55);

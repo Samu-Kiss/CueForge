@@ -153,6 +153,17 @@ The compiled static assets will be output to the `dist/` directory.
 
 This is free and unencumbered software released into the public domain under **[The Unlicense](LICENSE)**. Anyone is free to copy, modify, publish, use, compile, sell, or distribute this software, in source code or compiled binary form, for any commercial or non-commercial purpose.
 
+## Hosting note
+
+The song analysis runs WebAssembly on several CPU threads only when the page is cross-origin isolated. `npm run dev` and `npm run preview` send the two headers; any other host must send them too:
+
+```
+Cross-Origin-Opener-Policy: same-origin
+Cross-Origin-Embedder-Policy: credentialless
+```
+
+Without them the analysis still works, on one thread (several times slower).
+
 ## Model credits
 
 - **Beat This!** — F. Foscarin, J. Schlüter, G. Widmer, *Beat this! Accurate beat tracking without DBN postprocessing*, ISMIR 2024. MIT. ONNX export by musetric.

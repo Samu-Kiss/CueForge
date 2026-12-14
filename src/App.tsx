@@ -84,7 +84,7 @@ import {
   withSensitivity,
 } from './core/ml/musicAnalysisClient';
 import { AnalysisProgressOverlay, AnalysisRunState } from './components/analysis/AnalysisProgressOverlay';
-import { SuggestionLayer, TimelineSection } from './components/timeline/SuggestionLayer';
+import { sectionKey, SuggestionLayer, TimelineSection } from './components/timeline/SuggestionLayer';
 import {
   TimelineViewport,
   clampMarkerTime,
@@ -177,6 +177,10 @@ export function App() {
   const [analysisSensitivity, setAnalysisSensitivity] = useState<number>(0.5);
   // Latest beat/structure model result for the loaded song (not for stems).
   const songAnalysisRef = useRef<SongAnalysis | null>(null);
+  /** The analysis as last shown (tuned and stem-refined), so renaming a section can relabel its suggestions. */
+  const appliedAnalysisRef = useRef<SongAnalysis | null>(null);
+  /** Section names the user picked by hand, keyed by section start in ms. They survive re-analysis. */
+  const sectionNamesRef = useRef(new Map<number, string>());
   // What the cached analysis was computed from: the uploaded song, or a set of stem ids.
   const songAnalysisSourceRef = useRef<string>('');
   const modelRunRef = useRef(0);
@@ -788,6 +792,8 @@ export function App() {
       // Structure suggestions come from the models (with a basic fallback if they fail).
       setStagedCandidates(analysisMode === 'structure' ? [] : multiBand.allCandidates);
       songAnalysisRef.current = null;
+      appliedAnalysisRef.current = null;
+      sectionNamesRef.current.clear();
       setSongSections([]);
       void runModelAnalysis(decoded, epoch, analysisMode, [], 'song');
 
@@ -946,10 +952,29 @@ export function App() {
     }));
   }
 
+  function withSectionNames<S extends TimelineSection, T extends { sections: S[] }>(analysis: T): T {
+    const names = sectionNamesRef.current;
+    if (!names.size) return analysis;
+    return { ...analysis, sections: analysis.sections.map((s) => ({ ...s, label: names.get(sectionKey(s.start)) ?? s.label })) };
+  }
+
+  /** The user named a section: relabel it on the timeline and in the suggestions still waiting for review. */
+  function renameSection(start: number, label: string) {
+    sectionNamesRef.current.set(sectionKey(start), label);
+    setSongSections((prev) => prev.map((s) => (sectionKey(s.start) === sectionKey(start) ? { ...s, label } : s)));
+    const applied = appliedAnalysisRef.current;
+    if (!applied) return;
+    const renamed = withSectionNames(applied);
+    appliedAnalysisRef.current = renamed;
+    const fresh = new Map(toStructureCandidates(renamed).map((c) => [c.id, c]));
+    setStagedCandidates((prev) => prev.map((c) => fresh.get(c.id) ?? c));
+  }
+
   /** Show the model result: real beat grid, tempo and meter; section suggestions in structure mode. */
   function applySongAnalysis(base: SongAnalysis, mode: AnalysisMode, stemList: AudioStem[] = []) {
     const tuned = withSensitivity(base, analysisSensitivity);
-    const analysis = stemList.length ? refineWithStems(tuned, stemInputs(stemList), analysisSensitivity) : tuned;
+    const analysis = withSectionNames(stemList.length ? refineWithStems(tuned, stemInputs(stemList), analysisSensitivity) : tuned);
+    appliedAnalysisRef.current = analysis;
     setBeatGrid(toBeatGridPoints(analysis));
     if (analysis.bpm > 0) setBpm(Math.round(analysis.bpm * 10) / 10);
     setTimeSignature({ beats: analysis.beatsPerBar, unit: 4 });
@@ -988,7 +1013,7 @@ export function App() {
             setShowBeatGridOverlay(true);
             setAnalysisRun((prev) => prev && { ...prev, bpm: partial.bpm, beatsPerBar: partial.beatsPerBar });
           } else {
-            setSongSections(partial.sections);
+            setSongSections(withSectionNames(partial).sections);
             setAnalysisRun((prev) => prev && { ...prev, sections: partial.sections.filter((x) => x.label !== 'Silence').length });
           }
         },
@@ -1355,6 +1380,8 @@ export function App() {
     setMasterDetail(restoredDetail);
     projectEpoch.current++;
     songAnalysisRef.current = null;
+    appliedAnalysisRef.current = null;
+    sectionNamesRef.current.clear();
     setSongSections([]);
     setAnalysisRun(null);
     cancelCountIn();
@@ -1592,6 +1619,7 @@ export function App() {
               onConfirm={confirmSuggestion}
               onDismiss={(id) => removeCandidates(new Set([id]))}
               onSeek={(t) => seekPlayheadTo(t)}
+              onRename={renameSection}
             />
           }
         />
