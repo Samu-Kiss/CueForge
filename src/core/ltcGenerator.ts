@@ -1,5 +1,6 @@
 import { TimecodeFrameRate } from '../types/cueforge';
 import { audioSamplesToWavBlob } from './stemManager';
+import { framesToSmpteParts, isDropFrameRate } from './timecodeMath';
 
 /**
  * Builds the 80-bit SMPTE 12M Linear Timecode (LTC) frame for a given timecode value.
@@ -88,8 +89,7 @@ export function generateLtcAudioWav(
   const totalSamples = Math.floor(safeDuration * sampleRate);
   const audioSamples = new Float32Array(totalSamples);
 
-  const nominalFps = frameRate === 29.97 ? 30 : Math.round(frameRate);
-  const isDrop = frameRate === 29.97;
+  const isDrop = isDropFrameRate(frameRate);
   const totalFrames = Math.floor(safeDuration * frameRate);
 
   let currentPolarity = 1.0;
@@ -107,11 +107,8 @@ export function generateLtcAudioWav(
     if (frameSamples <= 0 || frameStartSample >= totalSamples) break;
 
     const absFrame = totalStartFrames + f;
-    const wholeSecondsTotal = Math.floor(absFrame / nominalFps);
-    const frameNumber = absFrame % nominalFps;
-    const h = Math.floor(wholeSecondsTotal / 3600) % 24;
-    const m = Math.floor((wholeSecondsTotal % 3600) / 60);
-    const s = wholeSecondsTotal % 60;
+    const { hours, minutes: m, seconds: s, frames: frameNumber } = framesToSmpteParts(absFrame, frameRate);
+    const h = hours % 24;
 
     const frameBits = buildLtcFrameBits(h, m, s, frameNumber, isDrop);
 

@@ -9,6 +9,7 @@ import {
   ensureUniqueMarkerIds,
   sanitizeMarker,
 } from './projectPersistence';
+import { nominalFpsFor, smptePartsToFrames } from './timecodeMath';
 
 export type DawImportFormat = 'reaper-csv' | 'audacity-txt' | 'cueforge-json';
 
@@ -211,7 +212,7 @@ export function parseFlexibleTimestamp(
   // HH:MM:SS:FF (SMPTE frames)
   if (parts.length === 4) {
     const [hh, mm, ss, ff] = parts.map(Number);
-    const nominalFps = frameRate === 29.97 ? 30 : frameRate;
+    const nominalFps = nominalFpsFor(frameRate);
     if (
       [hh, mm, ss, ff].some((n) => !Number.isInteger(n) || n < 0) ||
       mm >= 60 ||
@@ -220,7 +221,8 @@ export function parseFlexibleTimestamp(
     ) {
       return null;
     }
-    const totalFrames = (hh * 3600 + mm * 60 + ss) * nominalFps + ff;
+    const totalFrames = smptePartsToFrames(hh, mm, ss, ff, frameRate);
+    if (totalFrames === null) return null;
     return Number((totalFrames / frameRate).toFixed(4));
   }
 
