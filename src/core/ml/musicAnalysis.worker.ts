@@ -7,9 +7,12 @@ import { DownloadProgress, getModelBytes, ModelId } from './modelStore';
 export type WorkerRequest = { type: 'analyze'; id: number; wave: Float32Array; sensitivity: number };
 export type WorkerResponse =
   | { type: 'download'; id: number; progress: DownloadProgress }
+  | { type: 'loading-models'; id: number }
   | { type: 'progress'; id: number; progress: AnalysisProgress; backend?: string }
   | { type: 'result'; id: number; analysis: SongAnalysis; backend: string }
-  | { type: 'error'; id: number; message: string };
+  | { type: 'error'; id: number; message: string; superseded?: boolean };
+
+class Superseded extends Error {}
 
 // Typed loosely: the project compiles against the DOM lib, which conflicts with the webworker lib.
 const ctx = self as unknown as { postMessage: (message: WorkerResponse) => void; onmessage: ((event: MessageEvent<WorkerRequest>) => void) | null };
@@ -28,39 +31,57 @@ async function createSession(bytes: Uint8Array) {
   return { session: await ort.InferenceSession.create(bytes, { executionProviders: ['wasm'], graphOptimizationLevel: 'all' }), backend: 'wasm' };
 }
 
-function session(id: ModelId, onDownload: (p: DownloadProgress) => void) {
+function session(id: ModelId, onDownload: (p: DownloadProgress) => void, onLoading?: () => void) {
   let pending = sessions.get(id);
   if (!pending) {
-    pending = getModelBytes(id, onDownload).then(createSession);
+    pending = getModelBytes(id, onDownload).then((bytes) => {
+      onLoading?.();
+      return createSession(bytes);
+    });
     pending.catch(() => sessions.delete(id));
     sessions.set(id, pending);
   }
   return pending;
 }
 
-ctx.onmessage = async (event: MessageEvent<WorkerRequest>) => {
-  const request = event.data;
-  if (request.type !== 'analyze') return;
+// Requests run one at a time; a newer request makes older queued or running ones stop early.
+let latestId = 0;
+let queue: Promise<void> = Promise.resolve();
+
+async function handle(request: WorkerRequest) {
   const { id } = request;
   const post = (message: WorkerResponse) => ctx.postMessage(message);
+  const check = () => { if (id !== latestId) throw new Superseded('A newer analysis replaced this one.'); };
   try {
+    check();
     const onDownload = (progress: DownloadProgress) => post({ type: 'download', id, progress });
-    const [beat, seg] = await Promise.all([session('beat-this', onDownload), session('linkseg-7c', onDownload)]);
+    const onLoading = () => post({ type: 'loading-models', id });
+    const [beat, seg] = await Promise.all([session('beat-this', onDownload, onLoading), session('linkseg-7c', onDownload)]);
+    check();
     const beatInput = beat.session.inputNames[0];
     const analysis = await analyzeSong(
       request.wave,
       async (chunk, frames) => {
+        check();
         const out = await beat.session.run({ [beatInput]: new ort.Tensor('float32', chunk, [1, frames, 128]) });
         return { beat: out.beat.data as Float32Array, downbeat: out.downbeat.data as Float32Array };
       },
       async (mel, count) => {
+        check();
         const out = await seg.session.run({ mel: new ort.Tensor('float32', mel, [count, 1, 64, 64]) });
         return { bound: out.bound.data as Float32Array, label: out.label.data as Float32Array };
       },
-      { sensitivity: request.sensitivity, onProgress: (progress) => post({ type: 'progress', id, progress, backend: beat.backend }) },
+      { sensitivity: request.sensitivity, onProgress: (progress) => { check(); post({ type: 'progress', id, progress, backend: beat.backend }); } },
     );
     post({ type: 'result', id, analysis, backend: beat.backend });
   } catch (error) {
-    post({ type: 'error', id, message: error instanceof Error ? error.message : String(error) });
+    post({ type: 'error', id, message: error instanceof Error ? error.message : String(error), superseded: error instanceof Superseded });
   }
+}
+
+ctx.onmessage = (event: MessageEvent<WorkerRequest>) => {
+  const request = event.data;
+  if (request.type !== 'analyze') return;
+  latestId = request.id;
+  queue = queue.then(() => handle(request));
 };

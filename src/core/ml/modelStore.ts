@@ -38,7 +38,7 @@ export const MODELS: Record<ModelId, ModelInfo> = {
 
 const CACHE_NAME = 'cueforge-models-v1';
 
-export interface DownloadProgress { model: ModelId; loaded: number; total: number }
+export interface DownloadProgress { model: ModelId; loaded: number; total: number; phase: 'connecting' | 'downloading' | 'cached' }
 
 function looksLikeModel(bytes: Uint8Array, minBytes: number): boolean {
   if (bytes.byteLength < minBytes) return false;
@@ -59,7 +59,7 @@ async function readWithProgress(response: Response, info: ModelInfo, onProgress?
     if (done) break;
     parts.push(value);
     loaded += value.byteLength;
-    onProgress?.({ model: info.id, loaded, total });
+    onProgress?.({ model: info.id, loaded, total, phase: 'downloading' });
   }
   const bytes = new Uint8Array(loaded);
   let offset = 0;
@@ -75,11 +75,12 @@ export async function getModelBytes(id: ModelId, onProgress?: (p: DownloadProgre
   if (cached) {
     const bytes = new Uint8Array(await cached.arrayBuffer());
     if (looksLikeModel(bytes, info.minBytes)) {
-      onProgress?.({ model: id, loaded: bytes.byteLength, total: bytes.byteLength });
+      onProgress?.({ model: id, loaded: bytes.byteLength, total: bytes.byteLength, phase: 'cached' });
       return bytes;
     }
     await cache?.delete(info.url);
   }
+  onProgress?.({ model: id, loaded: 0, total: info.approxBytes, phase: 'connecting' });
   const response = await fetch(info.url);
   if (!response.ok) throw new Error(`Could not download ${info.credit} (HTTP ${response.status}).`);
   const bytes = await readWithProgress(response, info, onProgress);

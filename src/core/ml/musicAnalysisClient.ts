@@ -14,8 +14,18 @@ export { MODEL_ATTRIBUTION, withSensitivity } from './musicAnalysis';
 export { mixStems, refineWithStems, type StemInput } from './stemFusion';
 
 export type MusicAnalysisStatus =
+  | { phase: 'preparing' }
+  | { phase: 'connecting' }
   | { phase: 'downloading'; loaded: number; total: number }
+  | { phase: 'loading-models' }
   | { phase: 'analyzing'; stage: AnalysisProgress['stage']; fraction: number; backend?: string };
+
+/** Thrown when a newer analysis replaced this one; callers can ignore it. */
+export class AnalysisSuperseded extends Error {}
+
+/** No message from the worker for this long means something is stuck. */
+const WATCHDOG_MS = 120_000;
+const log = (...args: unknown[]) => console.info('[CueForge analysis]', ...args);
 
 /** Mono 22050 Hz copy of the buffer. OfflineAudioContext downmixes stereo as (L + R) / 2, like beat_this. */
 export async function resampleForAnalysis(buffer: AudioBuffer): Promise<Float32Array> {
@@ -42,36 +52,72 @@ export async function analyzeSongWithModels(
   buffer: AudioBuffer,
   options: { sensitivity?: number; onStatus?: (status: MusicAnalysisStatus) => void } = {},
 ): Promise<SongAnalysis & { backend: string }> {
+  const started = performance.now();
+  const elapsed = () => `${((performance.now() - started) / 1000).toFixed(1)} s`;
+  const status = (next: MusicAnalysisStatus) => options.onStatus?.(next);
+  status({ phase: 'preparing' });
+  log(`start: ${buffer.duration.toFixed(1)} s of audio, ${buffer.numberOfChannels} ch @ ${buffer.sampleRate} Hz`);
   const wave = await resampleForAnalysis(buffer);
+  log(`resampled to 22050 Hz mono in ${elapsed()}`);
   const w = getWorker();
   const id = nextId++;
   const downloads = new Map<string, DownloadProgress>();
   return new Promise((resolve, reject) => {
+    let watchdog = 0;
+    const finish = () => {
+      window.clearTimeout(watchdog);
+      w.removeEventListener('message', onMessage);
+      w.removeEventListener('error', onError);
+    };
+    const arm = () => {
+      window.clearTimeout(watchdog);
+      watchdog = window.setTimeout(() => {
+        finish();
+        worker?.terminate();
+        worker = null;
+        log(`no progress for ${WATCHDOG_MS / 1000} s, stopping`);
+        reject(new Error('The analysis stopped responding. Check your connection to huggingface.co and try "Analyze again".'));
+      }, WATCHDOG_MS);
+    };
     const onMessage = (event: MessageEvent<WorkerResponse>) => {
       const message = event.data;
       if (message.id !== id) return;
+      arm();
       if (message.type === 'download') {
         downloads.set(message.progress.model, message.progress);
         const all = [...downloads.values()];
-        options.onStatus?.({ phase: 'downloading', loaded: all.reduce((s, p) => s + p.loaded, 0), total: all.reduce((s, p) => s + p.total, 0) });
+        if (all.every((p) => p.phase === 'connecting')) status({ phase: 'connecting' });
+        else status({ phase: 'downloading', loaded: all.reduce((s, p) => s + p.loaded, 0), total: all.reduce((s, p) => s + p.total, 0) });
+        if (message.progress.phase !== 'downloading') log(`${message.progress.model}: ${message.progress.phase} (${elapsed()})`);
+      } else if (message.type === 'loading-models') {
+        log(`models downloaded, starting inference engine (${elapsed()})`);
+        status({ phase: 'loading-models' });
       } else if (message.type === 'progress') {
-        options.onStatus?.({ phase: 'analyzing', stage: message.progress.stage, fraction: message.progress.fraction, backend: message.backend });
+        if (message.progress.fraction === 0) log(`${message.progress.stage} on ${message.backend} (${elapsed()})`);
+        status({ phase: 'analyzing', stage: message.progress.stage, fraction: message.progress.fraction, backend: message.backend });
       } else {
-        w.removeEventListener('message', onMessage);
-        w.removeEventListener('error', onError);
-        if (message.type === 'result') resolve({ ...message.analysis, backend: message.backend });
-        else reject(new Error(message.message));
+        finish();
+        if (message.type === 'result') {
+          log(`done in ${elapsed()} on ${message.backend}: ${message.analysis.bpm} BPM, ${message.analysis.sections.length} sections, ${message.analysis.events.length} events`);
+          resolve({ ...message.analysis, backend: message.backend });
+        } else if (message.superseded) {
+          reject(new AnalysisSuperseded(message.message));
+        } else {
+          log(`failed after ${elapsed()}: ${message.message}`);
+          reject(new Error(message.message));
+        }
       }
     };
     const onError = (event: ErrorEvent) => {
-      w.removeEventListener('message', onMessage);
-      w.removeEventListener('error', onError);
+      finish();
       worker?.terminate();
       worker = null;
-      reject(new Error(event.message || 'The analysis worker stopped.'));
+      log('worker error', event.message);
+      reject(new Error(event.message || 'The analysis worker could not start.'));
     };
     w.addEventListener('message', onMessage);
     w.addEventListener('error', onError);
+    arm();
     const request: WorkerRequest = { type: 'analyze', id, wave, sensitivity: options.sensitivity ?? 0.5 };
     w.postMessage(request, [wave.buffer]);
   });
@@ -157,10 +203,18 @@ export function toStructureCandidates(analysis: SongAnalysis): TransientCandidat
 
 /** Short status line for the analysis panel. */
 export function describeStatus(status: MusicAnalysisStatus): string {
-  if (status.phase === 'downloading') {
-    const mb = (n: number) => (n / 1e6).toFixed(0);
-    return `Downloading analysis models (first time only): ${mb(status.loaded)} / ${mb(status.total)} MB…`;
+  switch (status.phase) {
+    case 'preparing': return 'Preparing the audio…';
+    case 'connecting': return 'Connecting to the model server (huggingface.co)…';
+    case 'downloading': {
+      const mb = (n: number) => (n / 1e6).toFixed(0);
+      return `Downloading analysis models (first time only): ${mb(status.loaded)} / ${mb(status.total)} MB…`;
+    }
+    case 'loading-models': return 'Starting the analysis engine…';
+    case 'analyzing': {
+      const stage = { spectrogram: 'Reading the audio', beats: 'Tracking beats and downbeats', sections: 'Finding song sections', events: 'Finding drops and builds' }[status.stage];
+      const engine = status.backend === 'wasm' ? ' (no GPU: slower)' : '';
+      return `${stage}…${status.stage === 'beats' ? ` ${Math.round(status.fraction * 100)}%` : ''}${engine}`;
+    }
   }
-  const stage = { spectrogram: 'Reading the audio', beats: 'Tracking beats and downbeats', sections: 'Finding song sections', events: 'Finding drops and builds' }[status.stage];
-  return `${stage}…${status.stage === 'beats' ? ` ${Math.round(status.fraction * 100)}%` : ''}`;
 }
