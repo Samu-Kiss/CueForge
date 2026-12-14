@@ -4,7 +4,8 @@ import * as ort from 'onnxruntime-web/webgpu';
 import { analyzeSong, AnalysisProgress, PartialSongAnalysis, SongAnalysis } from './musicAnalysis';
 import { DownloadProgress, getModelBytes, ModelId } from './modelStore';
 
-export type WorkerRequest = { type: 'analyze'; id: number; wave: Float32Array; sensitivity: number };
+export type Backend = 'webgpu' | 'wasm';
+export type WorkerRequest = { type: 'analyze'; id: number; wave: Float32Array; sensitivity: number; allowWebGpu: boolean };
 export type WorkerResponse =
   | { type: 'download'; id: number; progress: DownloadProgress }
   | { type: 'loading-models'; id: number }
@@ -19,10 +20,10 @@ class Superseded extends Error {}
 const ctx = self as unknown as { postMessage: (message: WorkerResponse) => void; onmessage: ((event: MessageEvent<WorkerRequest>) => void) | null };
 ort.env.wasm.numThreads = (self as { crossOriginIsolated?: boolean }).crossOriginIsolated ? Math.min(4, navigator.hardwareConcurrency || 1) : 1;
 
-const sessions = new Map<ModelId, Promise<{ session: ort.InferenceSession; backend: string }>>();
+const sessions = new Map<string, Promise<{ session: ort.InferenceSession; backend: string }>>();
 
-async function createSession(bytes: Uint8Array) {
-  if ('gpu' in navigator && (navigator as Navigator & { gpu?: unknown }).gpu) {
+async function createSession(bytes: Uint8Array, allowWebGpu: boolean) {
+  if (allowWebGpu && 'gpu' in navigator && (navigator as Navigator & { gpu?: unknown }).gpu) {
     try {
       return { session: await ort.InferenceSession.create(bytes, { executionProviders: ['webgpu'], graphOptimizationLevel: 'all' }), backend: 'webgpu' };
     } catch {
@@ -32,15 +33,16 @@ async function createSession(bytes: Uint8Array) {
   return { session: await ort.InferenceSession.create(bytes, { executionProviders: ['wasm'], graphOptimizationLevel: 'all' }), backend: 'wasm' };
 }
 
-function session(id: ModelId, onDownload: (p: DownloadProgress) => void, onLoading?: () => void) {
-  let pending = sessions.get(id);
+function session(id: ModelId, allowWebGpu: boolean, onDownload: (p: DownloadProgress) => void, onLoading?: () => void) {
+  const key = `${id}:${allowWebGpu ? 'gpu' : 'wasm'}`;
+  let pending = sessions.get(key);
   if (!pending) {
     pending = getModelBytes(id, onDownload).then((bytes) => {
       onLoading?.();
-      return createSession(bytes);
+      return createSession(bytes, allowWebGpu);
     });
-    pending.catch(() => sessions.delete(id));
-    sessions.set(id, pending);
+    pending.catch(() => sessions.delete(key));
+    sessions.set(key, pending);
   }
   return pending;
 }
@@ -57,7 +59,7 @@ async function handle(request: WorkerRequest) {
     check();
     const onDownload = (progress: DownloadProgress) => post({ type: 'download', id, progress });
     const onLoading = () => post({ type: 'loading-models', id });
-    const [beat, seg] = await Promise.all([session('beat-this', onDownload, onLoading), session('linkseg-7c', onDownload)]);
+    const [beat, seg] = await Promise.all([session('beat-this', request.allowWebGpu, onDownload, onLoading), session('linkseg-7c', request.allowWebGpu, onDownload)]);
     check();
     const beatInput = beat.session.inputNames[0];
     const analysis = await analyzeSong(

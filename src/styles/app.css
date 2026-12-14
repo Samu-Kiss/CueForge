@@ -1477,7 +1477,7 @@ table.cue-table thead th { padding-top: 8px; padding-bottom: 8px; }
   inset: 0;
   z-index: 200;
   display: flex;
-  align-items: flex-end;
+  align-items: center;
   justify-content: center;
   padding: 24px 16px;
   background: rgba(5, 7, 12, 0.45);

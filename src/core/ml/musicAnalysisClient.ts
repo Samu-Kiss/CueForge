@@ -26,7 +26,28 @@ export class AnalysisSuperseded extends Error {}
 
 /** No message from the worker for this long means something is stuck. */
 const WATCHDOG_MS = 120_000;
+/** WebGPU must finish its first beat chunk within this long, or the run restarts on WebAssembly. */
+const GPU_STALL_MS = 30_000;
+const NO_WEBGPU_KEY = 'cueforge.analysis.noWebGpu';
 const log = (...args: unknown[]) => console.info('[CueForge analysis]', ...args);
+
+/** Firefox's WebGPU hangs with these models, and a stall elsewhere is remembered for next time. */
+function webGpuAllowed(): boolean {
+  if (typeof navigator !== 'undefined' && /firefox/i.test(navigator.userAgent)) return false;
+  try {
+    return localStorage.getItem(NO_WEBGPU_KEY) !== '1';
+  } catch {
+    return true;
+  }
+}
+
+function rememberNoWebGpu() {
+  try {
+    localStorage.setItem(NO_WEBGPU_KEY, '1');
+  } catch {
+    // Private mode: retry WebGPU next time.
+  }
+}
 
 /** Mono 22050 Hz copy of the buffer. OfflineAudioContext downmixes stereo as (L + R) / 2, like beat_this. */
 export async function resampleForAnalysis(buffer: AudioBuffer): Promise<Float32Array> {
@@ -67,25 +88,66 @@ export async function analyzeSongWithModels(
   log(`start: ${buffer.duration.toFixed(1)} s of audio, ${buffer.numberOfChannels} ch @ ${buffer.sampleRate} Hz`);
   const wave = await resampleForAnalysis(buffer);
   log(`resampled to 22050 Hz mono in ${elapsed()}`);
+  let allowWebGpu = webGpuAllowed();
+  for (;;) {
+    try {
+      // Keep a copy while WebGPU is on trial: a stall there retries on WebAssembly.
+      return await runInWorker(allowWebGpu ? wave.slice() : wave, allowWebGpu, options, status, elapsed);
+    } catch (error) {
+      if (!(error instanceof GpuStall)) throw error;
+      log(`WebGPU made no progress for ${GPU_STALL_MS / 1000} s, switching to WebAssembly (${elapsed()})`);
+      rememberNoWebGpu();
+      allowWebGpu = false;
+    }
+  }
+}
+
+/** WebGPU started but produced nothing in time; the caller retries on WebAssembly. */
+class GpuStall extends Error {}
+
+function runInWorker(
+  wave: Float32Array,
+  allowWebGpu: boolean,
+  options: { sensitivity?: number; onPartial?: (partial: PartialSongAnalysis) => void },
+  status: (next: MusicAnalysisStatus) => void,
+  elapsed: () => string,
+): Promise<SongAnalysis & { backend: string }> {
   const w = getWorker();
   const id = nextId++;
   const downloads = new Map<string, DownloadProgress>();
+  let phase: 'network' | 'engine' | 'inference' = 'network';
   return new Promise((resolve, reject) => {
     let watchdog = 0;
+    let gpuWatchdog = 0;
     const finish = () => {
       window.clearTimeout(watchdog);
+      window.clearTimeout(gpuWatchdog);
       w.removeEventListener('message', onMessage);
       w.removeEventListener('error', onError);
+    };
+    const kill = () => {
+      finish();
+      worker?.terminate();
+      worker = null;
     };
     const arm = () => {
       window.clearTimeout(watchdog);
       watchdog = window.setTimeout(() => {
-        finish();
-        worker?.terminate();
-        worker = null;
-        log(`no progress for ${WATCHDOG_MS / 1000} s, stopping`);
-        reject(new Error('The analysis stopped responding. Check your connection to huggingface.co and try "Analyze again".'));
+        kill();
+        log(`no progress for ${WATCHDOG_MS / 1000} s during ${phase}, stopping`);
+        reject(new Error(phase === 'network'
+          ? 'The models could not be downloaded. Check your connection to huggingface.co and try "Analyze again".'
+          : 'The analysis stopped responding. Try "Analyze again"; if it keeps happening, reload the page.'));
       }, WATCHDOG_MS);
+    };
+    // Some browsers (Firefox on Windows in particular) start a WebGPU session that never returns.
+    const armGpu = () => {
+      if (!allowWebGpu) return;
+      window.clearTimeout(gpuWatchdog);
+      gpuWatchdog = window.setTimeout(() => {
+        kill();
+        reject(new GpuStall());
+      }, GPU_STALL_MS);
     };
     const onMessage = (event: MessageEvent<WorkerResponse>) => {
       const message = event.data;
@@ -100,10 +162,15 @@ export async function analyzeSongWithModels(
       } else if (message.type === 'partial') {
         options.onPartial?.(message.partial);
       } else if (message.type === 'loading-models') {
-        log(`models downloaded, starting inference engine (${elapsed()})`);
+        phase = 'engine';
+        log(`models ready, starting inference engine${allowWebGpu ? ' (trying WebGPU)' : ' (WebAssembly)'} (${elapsed()})`);
         status({ phase: 'loading-models' });
+        armGpu();
       } else if (message.type === 'progress') {
+        phase = 'inference';
         if (message.progress.fraction === 0) log(`${message.progress.stage} on ${message.backend} (${elapsed()})`);
+        // The first finished beat chunk proves the GPU path works.
+        if (message.backend !== 'webgpu' || (message.progress.stage === 'beats' && message.progress.fraction > 0) || message.progress.stage === 'sections' || message.progress.stage === 'events') window.clearTimeout(gpuWatchdog);
         status({ phase: 'analyzing', stage: message.progress.stage, fraction: message.progress.fraction, backend: message.backend });
       } else {
         finish();
@@ -119,23 +186,19 @@ export async function analyzeSongWithModels(
       }
     };
     const onError = (event: ErrorEvent) => {
-      finish();
-      worker?.terminate();
-      worker = null;
+      kill();
       log('worker error', event.message);
       reject(new Error(event.message || 'The analysis worker could not start.'));
     };
     w.addEventListener('message', onMessage);
     w.addEventListener('error', onError);
     cancelCurrent = () => {
-      finish();
-      worker?.terminate();
-      worker = null;
+      kill();
       log(`cancelled after ${elapsed()}`);
       reject(new AnalysisSuperseded('Analysis cancelled.'));
     };
     arm();
-    const request: WorkerRequest = { type: 'analyze', id, wave, sensitivity: options.sensitivity ?? 0.5 };
+    const request: WorkerRequest = { type: 'analyze', id, wave, sensitivity: options.sensitivity ?? 0.5, allowWebGpu };
     w.postMessage(request, [wave.buffer]);
   });
 }
