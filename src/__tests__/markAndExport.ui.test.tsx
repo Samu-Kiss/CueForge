@@ -130,10 +130,28 @@ describe('Mark and export flow', () => {
     await waitFor(() => expect(name).toHaveFocus());
     await user.clear(name);
     await user.type(name, 'House lights out');
-    expect(screen.getByDisplayValue('House lights out')).toBeInTheDocument();
+    expect(name).toHaveValue('House lights out');
+    expect(screen.getByRole('complementary', { name: 'Cue inspector' })).toHaveTextContent('Cue 1');
 
     await user.selectOptions(screen.getByRole('combobox', { name: 'Type of cue 1' }), 'Hit');
     expect(screen.getByRole('combobox', { name: 'Type of cue 1' })).toHaveValue('Hit');
+  });
+
+  it('edits the selected cue in the inspector', async () => {
+    const user = userEvent.setup();
+    await renderApp();
+    const inspector = screen.getByRole('complementary', { name: 'Cue inspector' });
+    expect(inspector).toHaveTextContent('Select a cue');
+
+    await user.click(screen.getByRole('textbox', { name: 'Name of cue 2' }));
+    const name = within(inspector).getByRole('textbox', { name: 'Name' });
+    expect(name).toHaveValue((screen.getByRole('textbox', { name: 'Name of cue 2' }) as HTMLInputElement).value);
+
+    await user.clear(name);
+    await user.type(name, 'Strobe hit');
+    expect(screen.getByRole('textbox', { name: 'Name of cue 2' })).toHaveValue('Strobe hit');
+    await user.selectOptions(within(inspector).getByRole('combobox', { name: 'Type' }), 'Effect');
+    expect(screen.getByRole('combobox', { name: 'Type of cue 2' })).toHaveValue('Effect');
   });
 
   it('adds a marker with the M keyboard shortcut', async () => {

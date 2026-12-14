@@ -13,6 +13,8 @@ import { WaveformDetail } from '../../core/waveformDetail';
 export interface WaveformTimelineProps {
   /** Opens the cue's name for editing (double-click or F2 on its flag). */
   onRenameMarker?: (markerId: string) => void;
+  /** Shows the cue in the inspector (click on its flag). */
+  onSelectMarker?: (markerId: string) => void;
   beatGrid: BeatGridPoint[];
   cancelCountIn: () => void;
   beginScrub: () => void;
@@ -42,7 +44,7 @@ export interface WaveformTimelineProps {
   suggestionLayer?: ReactNode;
 }
 
-export function WaveformTimeline({ beatGrid, beginScrub, cancelCountIn, compiledByMarkerId, config, countInMode, countInState, draggingMarkerState, dragPointerRef, endScrub, markers, masterDetail, multitrackView, seekPlayheadTo, setDraggingMarkerState, setViewport, showBeatGridOverlay, snapToBeatGrid, stems, suppressNextWaveformClickRef, timeSignature, updateMarker, viewport, waveformContainerRef, waveformPeaks, suggestionLayer, onRenameMarker }: WaveformTimelineProps) {
+export function WaveformTimeline({ beatGrid, beginScrub, cancelCountIn, compiledByMarkerId, config, countInMode, countInState, draggingMarkerState, dragPointerRef, endScrub, markers, masterDetail, multitrackView, seekPlayheadTo, setDraggingMarkerState, setViewport, showBeatGridOverlay, snapToBeatGrid, stems, suppressNextWaveformClickRef, timeSignature, updateMarker, viewport, waveformContainerRef, waveformPeaks, suggestionLayer, onRenameMarker, onSelectMarker }: WaveformTimelineProps) {
   const pointerTime = (clientX: number, element: HTMLElement) => {
     const rect = element.getBoundingClientRect();
     const ratio = (clientX - rect.left) / Math.max(1, rect.width);
@@ -195,6 +197,7 @@ export function WaveformTimeline({ beatGrid, beginScrub, cancelCountIn, compiled
               onClick={(ev) => {
                 ev.stopPropagation();
                 suppressNextWaveformClickRef.current = false;
+                onSelectMarker?.(m.id);
               }}
               onPointerDown={(ev) => {
                 if (ev.button !== 0) return;

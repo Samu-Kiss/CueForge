@@ -1,9 +1,14 @@
-import type { Dispatch, SetStateAction } from 'react';
+import type { Dispatch, ReactNode, SetStateAction } from 'react';
 import { Play, Plus, Trash2 } from 'lucide-react';
 import { ExportConfiguration, Marker, MarkerCategory } from '../../types/cueforge';
 import { clampMarkerTime } from '../../core/timelineNavigation';
 
 export interface MarkersTabProps {
+  /** Shown beside the cue list. */
+  inspector?: ReactNode;
+  /** The cue shown in the inspector. */
+  focusedMarkerId?: string | null;
+  onFocusMarker?: (markerId: string) => void;
   addManualMarkerAtPlayhead: (category?: MarkerCategory) => void;
   bulkCustomDelay: string;
   bulkCustomFade: string;
@@ -32,7 +37,7 @@ export interface MarkersTabProps {
   updateMarker: (id: string, patch: Partial<Marker>) => void;
 }
 
-export function MarkersTab({ addManualMarkerAtPlayhead, bulkCustomDelay, bulkCustomFade, compiledByMarkerId, config, deleteMarker, handleBulkCategory, handleBulkDelay, handleBulkDelete, handleBulkExportEnabled, handleBulkFade, handleBulkNudge, handleClearMarkerSelection, handleInvertMarkerSelection, handleSelectAllMarkers, handleSelectByCategory, markers, seekPlayheadTo, selectedMarkerIds, setBulkCustomDelay, setBulkCustomFade, setShowMarkerDetails, showMarkerDetails, sortedMarkers, toggleMarkerSelection, updateMarker }: MarkersTabProps) {
+export function MarkersTab({ addManualMarkerAtPlayhead, bulkCustomDelay, bulkCustomFade, compiledByMarkerId, config, deleteMarker, handleBulkCategory, handleBulkDelay, handleBulkDelete, handleBulkExportEnabled, handleBulkFade, handleBulkNudge, handleClearMarkerSelection, handleInvertMarkerSelection, handleSelectAllMarkers, handleSelectByCategory, markers, seekPlayheadTo, selectedMarkerIds, setBulkCustomDelay, setBulkCustomFade, setShowMarkerDetails, showMarkerDetails, sortedMarkers, toggleMarkerSelection, updateMarker, focusedMarkerId, onFocusMarker, inspector }: MarkersTabProps) {
   return (
                 <div>
                   {/* Bulk Action Bar (Rendered when markers are selected) */}
@@ -295,6 +300,7 @@ export function MarkersTab({ addManualMarkerAtPlayhead, bulkCustomDelay, bulkCus
 
     </details>
                   <button type="button" className="detail-toggle" aria-pressed={showMarkerDetails} onClick={() => setShowMarkerDetails((value) => !value)}>{showMarkerDetails ? "Hide technical columns" : "Show technical columns"}</button>
+                  <div className="cue-workspace">
                   <div
                     tabIndex={0}
                     role="region"
@@ -335,7 +341,10 @@ export function MarkersTab({ addManualMarkerAtPlayhead, bulkCustomDelay, bulkCus
                           return (
                             <tr
                               key={marker.id}
-                              className={`${marker.exportEnabled ? '' : 'row-disabled'} ${selectedMarkerIds.has(marker.id) ? 'row-selected' : ''}`}
+                              className={`${marker.exportEnabled ? '' : 'row-disabled'} ${selectedMarkerIds.has(marker.id) ? 'row-selected' : ''} ${focusedMarkerId === marker.id ? 'row-focused' : ''}`}
+                              aria-current={focusedMarkerId === marker.id ? 'true' : undefined}
+                              onClick={() => onFocusMarker?.(marker.id)}
+                              onFocusCapture={() => onFocusMarker?.(marker.id)}
                             >
                               <td style={{ textAlign: 'center' }}>
                                 <input
@@ -492,6 +501,8 @@ export function MarkersTab({ addManualMarkerAtPlayhead, bulkCustomDelay, bulkCus
                         })}
                       </tbody>
                     </table>
+                  </div>
+                  {inspector}
                   </div>
                 </div>
   );

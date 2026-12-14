@@ -97,6 +97,7 @@ import { SequencePreviewTab } from './components/tabs/SequencePreviewTab';
 import { AnalysisTab } from './components/tabs/AnalysisTab';
 import { MixerTab } from './components/tabs/MixerTab';
 import { MarkersTab } from './components/tabs/MarkersTab';
+import { CueInspector } from './components/tabs/CueInspector';
 
 import type { ActiveTab } from './components/activeTab';
 import { PlaybackEngine } from './core/playback/PlaybackEngine';
@@ -164,6 +165,7 @@ export function App() {
   const [snapToBeatGrid, setSnapToBeatGrid] = useState<boolean>(true);
   const [activeTab, setActiveTab] = useState<ActiveTab>('markers');
   const [showMarkerDetails, setShowMarkerDetails] = useState(false);
+  const [focusedMarkerId, setFocusedMarkerId] = useState<string | null>(null);
 
   // Multi-band analysis transient candidate review shelf
   const [stagedCandidates, setStagedCandidates] = useState<TransientCandidate[]>([]);
@@ -1519,6 +1521,7 @@ export function App() {
   /** Shows the cue list and puts the cursor in that cue's name, ready to type. */
   const handleRenameMarker = useCallback((markerId: string) => {
     setActiveTab('markers');
+    setFocusedMarkerId(markerId);
     const focusName = (tries: number) => {
       const input = document.querySelector<HTMLInputElement>(`[data-marker-name="${CSS.escape(markerId)}"]`);
       if (input) {
@@ -1531,6 +1534,8 @@ export function App() {
     };
     requestAnimationFrame(() => focusName(5));
   }, []);
+
+  const focusedMarker = focusedMarkerId ? markers.find((m) => m.id === focusedMarkerId) : undefined;
 
   const stepSummaries: Record<WorkflowStepId, StepSummary> = {
     import: { state: 'done', hint: stems.length ? `${stems.length} stem${stems.length === 1 ? '' : 's'}` : 'Master audio' },
@@ -1643,6 +1648,7 @@ export function App() {
           viewport={viewport}
           waveformContainerRef={waveformContainerRef}
           onRenameMarker={handleRenameMarker}
+          onSelectMarker={setFocusedMarkerId}
           suggestionLayer={
             <SuggestionLayer
               sections={songSections}
@@ -1741,6 +1747,19 @@ export function App() {
               sortedMarkers={sortedMarkers}
               toggleMarkerSelection={toggleMarkerSelection}
               updateMarker={updateMarker}
+              focusedMarkerId={focusedMarkerId}
+              onFocusMarker={setFocusedMarkerId}
+              inspector={
+                <CueInspector
+                  marker={focusedMarker}
+                  cueNumber={focusedMarker ? compiledByMarkerId.get(focusedMarker.id)?.cueNumber : undefined}
+                  absoluteSmpte={focusedMarker ? compiledByMarkerId.get(focusedMarker.id)?.absoluteSmpte : undefined}
+                  config={config}
+                  updateMarker={updateMarker}
+                  deleteMarker={deleteMarker}
+                  seekPlayheadTo={seekPlayheadTo}
+                />
+              }
             />
           )}
 
