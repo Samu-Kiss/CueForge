@@ -13,5 +13,5 @@ export function sectionAt(sections: readonly SongSection[], seconds: number): So
   return sections.find((s) => s.label !== 'Silence' && seconds >= s.start - 1e-6 && seconds < s.end - 1e-6);
 }
 
-/** The colour a section is drawn with; unknown names get a neutral slate. */
-export const sectionColor = (label: string) => SECTION_COLORS[label] ?? '#7b8794';
+/** The colour a section is drawn with ("Verse 2" like "Verse"); unknown names get a neutral slate. */
+export const sectionColor = (label: string) => SECTION_COLORS[label] ?? SECTION_COLORS[label.replace(/\s+\d+$/, '')] ?? '#7b8794';

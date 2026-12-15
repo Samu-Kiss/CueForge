@@ -6,7 +6,7 @@ import { TimelineViewport, timeToViewportPercent } from '../../core/timelineNavi
 export type { SongSection as TimelineSection } from '../../core/sectionColors';
 import type { SongSection as TimelineSection } from '../../core/sectionColors';
 
-import { SECTION_COLORS } from '../../core/sectionColors';
+import { SECTION_COLORS, sectionColor } from '../../core/sectionColors';
 
 /** Names offered when renaming a section by hand. */
 export const SECTION_NAMES = ['Intro', 'Verse', 'Pre-Chorus', 'Chorus', 'Hook', 'Build', 'Drop', 'Breakdown', 'Bridge', 'Instrumental', 'Solo', 'Outro'];
@@ -77,7 +77,7 @@ export function SuggestionLayer({ sections, suggestions, viewport, onConfirm, on
             const width = clampPct(s.end, viewport) - left;
             return (
               <button key={`${index}-${base.label}`} type="button" className="section-band"
-                style={{ left: `${left}%`, width: `${width}%`, ['--band' as string]: SECTION_COLORS[s.label] ?? '#475569' }}
+                style={{ left: `${left}%`, width: `${width}%`, ['--band' as string]: sectionColor(s.label) }}
                 title={`${s.label}: ${s.start.toFixed(1)}–${s.end.toFixed(1)} s. Click to jump there and rename it.`}
                 aria-haspopup="menu" aria-expanded={editing?.start === s.start}
                 onPointerDown={(e) => e.stopPropagation()}

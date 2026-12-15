@@ -15,6 +15,9 @@ import { generateMa3ExportBundle } from './core/ma3Exporter';
 import { generateEnhancedMa3ExportBundle } from './core/ma3AppearanceAndMarkers';
 import { buildGrandMa3UsbZip } from './core/zipExporter';
 import { sectionAt, sectionColor } from './core/sectionColors';
+import type { ParsedChart } from './core/chart/chartParser';
+import { alignToSequence, chartSequence } from './core/chart/chartAlignment';
+import { readChartPdf } from './core/chart/readChartPdf';
 import { defaultStemName } from './core/stemManager';
 import { CATEGORY_COLORS } from './components/categoryColors';
 import { generateLtcAudioWav } from './core/ltcGenerator';
@@ -191,6 +194,9 @@ export function App() {
   const appliedAnalysisRef = useRef<SongAnalysis | null>(null);
   /** Section names the user picked by hand, keyed by section start in ms. They survive re-analysis. */
   const sectionNamesRef = useRef(new Map<number, string>());
+  /** Optional chord chart for the song: names sections and merges phrases; the audio still sets the times. */
+  const [songChart, setSongChart] = useState<ParsedChart | null>(null);
+  const songChartRef = useRef<ParsedChart | null>(null);
   // What the cached analysis was computed from: the uploaded song, or a set of stem ids.
   const songAnalysisSourceRef = useRef<string>('');
   const modelRunRef = useRef(0);
@@ -892,6 +898,8 @@ export function App() {
       songAnalysisRef.current = null;
       appliedAnalysisRef.current = null;
       sectionNamesRef.current.clear();
+      songChartRef.current = null;
+      setSongChart(null);
       setSongSections([]);
       void runModelAnalysis(decoded, epoch, analysisMode, [], 'song');
 
@@ -1116,10 +1124,61 @@ export function App() {
     return snapTimeToBeatGrid(t, grid, true, config.songDurationSeconds, snapMode === 'bar' ? 1 : 0.18).timestampSeconds;
   };
 
+  /** A chart for this recording has its tempo (or double/half of it) within 6 %. Charts without a tempo pass. */
+  function chartTempoFits(chart: ParsedChart, bpm: number): boolean {
+    if (!chart.bpm || !(bpm > 0)) return true;
+    return [0.5, 1, 2].some((k) => Math.abs(bpm * k - chart.bpm!) / chart.bpm! <= 0.06);
+  }
+
+  /** Name the sections from the song's chart, when there is one and it fits what the audio shows. */
+  function withChart(analysis: SongAnalysis): SongAnalysis {
+    const chart = songChartRef.current;
+    if (!chart || !analysis.sections.length) return analysis;
+    if (!chartTempoFits(chart, analysis.bpm)) return analysis;
+    const barSeconds = analysis.bpm > 0 ? (60 / analysis.bpm) * analysis.beatsPerBar : 0;
+    const sections = alignToSequence(analysis.sections, chartSequence(chart), barSeconds);
+    return sections ? { ...analysis, sections } : analysis;
+  }
+
+  /** Add (or remove, with null) the chord chart and re-apply the analysis we already have. */
+  async function loadSongChart(file: File | null) {
+    if (!file) {
+      songChartRef.current = null;
+      setSongChart(null);
+    } else {
+      try {
+        const chart = await readChartPdf(file);
+        if (!chart.sections.length) {
+          setAnalysisMessage(`No sections found in ${file.name}. CueForge reads chord charts with section headings (Intro, Verse, Chorus…).`);
+          return;
+        }
+        songChartRef.current = chart;
+        setSongChart(chart);
+      } catch (error) {
+        console.warn('[CueForge] chart could not be read', error);
+        setAnalysisMessage(`${file.name} could not be read as a chart. Try the PDF export from Planning Center.`);
+        return;
+      }
+    }
+    const base = songAnalysisRef.current;
+    if (!base) {
+      if (file) setAnalysisMessage('Chart added. It will name the sections when you analyze the song.');
+      return;
+    }
+    if (songAnalysisSourceRef.current.startsWith('stems:')) publishAnalysis(stems, 'structure');
+    else applySongAnalysis(base, 'structure');
+    const chart = songChartRef.current;
+    if (!file || !chart) return;
+    if (!chartTempoFits(chart, base.bpm)) setAnalysisMessage(`The chart says ${chart.bpm} BPM but the audio plays at ${base.bpm.toFixed(1)} BPM, so it may be another version of the song. CueForge kept its own section names.`);
+    else if (withChart(base).sections === base.sections) setAnalysisMessage('The chart does not match the sections heard in the audio, so CueForge kept its own names. You can still rename sections on the timeline.');
+    else setAnalysisMessage(`Sections named from the chart (${chart.title ?? file.name}). The audio still sets where they start; rename any on the timeline.`);
+  }
+
   /** Show the model result: real beat grid, tempo and meter; section suggestions in structure mode. */
   function applySongAnalysis(base: SongAnalysis, mode: AnalysisMode, stemList: AudioStem[] = []) {
     const tuned = withSensitivity(base, analysisSensitivity);
-    const analysis = withSectionNames(stemList.length ? refineWithStems(tuned, stemInputs(stemList), analysisSensitivity) : tuned);
+    const refined = stemList.length ? refineWithStems(tuned, stemInputs(stemList), analysisSensitivity) : tuned;
+    const analysis = withSectionNames(withChart(refined));
     appliedAnalysisRef.current = analysis;
     setBeatGrid(toBeatGridPoints(analysis));
     if (analysis.bpm > 0) setBpm(Math.round(analysis.bpm * 10) / 10);
@@ -1133,6 +1192,13 @@ export function App() {
     sectionCues.forEach((c) => reviewedCandidateIds.current.add(c.id));
     if (sectionCues.length) {
       setMarkers((prev) => {
+        // Section cues made by an earlier analysis follow the section's current name (e.g. after adding a chart).
+        prev = prev.map((m) => {
+          if (m.origin !== 'analysis') return m;
+          const cue = sectionCues.find((c) => Math.abs(m.timestampSeconds - c.timestampSeconds) < 0.1);
+          const label = cue?.suggestedLabel.replace(/ \(suggested\)$/, '');
+          return label && label !== m.label ? { ...m, label } : m;
+        });
         const fresh = sectionCues
           .filter((c) => !prev.some((m) => Math.abs(m.timestampSeconds - c.timestampSeconds) < 0.1))
           .map((c) => promoteCandidateToMarker(c, c.suggestedLabel.replace(/ \(suggested\)$/, '')));
@@ -1640,6 +1706,8 @@ export function App() {
     songAnalysisRef.current = null;
     appliedAnalysisRef.current = null;
     sectionNamesRef.current.clear();
+    songChartRef.current = null;
+    setSongChart(null);
     setSongSections([]);
     setAnalysisRun(null);
     cancelCountIn();
@@ -2041,6 +2109,8 @@ export function App() {
           {/* TAB 1.5: MULTI-BAND TRANSIENT CANDIDATE SHELF */}
           {activeTab === 'candidate-shelf' && (
             <AnalysisTab
+              songChart={songChart}
+              onSongChart={(file) => void loadSongChart(file)}
               analysisMessage={analysisMessage}
               analysisMode={analysisMode}
               analysisSensitivity={analysisSensitivity}
