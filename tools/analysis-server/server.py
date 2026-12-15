@@ -97,6 +97,24 @@ class Handler(BaseHTTPRequestHandler):
     self.end_headers()
     self.wfile.write(data)
 
+  def _binary(self, payload: dict, stems: dict):
+    """[u32 JSON length][JSON, with stems: [{name, length, scale}]][int16 samples of each stem]."""
+    chunks = []
+    payload['stems'] = []
+    for name, wave in stems.items():
+      peak = float(np.max(np.abs(wave))) if len(wave) else 0.0
+      scale = peak / 32767 if peak > 0 else 1.0
+      chunks.append(np.round(wave / scale).astype('<i2').tobytes())
+      payload['stems'].append({'name': name, 'length': int(len(wave)), 'scale': scale})
+    head = json.dumps(payload).encode('utf-8')
+    data = struct.pack('<I', len(head)) + head + b''.join(chunks)
+    self.send_response(200)
+    self._cors()
+    self.send_header('Content-Type', 'application/octet-stream')
+    self.send_header('Content-Length', str(len(data)))
+    self.end_headers()
+    self.wfile.write(data)
+
   def do_OPTIONS(self):
     self.send_response(204 if origin_allowed(self.headers.get('Origin', '')) else 403)
     self._cors()
@@ -137,7 +155,7 @@ class Handler(BaseHTTPRequestHandler):
           separated = True
         result = analyze_sources(sources, with_activations=bool(header.get('activations')))
         vocals = sources.get('vocals')
-      self._json(200, {
+      payload = {
         'version': VERSION,
         'device': device_name(),
         'separated': separated,
@@ -149,7 +167,12 @@ class Handler(BaseHTTPRequestHandler):
         'activations': result.activations,
         # Loudness of the vocal stem, so the app can start sections where the singer comes in.
         'vocalEnvelope': None if vocals is None else {'fps': ENVELOPE_FPS, 'values': envelope(vocals, SAMPLE_RATE)},
-      })
+      }
+      stems_rate = int(header.get('stemsRate') or 0)
+      if stems_rate:
+        # The separated parts, small (int16 at a low rate), for the app's drum/bass/melody moments.
+        return self._binary(payload, {name: resample(sources[name], SAMPLE_RATE, stems_rate) for name in SOURCES if name in sources})
+      self._json(200, payload)
     except Exception as error:  # report the failure to the browser instead of dropping the connection
       traceback.print_exc()
       self._json(500, {'error': str(error)})

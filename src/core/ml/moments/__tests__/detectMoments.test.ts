@@ -1,0 +1,53 @@
+import { describe, expect, it } from 'vitest';
+import { detectMoments, estimateKey } from '../detectMoments';
+import { envelopesFromMix, envelopesFromStems } from '../sourceEnvelopes';
+import { BAR, BEAT, synthSong } from './synthSong';
+
+const song = synthSong();
+const near = (moments: { time: number; kind: string }[], kind: string, time: number, tolerance = 0.15) =>
+  moments.some((m) => m.kind === kind && Math.abs(m.time - time) <= tolerance);
+
+describe('musical moments from stems', () => {
+  const env = envelopesFromStems({ drums: song.drums, bass: song.bass, other: song.other });
+  const moments = detectMoments(env, song.beats, 4);
+
+  it('finds the drums and the bass coming in', () => {
+    expect(near(moments, 'entry', 4 * BAR)).toBe(true);
+    expect(near(moments, 'entry', 6 * BAR)).toBe(true);
+  });
+  it('finds the stop and the return into the drop', () => {
+    expect(near(moments, 'stop', 15 * BAR + 2 * BEAT)).toBe(true);
+    expect(near(moments, 'return', 16 * BAR)).toBe(true);
+  });
+  it('finds the drums doubling their speed in the build', () => {
+    expect(near(moments, 'double-time', 14 * BAR, BAR / 2)).toBe(true);
+    expect(near(moments, 'double-time', 15 * BAR, BAR / 2)).toBe(true);
+  });
+  it('finds the fill', () => {
+    expect(near(moments, 'fill', 11 * BAR, BAR)).toBe(true);
+  });
+  it('finds the key change', () => {
+    expect(moments.some((m) => m.kind === 'key-change' && Math.abs(m.time - 24 * BAR) <= BAR && /C → D/.test(m.label))).toBe(true);
+  });
+  it('does not flood the song', () => {
+    expect(moments.length).toBeLessThanOrEqual(10);
+  });
+});
+
+describe('musical moments from the mix only', () => {
+  const mix = new Float32Array(song.drums.length);
+  for (let i = 0; i < mix.length; i++) mix[i] = song.drums[i] + song.bass[i] + song.other[i];
+  const moments = detectMoments(envelopesFromMix(mix), song.beats, 4);
+  it('still finds the big ones', () => {
+    expect(near(moments, 'entry', 4 * BAR)).toBe(true);
+    expect(near(moments, 'return', 16 * BAR)).toBe(true);
+  });
+});
+
+describe('key estimate', () => {
+  it('names C major from its scale', () => {
+    const chroma = [1, 0, 0.8, 0, 0.9, 0.6, 0, 1, 0, 0.6, 0, 0.5];
+    const key = estimateKey(chroma);
+    expect(key.scale).toBe(0);
+  });
+});

@@ -15,6 +15,8 @@ export interface LocalAnalysisResult {
   beats: number[];
   downbeats: number[];
   vocalEnvelope?: { fps: number; values: number[] } | null;
+  /** The separated parts at `stemsRate`, when asked for. */
+  stems?: Partial<Record<'drums' | 'bass' | 'other' | 'vocals', Float32Array>>;
 }
 
 /** All-In-One (Harmonix) labels -> CueForge section names. */
@@ -46,8 +48,8 @@ export async function probeLocalServer(url = LOCAL_ANALYSIS_URL, timeoutMs = 150
 }
 
 /** [u32 header length][JSON header][float32 samples of each source, in header order]. */
-export function encodeAnalyzeBody(sampleRate: number, sources: { name: string; samples: Float32Array }[]): Uint8Array {
-  const header = new TextEncoder().encode(JSON.stringify({ sampleRate, sources: sources.map((s) => ({ name: s.name, length: s.samples.length })) }));
+export function encodeAnalyzeBody(sampleRate: number, sources: { name: string; samples: Float32Array }[], extra: Record<string, unknown> = {}): Uint8Array {
+  const header = new TextEncoder().encode(JSON.stringify({ sampleRate, ...extra, sources: sources.map((s) => ({ name: s.name, length: s.samples.length })) }));
   const total = 4 + header.length + sources.reduce((n, s) => n + s.samples.length * 4, 0);
   const body = new Uint8Array(total);
   new DataView(body.buffer).setUint32(0, header.length, true);
@@ -64,9 +66,9 @@ export function encodeAnalyzeBody(sampleRate: number, sources: { name: string; s
 export async function analyzeOnLocalServer(
   wave: Float32Array,
   sampleRate: number,
-  options: { url?: string; signal?: AbortSignal } = {},
+  options: { url?: string; signal?: AbortSignal; stemsRate?: number } = {},
 ): Promise<LocalAnalysisResult> {
-  const body = encodeAnalyzeBody(sampleRate, [{ name: 'mix', samples: wave }]);
+  const body = encodeAnalyzeBody(sampleRate, [{ name: 'mix', samples: wave }], options.stemsRate ? { stemsRate: options.stemsRate } : {});
   const response = await fetch(`${options.url ?? LOCAL_ANALYSIS_URL}/analyze`, {
     method: 'POST',
     mode: 'cors',
@@ -74,9 +76,27 @@ export async function analyzeOnLocalServer(
     body,
     signal: options.signal,
   });
+  if (response.ok && response.headers.get('Content-Type')?.includes('octet-stream')) return decodeAnalyzeResponse(await response.arrayBuffer());
   const payload = await response.json().catch(() => ({ error: `HTTP ${response.status}` }));
   if (!response.ok) throw new Error(`Local analysis server: ${(payload as { error?: string }).error ?? response.status}`);
   return payload as LocalAnalysisResult;
+}
+
+/** [u32 JSON length][JSON with stems: [{name, length, scale}]][int16 samples of each stem]. */
+export function decodeAnalyzeResponse(buffer: ArrayBuffer): LocalAnalysisResult {
+  const view = new DataView(buffer);
+  const headLength = view.getUint32(0, true);
+  const head = JSON.parse(new TextDecoder().decode(new Uint8Array(buffer, 4, headLength))) as LocalAnalysisResult & { stems?: unknown };
+  const list = (head.stems as unknown as { name: string; length: number; scale: number }[] | undefined) ?? [];
+  const stems: NonNullable<LocalAnalysisResult['stems']> = {};
+  let offset = 4 + headLength;
+  for (const { name, length, scale } of list) {
+    const out = new Float32Array(length);
+    for (let i = 0; i < length; i++) out[i] = view.getInt16(offset + 2 * i, true) * scale;
+    offset += 2 * length;
+    if (name === 'drums' || name === 'bass' || name === 'other' || name === 'vocals') stems[name] = out;
+  }
+  return { ...head, stems };
 }
 
 /**

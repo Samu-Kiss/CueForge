@@ -1,0 +1,362 @@
+// Musical moments a lighting designer cues by hand: a part breaking a silence, the band stopping
+// and slamming back in, the drums doubling (or halving) their speed, a fill that breaks the groove,
+// the bass or melody changing rhythm, a key change. Everything is measured on the beat grid, so
+// "speed" means notes per beat and patterns are compared bar by bar.
+//
+// Level 1 moments are the big ones and always shown; level 2 ones are finer and shown from a
+// medium sensitivity up.
+
+import { ENVELOPE_LATENCY, type SourceEnvelopes, type SourceName } from './sourceEnvelopes';
+
+export type MomentKind = 'entry' | 'stop' | 'return' | 'double-time' | 'half-time' | 'fill' | 'pattern' | 'key-change';
+export type MomentSource = 'drums' | 'bass' | 'melody' | 'band';
+
+export interface SongMoment {
+  time: number;
+  kind: MomentKind;
+  source: MomentSource;
+  level: 1 | 2;
+  label: string;
+  reason: string;
+  /** 0..1 */
+  strength: number;
+}
+
+const SLOTS = 4; // sixteenth notes per beat
+const PART_NAME: Record<MomentSource, string> = { drums: 'Drums', bass: 'Bass', melody: 'Melody', band: 'Band' };
+
+function percentile(values: ArrayLike<number>, p: number): number {
+  const sorted = Array.from(values).filter((v) => Number.isFinite(v)).sort((a, b) => a - b);
+  if (!sorted.length) return 0;
+  return sorted[Math.min(sorted.length - 1, Math.max(0, Math.round((p / 100) * (sorted.length - 1))))];
+}
+const mean = (v: number[]) => (v.length ? v.reduce((s, x) => s + x, 0) / v.length : 0);
+const median = (v: number[]) => percentile(v, 50);
+
+/** Shared notes over all notes of two 0/1 patterns (1 when both are empty). */
+function jaccard(a: number[], b: number[]): number {
+  let both = 0, either = 0;
+  for (let i = 0; i < a.length; i++) { if (a[i] && b[i]) both++; if (a[i] || b[i]) either++; }
+  return either ? both / either : 1;
+}
+
+/** Per-beat activity (0..1) and per-sixteenth onset strength (0..1) of one part. */
+interface PartGrid { activity: number[]; slots: number[]; hits: boolean[]; present: boolean }
+
+function partOnGrid(env: SourceEnvelopes, name: SourceName, beats: number[]): PartGrid | null {
+  const source = env.sources[name];
+  if (!source) return null;
+  const { fps } = env;
+  const frames = source.rms.length;
+  const frame = (t: number) => Math.max(0, Math.min(frames - 1, Math.round((t - ENVELOPE_LATENCY) * fps)));
+  const n = beats.length;
+  const period = (i: number) => (i + 1 < n ? beats[i + 1] - beats[i] : beats[i] - beats[i - 1]);
+  const activity: number[] = [];
+  const slots: number[] = [];
+  for (let i = 0; i < n; i++) {
+    const p = period(i);
+    const a = frame(beats[i]);
+    const b = Math.max(a + 1, frame(beats[i] + p));
+    // Peak level in the beat: a short hit counts as playing.
+    let peak = 0;
+    for (let f = a; f < b; f++) peak = Math.max(peak, source.rms[f]);
+    activity.push(peak);
+    for (let k = 0; k < SLOTS; k++) {
+      const t = beats[i] + (k * p) / SLOTS;
+      const lo = frame(t - p / (2 * SLOTS));
+      const hi = Math.max(lo, frame(t + p / (2 * SLOTS)) - 1);
+      let peak = 0;
+      for (let f = lo; f <= hi; f++) peak = Math.max(peak, source.flux[f]);
+      slots.push(peak);
+    }
+  }
+  const loud = percentile(activity, 95);
+  if (loud <= 1e-6) return { activity: activity.map(() => 0), slots: slots.map(() => 0), hits: slots.map(() => false), present: false };
+  const normActivity = activity.map((v) => Math.min(1, v / loud));
+  // Onsets are compared with the strong ones while the part plays.
+  const playing = slots.filter((_, s) => normActivity[Math.floor(s / SLOTS)] > 0.15);
+  const strong = percentile(playing.length ? playing : slots, 90) || 1;
+  const normSlots = slots.map((v) => Math.min(1, v / strong));
+  const hits = normSlots.map((v, s) => v >= 0.35 && normActivity[Math.floor(s / SLOTS)] > 0.08);
+  return { activity: normActivity, slots: normSlots, hits, present: true };
+}
+
+const SILENT = 0.06;
+const ACTIVE = 0.15;
+
+/** A part comes in after at least two bars of silence (or at the start) and keeps playing. */
+function entries(part: PartGrid, source: MomentSource, beats: number[], bpb: number, level: 1 | 2): SongMoment[] {
+  const out: SongMoment[] = [];
+  let quiet = 2 * bpb; // the song start counts as silence
+  for (let i = 0; i < beats.length; i++) {
+    if (part.activity[i] < SILENT) { quiet++; continue; }
+    if (part.activity[i] >= ACTIVE && quiet >= 2 * bpb) {
+      const next = part.activity.slice(i, i + bpb);
+      if (next.length === bpb && next.filter((a) => a >= ACTIVE).length >= Math.ceil(bpb * 0.75)) {
+        // A part that fades in (a snare roll getting louder) came in at its first quiet notes.
+        let first = i;
+        const hasHit = (k: number) => part.hits.slice(k * SLOTS, (k + 1) * SLOTS).some(Boolean);
+        while (first > 0 && i - first < 2 * bpb && part.activity[first - 1] >= SILENT && hasHit(first - 1)) first--;
+        // The first hit, which can be a pickup just before the beat.
+        let time = beats[first];
+        for (let s = Math.max(0, first * SLOTS - 2); s < first * SLOTS + SLOTS; s++) {
+          if (part.hits[s]) { time = slotTime(beats, s); break; }
+        }
+        out.push({ time, kind: 'entry', source, level, label: `${PART_NAME[source]} in`, strength: Math.min(1, mean(next)),
+          reason: `${PART_NAME[source]} start${source === 'drums' ? '' : 's'} playing after ${Math.round(quiet / bpb)} bars of silence.` });
+      }
+    }
+    if (part.activity[i] >= ACTIVE) quiet = 0; // in between (bleed, a window edge) neither counts nor resets
+  }
+  return out;
+}
+
+function slotTime(beats: number[], slot: number): number {
+  const i = Math.floor(slot / SLOTS);
+  const p = i + 1 < beats.length ? beats[i + 1] - beats[i] : beats[i] - beats[Math.max(0, i - 1)];
+  return beats[i] + ((slot % SLOTS) * p) / SLOTS;
+}
+
+/** The band drops out for up to two bars, then slams back in: a stop and a return. */
+function stops(mix: PartGrid, parts: PartGrid[], beats: number[], bpb: number, separated: boolean): SongMoment[] {
+  const out: SongMoment[] = [];
+  for (let i = 2 * bpb; i < beats.length - 1; i++) {
+    const before = mix.activity.slice(i - 2 * bpb, i);
+    const ref = median(before);
+    if (ref < 0.3 || mix.activity[i - 1] < 0.5 * ref) continue;
+    const partsWerePlaying = parts.filter((p) => p.present && mean(p.activity.slice(i - bpb, i)) >= ACTIVE);
+    const partsStop = partsWerePlaying.filter((p) => p.activity[i] < SILENT * 2);
+    // From mix bands only a real drop in level counts; with stems, most parts stopping does too.
+    const dropped = mix.activity[i] < 0.3 * ref || (separated && partsWerePlaying.length >= 2 && partsStop.length >= Math.max(2, partsWerePlaying.length - 1) && mix.activity[i] < 0.45 * ref);
+    if (!dropped) continue;
+    let end = i;
+    while (end < beats.length && end - i <= 2 * bpb && mix.activity[end] < 0.6 * ref) end++;
+    const length = end - i;
+    if (end >= beats.length || length > 2 * bpb || mix.activity[end] < 0.6 * ref) continue;
+    // Near silence, and the band really comes back (not one kick in a sparse outro).
+    if (Math.min(...mix.activity.slice(i, end)) > 0.2) continue;
+    if (median(mix.activity.slice(end, end + bpb)) < 0.6 * ref) continue;
+    const bars = length / bpb;
+    out.push({ time: beats[i], kind: 'stop', source: 'band', level: 2, label: 'Stop', strength: Math.min(1, ref),
+      reason: `Most of the band stops for ${length} beat${length === 1 ? '' : 's'}${bars >= 1 ? ` (${bars.toFixed(bars % 1 ? 1 : 0)} bar${bars === 1 ? '' : 's'})` : ''}.` });
+    out.push({ time: beats[end], kind: 'return', source: 'band', level: 1, label: 'Back in', strength: Math.min(1, mix.activity[end]),
+      reason: `The band comes back in after a ${length}-beat stop.` });
+    i = end + bpb; // one stop at a time
+  }
+  return out;
+}
+
+/** Notes per beat in beats [a, b). */
+const density = (part: PartGrid, a: number, b: number) => {
+  let hits = 0;
+  for (let s = a * SLOTS; s < b * SLOTS; s++) if (part.hits[s]) hits++;
+  return hits / Math.max(1, b - a);
+};
+
+/** The drums double (or halve) how many notes they play per beat, and keep it up. */
+function speedChanges(part: PartGrid, beats: number[], bpb: number): SongMoment[] {
+  const out: SongMoment[] = [];
+  const w = Math.max(2, Math.round(bpb / 2)); // half-bar windows
+  const windows = Math.floor(beats.length / w);
+  const d = Array.from({ length: windows }, (_, k) => density(part, k * w, (k + 1) * w));
+  const playing = Array.from({ length: windows }, (_, k) => mean(part.activity.slice(k * w, (k + 1) * w)) >= ACTIVE);
+  let last = -Infinity;
+  for (let k = 2; k < windows; k++) {
+    if (!playing[k] || !playing[k - 1] || !playing[k - 2]) continue;
+    const ref = (d[k - 1] + d[k - 2]) / 2;
+    // The speed before must have been steady (not a fill), and the new one must last (or stop dead).
+    if (Math.abs(d[k - 1] - d[k - 2]) > 0.35 * Math.max(d[k - 1], d[k - 2])) continue;
+    const stopsNext = k + 1 < windows && !playing[k + 1];
+    const next = k + 1 >= windows || stopsNext ? d[k] : d[k + 1];
+    const t = beats[k * w];
+    if (t - last < 0.9 * (beats[Math.min(beats.length - 1, bpb)] - beats[0])) continue;
+    if (ref >= 0.75 && d[k] >= 1.7 * ref && d[k] - ref >= 0.75 && next >= 1.5 * ref) {
+      out.push({ time: t, kind: 'double-time', source: 'drums', level: 1, label: 'Double time', strength: Math.min(1, d[k] / ref / 4),
+        reason: `The drums go from about ${ref.toFixed(1)} to ${d[k].toFixed(1)} notes per beat.` });
+      last = t;
+    } else if (ref >= 1.5 && d[k] <= 0.55 * ref && next <= 0.65 * ref && d[k] > 0) {
+      out.push({ time: t, kind: 'half-time', source: 'drums', level: 2, label: 'Half time', strength: Math.min(1, ref / d[k] / 4),
+        reason: `The drums drop from about ${ref.toFixed(1)} to ${d[k].toFixed(1)} notes per beat.` });
+      last = t;
+    }
+  }
+  return out;
+}
+
+/**
+ * Compare each bar with the groove of the bars before it. A bar that breaks a steady groove and
+ * hands back to it is a fill (drums) ; a new pattern that sticks is a pattern change.
+ */
+function patternChanges(part: PartGrid, source: MomentSource, beats: number[], bpb: number, firstBar: number, skip: number[]): SongMoment[] {
+  const out: SongMoment[] = [];
+  const bars = Math.floor((beats.length - firstBar) / bpb);
+  const at = (j: number) => firstBar + j * bpb;
+  // Patterns are the sixteenth slots that have a note; compared by shared notes over all notes.
+  const pattern = (j: number) => part.hits.slice(at(j) * SLOTS, (at(j) + bpb) * SLOTS).map((h) => (h ? 1 : 0));
+  const playing = (j: number) => mean(part.activity.slice(at(j), at(j) + bpb)) >= ACTIVE;
+  let cooldown = -1;
+  for (let j = 2; j < bars - 1; j++) {
+    if (j <= cooldown || !playing(j)) continue;
+    const refs = [j - 4, j - 3, j - 2, j - 1].filter((r) => r >= 0 && playing(r)).map(pattern);
+    if (refs.length < 2) continue;
+    let steady = 0, pairs = 0;
+    for (let a = 0; a < refs.length; a++) for (let b = a + 1; b < refs.length; b++) { steady += jaccard(refs[a], refs[b]); pairs++; }
+    if (steady / pairs < 0.75) continue; // no steady groove to break
+    const groove = refs[0].map((_, s) => (mean(refs.map((r) => r[s])) >= 0.5 ? 1 : 0));
+    const here = pattern(j);
+    const sim = jaccard(here, groove);
+    if (sim >= 0.6) continue;
+    const t = beats[at(j)];
+    const barEnd = beats[Math.min(beats.length - 1, at(j) + bpb)];
+    const barLength = barEnd - t;
+    // Around a speed change or a stop every bar looks different: that is not a fill.
+    if (skip.some((x) => x >= t - 2 * barLength && x < barEnd + 0.3)) continue;
+    const nextSim = jaccard(pattern(j + 1), groove);
+    const sticks = j + 2 < bars && jaccard(pattern(j + 1), here) >= 0.7 && nextSim < 0.6;
+    // A fill is busy; a bar that mostly drops out is a stop or the end of the part.
+    const busy = here.reduce((a, b) => a + b, 0) >= 0.5 * groove.reduce((a, b) => a + b, 0);
+    if (source === 'drums' && !sticks && busy) {
+      // Start the fill on the first beat that leaves the groove.
+      let beat = 0;
+      for (let b = 0; b < bpb; b++) {
+        if (jaccard(here.slice(b * SLOTS, (b + 1) * SLOTS), groove.slice(b * SLOTS, (b + 1) * SLOTS)) <= 0.5) { beat = b; break; }
+      }
+      out.push({ time: beats[at(j) + beat], kind: 'fill', source, level: 2, label: 'Drum fill', strength: 1 - sim,
+        reason: nextSim >= 0.7 ? 'The drums break their groove for a bar and come back to it.' : 'The drums break their groove, leading into something new.' });
+      cooldown = j + 1;
+    } else if (sticks) {
+      const before = density(part, at(j - 2), at(j));
+      const after = density(part, at(j), at(j + 2));
+      const change = after > before * 1.5 ? 'more notes' : after < before / 1.5 ? 'fewer notes' : 'a new pattern';
+      out.push({ time: t, kind: 'pattern', source, level: 2, label: `${PART_NAME[source]} rhythm change`, strength: 1 - sim,
+        reason: `${PART_NAME[source]} switches to ${change} and keeps it (${before.toFixed(1)} → ${after.toFixed(1)} notes per beat).` });
+      cooldown = j + 2;
+    }
+  }
+  return out;
+}
+
+// Krumhansl-Kessler key profiles.
+const MAJOR = [6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88];
+const MINOR = [6.33, 2.68, 3.52, 5.38, 2.6, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.17];
+const NOTE = ['C', 'C#', 'D', 'Eb', 'E', 'F', 'F#', 'G', 'Ab', 'A', 'Bb', 'B'];
+
+function pearson(a: number[], b: number[]) {
+  const ma = mean(a), mb = mean(b);
+  let ab = 0, aa = 0, bb = 0;
+  for (let i = 0; i < a.length; i++) { ab += (a[i] - ma) * (b[i] - mb); aa += (a[i] - ma) ** 2; bb += (b[i] - mb) ** 2; }
+  return aa && bb ? ab / Math.sqrt(aa * bb) : 0;
+}
+
+/** Best key for a chroma vector: { tonic 0..11, minor, score }. Relative keys count as one (scale 0..11 of the major). */
+export function estimateKey(chroma: number[]): { tonic: number; minor: boolean; score: number; scale: number } {
+  let best = { tonic: 0, minor: false, score: -1, scale: 0 };
+  for (let k = 0; k < 12; k++) {
+    for (const minor of [false, true]) {
+      const profile = (minor ? MINOR : MAJOR).map((_, i) => (minor ? MINOR : MAJOR)[(i - k + 12) % 12]);
+      const score = pearson(chroma, profile);
+      if (score > best.score) best = { tonic: k, minor, score, scale: minor ? (k + 3) % 12 : k };
+    }
+  }
+  return best;
+}
+const keyName = (k: { tonic: number; minor: boolean }) => `${NOTE[k.tonic]}${k.minor ? 'm' : ''}`;
+
+/** The melody and chords settle in a new key for at least eight bars. */
+function keyChanges(env: SourceEnvelopes, beats: number[], bpb: number, firstBar: number): SongMoment[] {
+  const chroma = env.sources.melody?.chroma;
+  if (!chroma) return [];
+  const frames = chroma.length / 12;
+  const bars = Math.floor((beats.length - firstBar) / bpb);
+  const barChroma: number[][] = [];
+  for (let j = 0; j < bars; j++) {
+    const a = Math.round(beats[firstBar + j * bpb] * env.fps);
+    const endBeat = firstBar + (j + 1) * bpb;
+    const b = Math.min(frames, Math.round((endBeat < beats.length ? beats[endBeat] : beats[beats.length - 1]) * env.fps));
+    const v = new Array(12).fill(0);
+    for (let f = a; f < b; f++) for (let c = 0; c < 12; c++) v[c] += chroma[f * 12 + c];
+    const total = v.reduce((s, x) => s + x, 0);
+    barChroma.push(total > 0 ? v.map((x) => x / total) : v);
+  }
+  const span = 8;
+  const window = (a: number, b: number) => barChroma.slice(Math.max(0, a), Math.min(bars, b)).reduce((acc, v) => acc.map((x, i) => x + v[i]), new Array(12).fill(0));
+  const candidates: { j: number; score: number; from: ReturnType<typeof estimateKey>; to: ReturnType<typeof estimateKey> }[] = [];
+  for (let j = span; j <= bars - span; j++) {
+    const before = window(j - span, j);
+    const after = window(j, j + span);
+    const from = estimateKey(before);
+    const to = estimateKey(after);
+    if (from.scale === to.scale || from.score < 0.6 || to.score < 0.6) continue;
+    const score = (pearson(after, keyProfile(to)) - pearson(after, keyProfile(from))) + (pearson(before, keyProfile(from)) - pearson(before, keyProfile(to)));
+    if (score > 0.5) candidates.push({ j, score, from, to });
+  }
+  const out: SongMoment[] = [];
+  for (const c of candidates.sort((a, b) => b.score - a.score)) {
+    if (out.some((m) => Math.abs(m.time - beats[firstBar + c.j * bpb]) < (beats[Math.min(beats.length - 1, span * bpb)] - beats[0]))) continue;
+    out.push({ time: beats[firstBar + c.j * bpb], kind: 'key-change', source: 'melody', level: 1, label: `Key change ${keyName(c.from)} → ${keyName(c.to)}`,
+      strength: Math.min(1, c.score / 2), reason: `The harmony moves from ${keyName(c.from)} to ${keyName(c.to)} and stays there.` });
+  }
+  return out;
+}
+const keyProfile = (k: { tonic: number; minor: boolean }) => (k.minor ? MINOR : MAJOR).map((_, i) => (k.minor ? MINOR : MAJOR)[(i - k.tonic + 12) % 12]);
+
+/**
+ * All moments, sorted by time. `firstBar` is the index of the first downbeat in `beats`, so bars
+ * line up with the music.
+ */
+export function detectMoments(env: SourceEnvelopes, beats: number[], beatsPerBar: number, firstDownbeat = 0): SongMoment[] {
+  if (beats.length < beatsPerBar * 4 || env.frames < 10) return [];
+  const bpb = Math.max(2, beatsPerBar);
+  const drums = partOnGrid(env, 'drums', beats);
+  const bass = partOnGrid(env, 'bass', beats);
+  const melody = partOnGrid(env, 'melody', beats);
+  const mix = partOnGrid(env, 'mix', beats);
+  const parts = [drums, bass, melody].filter((p): p is PartGrid => Boolean(p));
+  const out: SongMoment[] = [];
+  if (drums?.present) out.push(...entries(drums, 'drums', beats, bpb, 1));
+  if (bass?.present) out.push(...entries(bass, 'bass', beats, bpb, env.separated ? 1 : 2));
+  if (melody?.present && env.separated) out.push(...entries(melody, 'melody', beats, bpb, 2));
+  const stopped = mix ? stops(mix, parts, beats, bpb, env.separated) : [];
+  out.push(...stopped);
+  const stopTimes = stopped.filter((m) => m.kind === 'stop').map((m) => m.time);
+  if (drums?.present) {
+    const speed = speedChanges(drums, beats, bpb);
+    out.push(...speed);
+    // Fills need the drums on their own: in the mix, pads and bass make every bar look different.
+    if (env.separated) out.push(...patternChanges(drums, 'drums', beats, bpb, firstDownbeat, [...speed.map((m) => m.time), ...stopTimes]));
+  }
+  // Bass and melody rhythm from mix bands would mostly echo the drums; only with stems.
+  if (env.separated) {
+    if (bass?.present) out.push(...patternChanges(bass, 'bass', beats, bpb, firstDownbeat, []));
+    if (melody?.present) out.push(...patternChanges(melody, 'melody', beats, bpb, firstDownbeat, []));
+  }
+  out.push(...keyChanges(env, beats, bpb, firstDownbeat));
+  // A return right where a part enters is one moment: keep the return, mention the part.
+  // Parts coming in together are one entry ("Drums + Bass in"). The song's first bar is its start, not a moment.
+  const merged: SongMoment[] = [];
+  const firstBarEnd = beats[Math.min(beats.length - 1, firstDownbeat + bpb)];
+  for (const m of out.sort((a, b) => a.time - b.time || a.level - b.level)) {
+    if (m.kind === 'entry' && m.time < firstBarEnd) continue;
+    const together = merged.find((x) => x.kind === 'entry' && m.kind === 'entry' && Math.abs(x.time - m.time) < 0.15);
+    if (together) {
+      together.label = `${together.label.replace(/ in$/, '')} + ${m.label}`;
+      together.level = Math.min(together.level, m.level) as 1 | 2;
+      together.reason += ` ${m.reason}`;
+      continue;
+    }
+    const twin = merged.find((x) => Math.abs(x.time - m.time) < 0.15 && x.source !== m.source && (x.kind === 'return' || m.kind === 'return'));
+    if (twin && (m.kind === 'entry' || twin.kind === 'entry')) {
+      if (twin.kind === 'entry') Object.assign(twin, { ...m, reason: `${m.reason} ${twin.reason}` });
+      else twin.reason += ` ${m.reason}`;
+      continue;
+    }
+    if (merged.some((x) => x.kind === m.kind && x.source === m.source && Math.abs(x.time - m.time) < 0.15)) continue;
+    merged.push(m);
+  }
+  return merged;
+}
+
+/** Moments to show at a sensitivity (0..1): level 1 always, level 2 from 0.4. */
+export function momentsForSensitivity(moments: SongMoment[], sensitivity: number): SongMoment[] {
+  return moments.filter((m) => m.level === 1 || (sensitivity >= 0.4 && m.strength >= 0.5 - sensitivity * 0.4));
+}

@@ -9,6 +9,7 @@ import type { DownloadProgress } from './modelStore';
 import { LOCAL_ANALYSIS_URL, probeLocalServer } from './localAnalysisServer';
 import type { WorkerRequest, WorkerResponse } from './musicAnalysis.worker';
 import type { SongEvent, SongSection } from './songStructure';
+import { momentsForSensitivity, type SongMoment } from './moments/detectMoments';
 
 export type { PartialSongAnalysis, SongAnalysis } from './musicAnalysis';
 export type { SongSection } from './songStructure';
@@ -269,15 +270,44 @@ function eventCandidate(event: SongEvent): TransientCandidate {
   };
 }
 
+const MOMENT_CATEGORY: Record<SongMoment['kind'], TransientCandidate['suggestedCategory']> = {
+  entry: 'Effect', stop: 'Effect', return: 'Hit', 'double-time': 'Effect', 'half-time': 'Effect', fill: 'Hit', pattern: 'Effect', 'key-change': 'Effect',
+};
+
+function momentCandidate(moment: SongMoment): TransientCandidate {
+  return {
+    id: `ml:moment:${moment.kind}:${Math.round(moment.time * 1000)}`,
+    timestampSeconds: Number(moment.time.toFixed(3)),
+    band: moment.source === 'bass' ? 'low' : 'full', eventKind: 'section', sectionKind: 'section',
+    explanation: moment.reason,
+    energyScore: Number(moment.strength.toFixed(2)),
+    suggestedLabel: `${moment.label} (suggested)`,
+    suggestedCategory: MOMENT_CATEGORY[moment.kind],
+    suggestedFadeIn: moment.kind === 'stop' || moment.kind === 'return' || moment.kind === 'fill' ? 0 : 0.3,
+    suggestedDelay: 0,
+  };
+}
+
 /**
  * Every section becomes a cue. A drop or build on a section's first bar is folded into that cue
  * ("Chorus · Drop") instead of being a second suggestion; elsewhere it stays a suggestion to review.
  */
-export function toStructureCandidates(analysis: SongAnalysis): TransientCandidate[] {
+export function toStructureCandidates(analysis: SongAnalysis, sensitivity = 0.5): TransientCandidate[] {
   const sections = analysis.sections.filter((s) => s.label !== 'Silence' && s.end - s.start >= 2);
   const folded = new Set<SongEvent>();
+  const moments = momentsForSensitivity(analysis.moments ?? [], sensitivity);
+  const foldedMoments = new Set<SongMoment>();
   const sectionCues = sections.map((section) => {
     const candidate = sectionCandidate(section);
+    // Moments on the section's first beat belong to its cue: a big one names it ("Chorus · Back in"),
+    // a finer one (the groove changing as the section starts) only explains it.
+    for (const moment of moments.filter((m) => Math.abs(m.time - section.start) < 0.6)) {
+      foldedMoments.add(moment);
+      if (moment.level === 1 && !/ · /.test(candidate.suggestedLabel.replace(/ \(suggested\)$/, ''))) {
+        candidate.suggestedLabel = `${section.label} · ${moment.label} (suggested)`;
+      }
+      candidate.explanation += ` ${moment.reason}`;
+    }
     const event = analysis.events.find((e) => e.kind !== 'breakdown' && Math.abs(e.start - section.start) < 1);
     if (event) {
       folded.add(event);
@@ -293,7 +323,18 @@ export function toStructureCandidates(analysis: SongAnalysis): TransientCandidat
     .filter((event) => !folded.has(event))
     .filter((event) => event.kind !== 'breakdown' || !sections.some((s) => Math.abs(s.start - event.start) < 1))
     .map(eventCandidate);
-  return [...sectionCues, ...events].sort((a, b) => a.timestampSeconds - b.timestampSeconds);
+  const extra = moments
+    .filter((m) => !foldedMoments.has(m))
+    .filter((m) => {
+      // A moment on a drop or build already suggested adds to that suggestion.
+      const event = events.find((e) => Math.abs(e.timestampSeconds - m.time) < 0.5);
+      if (!event) return true;
+      event.suggestedLabel = event.suggestedLabel.replace(/ \(suggested\)$/, ` · ${m.label} (suggested)`);
+      event.explanation += ` ${m.reason}`;
+      return false;
+    })
+    .map(momentCandidate);
+  return [...sectionCues, ...events, ...extra].sort((a, b) => a.timestampSeconds - b.timestampSeconds);
 }
 
 /** Short status line for the analysis panel. */

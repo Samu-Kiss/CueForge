@@ -4,6 +4,7 @@ import * as ort from 'onnxruntime-web/webgpu';
 import { analyzeSong, AnalysisProgress, PartialSongAnalysis, SongAnalysis } from './musicAnalysis';
 import { DownloadProgress, getModelBytes, ModelId } from './modelStore';
 import { analyzeOnLocalServer, sectionsFromAllInOne } from './localAnalysisServer';
+import { ENVELOPE_SR } from './moments/sourceEnvelopes';
 // Served as plain files so ORT can start its WebAssembly threads from a real module URL.
 // Bundled into this worker, ORT would spawn copies of the worker instead and hang.
 import ortMjsUrl from 'onnxruntime-web/ort-wasm-simd-threaded.asyncify.mjs?url';
@@ -74,7 +75,7 @@ async function handle(request: WorkerRequest) {
     const server = request.localServer;
     const serverStarted = Date.now();
     const serverResult = server
-      ? analyzeOnLocalServer(server.wave, 44100, { url: server.url }).catch((error) => {
+      ? analyzeOnLocalServer(server.wave, 44100, { url: server.url, stemsRate: ENVELOPE_SR }).catch((error) => {
         console.warn('[CueForge analysis] local server failed, using LinkSeg:', error);
         return null;
       })
@@ -95,7 +96,7 @@ async function handle(request: WorkerRequest) {
           if (!result) return null;
           console.info(`[CueForge analysis] All-In-One on ${result.device} in ${result.seconds} s: ${result.segments.length} segments`);
           sectionsBy = ` + All-In-One (${result.device})`;
-          return { sections: sectionsFromAllInOne(result.segments, wave22k.length / 22050), vocals: result.vocalEnvelope ?? undefined };
+          return { sections: sectionsFromAllInOne(result.segments, wave22k.length / 22050), vocals: result.vocalEnvelope ?? undefined, stems: result.stems };
         } finally {
           clearInterval(heartbeat);
         }

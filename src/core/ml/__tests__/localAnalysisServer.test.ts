@@ -41,3 +41,20 @@ describe('local analysis server client', () => {
     expect(sections.map((s) => s.label)).toEqual(['Silence', 'Verse', 'Silence']);
   });
 });
+
+describe('binary analysis response', () => {
+  it('decodes the JSON head and int16 stems', async () => {
+    const { decodeAnalyzeResponse } = await import('../localAnalysisServer');
+    const head = new TextEncoder().encode(JSON.stringify({ device: 'cuda', segments: [], stems: [{ name: 'drums', length: 2, scale: 0.5 / 32767 }] }));
+    const buffer = new ArrayBuffer(4 + head.length + 4);
+    const view = new DataView(buffer);
+    view.setUint32(0, head.length, true);
+    new Uint8Array(buffer, 4, head.length).set(head);
+    view.setInt16(4 + head.length, 32767, true);
+    view.setInt16(6 + head.length, -32767, true);
+    const result = decodeAnalyzeResponse(buffer);
+    expect(result.device).toBe('cuda');
+    expect(result.stems?.drums?.[0]).toBeCloseTo(0.5, 5);
+    expect(result.stems?.drums?.[1]).toBeCloseTo(-0.5, 5);
+  });
+});

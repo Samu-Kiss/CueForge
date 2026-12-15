@@ -1076,7 +1076,7 @@ export function App() {
     if (!applied) return;
     const renamed = withSectionNames(applied);
     appliedAnalysisRef.current = renamed;
-    const fresh = new Map(toStructureCandidates(renamed).map((c) => [c.id, c]));
+    const fresh = new Map(toStructureCandidates(renamed, analysisSensitivity).map((c) => [c.id, c]));
     setStagedCandidates((prev) => prev.map((c) => fresh.get(c.id) ?? c));
   }
 
@@ -1183,7 +1183,7 @@ export function App() {
     setTimeSignature({ beats: analysis.beatsPerBar, unit: 4 });
     setSongSections(analysis.sections);
     if (mode !== 'structure') return;
-    const all = toStructureCandidates(analysis).filter((candidate) => !reviewedCandidateIds.current.has(candidate.id));
+    const all = toStructureCandidates(analysis, analysisSensitivity).filter((candidate) => !reviewedCandidateIds.current.has(candidate.id));
     // Every section gets its cue straight away; drops, builds and the like stay as suggestions to review.
     const sectionCues = all.filter((c) => c.id.startsWith('ml:section:'));
     const candidates = all.filter((c) => !c.id.startsWith('ml:section:'));
