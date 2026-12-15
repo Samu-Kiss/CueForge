@@ -8,8 +8,7 @@ import {
 } from './types/cueforge';
 import { analyzeStructure, AnalysisMode } from './core/structureAnalysis';
 import { analyzeStem, removeReviewedCandidates } from './core/stemAnalysis';
-import { ProjectManager } from './ProjectManager';
-import { ProjectSnapshot, ProjectSummary, packStem, unpackStem, saveLibraryProject, readLibraryProject, listLibraryProjects, exportProjectArchive, importProjectArchive } from './core/projectLibrary';
+import { ProjectSnapshot, ProjectSummary, packStem, unpackStem, saveLibraryProject, readLibraryProject, listLibraryProjects, exportProjectArchive, importProjectArchive, deleteLibraryProject, renameLibraryProject, duplicateLibraryProject } from './core/projectLibrary';
 import { compileShow } from './core/compiler';
 import { validateCompiledShow } from './core/validator';
 import { generateMa3ExportBundle } from './core/ma3Exporter';
@@ -53,6 +52,7 @@ import {
 import {
   CueForgeProjectData,
   deserializeProjectFromJson,
+  clearProjectFromLocalStorage,
   loadProjectFromLocalStorage,
   saveProjectToLocalStorage,
 } from './core/projectPersistence';
@@ -106,19 +106,16 @@ import { createPlayheadStore } from './core/playback/playheadStore';
 import { stemGains } from './core/playback/audioClock';
 import { buildCompositeSliced, CompositeCancelled } from './core/playback/compositeBuilder';
 import { PlayheadContext } from './components/playback/PlayheadContext';
-import { TransportBar } from './components/playback/TransportBar';
 import { StepBar, StepViewTabs, type StepSummary } from './components/layout/StepBar';
 import type { WorkflowStepId } from './components/layout/workflowSteps';
-import { TimelineGridOptions } from './components/timeline/TimelineGridOptions';
-import { TimelineNavBar } from './components/timeline/TimelineNavBar';
 import { TempoBar } from './components/timeline/TempoBar';
-import { CueMonitorHud } from './components/timeline/CueMonitorHud';
-import { TimecodeReadout } from './components/timeline/TimecodeReadout';
-import { WaveformTimeline } from './components/timeline/WaveformTimeline';
-import { TimelineViewControls } from './components/timeline/TimelineViewControls';
-import { TimelineToolbar } from './components/timeline/TimelineToolbar';
-import { TrackBrowser } from './components/layout/TrackBrowser';
 import { AppHeader } from './components/layout/AppHeader';
+import { PanelSplitter, readTimelineHeight } from './components/layout/PanelSplitter';
+import { ShortcutsPanel } from './components/layout/ShortcutsPanel';
+import { DawTimeline } from './components/timeline/DawTimeline';
+import { DawToolbar, type SnapMode } from './components/timeline/DawToolbar';
+import { ProjectHome, type NewProjectRequest } from './components/projects/ProjectHome';
+import { ProjectMenu } from './components/projects/ProjectMenu';
 
 export function App() {
   const [masterDetail, setMasterDetail] = useState<WaveformDetail>();
@@ -130,7 +127,13 @@ export function App() {
   const [projectId, setProjectId] = useState<string>(() => crypto.randomUUID());
   const [projectReady, setProjectReady] = useState(false);
   const [projectBusy, setProjectBusy] = useState(false);
-  const [projectsOpen, setProjectsOpen] = useState(false);
+  /** A project is loaded in the editor (false after deleting the open one, or before the first). */
+  const [editorOpen, setEditorOpen] = useState(false);
+  /** The project list (start screen) is showing. */
+  const [showHome, setShowHome] = useState(false);
+  /** Open the start screen with the New project form already showing. */
+  const [createOnHome, setCreateOnHome] = useState(false);
+  const [timelineHeight, setTimelineHeight] = useState(() => readTimelineHeight());
   const [projectList, setProjectList] = useState<ProjectSummary[]>([]);
   const [projectStatus, setProjectStatus] = useState('Opening project…');
   const [projectError, setProjectError] = useState('');
@@ -159,14 +162,15 @@ export function App() {
   const [metronomeVolume, setMetronomeVolume] = useState<number>(0.7);
   const metronomeRef = useRef<MetronomeEngine>(new MetronomeEngine());
 
-  // Multitrack timeline view mode
-  const [multitrackView, setMultitrackView] = useState<boolean>(true);
 
-  const [showBeatGridOverlay, setShowBeatGridOverlay] = useState<boolean>(false);
-  const [snapToBeatGrid, setSnapToBeatGrid] = useState<boolean>(true);
+  const [showBeatGridOverlay, setShowBeatGridOverlay] = useState<boolean>(true);
+  const [snapMode, setSnapMode] = useState<SnapMode>('beat');
   const [activeTab, setActiveTab] = useState<ActiveTab>('markers');
   const [showMarkerDetails, setShowMarkerDetails] = useState(false);
   const [focusedMarkerId, setFocusedMarkerId] = useState<string | null>(null);
+  const focusedMarkerIdRef = useRef<string | null>(null);
+  focusedMarkerIdRef.current = focusedMarkerId;
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
 
   // Multi-band analysis transient candidate review shelf
   const [stagedCandidates, setStagedCandidates] = useState<TransientCandidate[]>([]);
@@ -601,7 +605,8 @@ export function App() {
   // Global keyboard shortcuts: Space to Play/Pause, M to drop confirmed marker at playhead
   useEffect(() => {
     const handleGlobalKeyDown = (e: KeyboardEvent) => {
-      if (projectsOpen || projectBusy || !projectReady || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (showHome || !editorOpen || projectBusy || !projectReady || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (document.querySelector('dialog[open], [role="dialog"], [role="alertdialog"], [role="menu"]')) return;
       if (
         shouldIgnoreGlobalShortcut(
           e.target as HTMLElement | null,
@@ -612,18 +617,66 @@ export function App() {
         return;
       }
 
+      const target = e.target as HTMLElement | null;
+      // Keys that a focused control handles itself (a cue flag nudges with arrows, a slider moves).
+      const ownsArrows = !!target?.closest?.('.marker-pin-flag, [role="slider"], [role="scrollbar"], [role="radiogroup"], [role="menu"]');
+      const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+      const beatJump = (direction: 1 | -1, bar: boolean) => {
+        const now = currentPlayhead();
+        const points = bar ? beatGrid.filter((p) => p.beat === 1) : beatGrid;
+        if (points.length === 0) { seekPlayheadTo(now + direction * (bar ? 4 : 1) * getSecondsPerBeat(bpm, timeSignature.unit), true); return; }
+        const next = direction > 0
+          ? points.find((p) => p.timestampSeconds > now + 0.02)
+          : [...points].reverse().find((p) => p.timestampSeconds < now - 0.02);
+        seekPlayheadTo(next ? next.timestampSeconds : direction > 0 ? config.songDurationSeconds : 0, true);
+      };
+
       if (e.code === 'Space') {
         e.preventDefault();
         handleTogglePlay();
-      } else if (e.key === 'm' || e.key === 'M') {
+      } else if (key === 'm') {
         e.preventDefault();
         addManualMarkerAtPlayhead('Structure');
+      } else if (key === 's' && !e.shiftKey) {
+        e.preventDefault();
+        setSnapMode((mode) => (mode === 'off' ? (beatGrid.length ? 'beat' : 'off') : 'off'));
+      } else if (key === 'g') {
+        e.preventDefault();
+        setShowBeatGridOverlay((v) => !v);
+      } else if (key === 'c') {
+        e.preventDefault();
+        setMetronomeEnabled((v) => !v);
+      } else if (key === 'Home') {
+        e.preventDefault();
+        seekPlayheadTo(0, true);
+      } else if (key === 'End') {
+        e.preventDefault();
+        seekPlayheadTo(config.songDurationSeconds, true);
+      } else if ((key === 'ArrowLeft' || key === 'ArrowRight') && !ownsArrows) {
+        e.preventDefault();
+        beatJump(key === 'ArrowRight' ? 1 : -1, e.shiftKey);
+      } else if (key === '+' || key === '=') {
+        e.preventDefault();
+        handleZoom(viewportRef.current.zoomFactor * 1.5);
+      } else if (key === '-') {
+        e.preventDefault();
+        handleZoom(viewportRef.current.zoomFactor / 1.5);
+      } else if (key === '0') {
+        e.preventDefault();
+        handleZoom(1, 0);
+      } else if ((key === 'Delete' || key === 'Backspace') && focusedMarkerIdRef.current) {
+        e.preventDefault();
+        deleteMarker(focusedMarkerIdRef.current);
+        setFocusedMarkerId(null);
+      } else if (key === '?') {
+        e.preventDefault();
+        setShortcutsOpen(true);
       }
     };
 
     window.addEventListener('keydown', handleGlobalKeyDown);
     return () => window.removeEventListener('keydown', handleGlobalKeyDown);
-  }, [handleTogglePlay, addManualMarkerAtPlayhead, projectsOpen, projectBusy, projectReady]);
+  });
 
   // Non-passive wheel listener on waveform container for Ctrl/Alt+Wheel zoom and Shift+Wheel pan.
   // Wheel events can arrive several times per frame, so they are summed and applied once per frame.
@@ -766,7 +819,11 @@ export function App() {
   // Handle Audio Upload & Analysis
   const handleAudioUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (!file) return;
+    if (file) await loadAudioFile(file);
+  };
+
+  /** Loads a full mix into the open project, draws it and starts the analysis. */
+  async function loadAudioFile(file: File, keepTitle = false) {
 
     setIsPlaying(false);
     playheadStore.set(engine.pause());
@@ -811,15 +868,16 @@ export function App() {
       setViewport(computeZoomedViewport(newDuration, 1, 0));
       setConfig((prev) => ({
         ...prev,
-        songTitle: cleanTitle || prev.songTitle,
+        songTitle: keepTitle ? prev.songTitle : cleanTitle || prev.songTitle,
         sequenceName: `${cleanTitle}_Seq`,
         timecodeName: `${cleanTitle}_TC`,
         songDurationSeconds: newDuration,
       }));
     } catch (err) {
       console.error('Failed to decode audio file:', err);
+      setProjectError('Could not read that audio file. Try WAV, MP3, FLAC or AIFF.');
     }
-  };
+  }
 
   // Handle Multi-Stem File Uploads (Multiple audio files: Drums, Bass, Vocals, Synths, etc.)
   const handleStemUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -833,7 +891,9 @@ export function App() {
     const newStems: AudioStem[] = [];
     const epoch = projectEpoch.current;
 
-    let maxDuration = config.songDurationSeconds;
+    // A project with no audio yet has a placeholder length; the stems set the real one.
+    const hasAudio = !!masterBuffer || stems.some((stem) => stem.audioBuffer);
+    let maxDuration = hasAudio ? config.songDurationSeconds : 0;
     setAnalysisRun({ startedAt: Date.now(), importing: { done: 0, total: files.length }, status: null });
 
     for (let i = 0; i < files.length; i++) {
@@ -880,7 +940,6 @@ export function App() {
       setPlayStems(true);
       setConfig((prev) => ({ ...prev, songDurationSeconds: maxDuration }));
       setViewport(computeZoomedViewport(maxDuration, 1, 0));
-      setMultitrackView(true);
       setActiveTab(analysisMode === 'structure' ? 'candidate-shelf' : 'stems');
       publishAnalysis(combined, analysisMode);
     }
@@ -1195,21 +1254,118 @@ export function App() {
 
   const handleDownloadProject = () => runProjectAction(async () => {
     const snapshot = latestProject.current!;
-    const archive = await exportProjectArchive(snapshot);
+    downloadArchive(snapshot, await exportProjectArchive(snapshot));
+    setProjectStatus('Project downloaded with audio and stems.');
+  });
+
+  function downloadArchive(snapshot: ProjectSnapshot, archive: Blob) {
     const url = URL.createObjectURL(archive);
     const link = document.createElement('a');
     link.href = url;
     link.download = (snapshot.project.config.songTitle.replace(/[^a-zA-Z0-9_-]/g, '_') || 'Project') + '.cueforge';
     link.click();
     window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-    setProjectStatus('Project downloaded with audio and stems.');
+  }
+
+  /** The built-in demo as a fresh project; it never overwrites a saved one. */
+  const demoProject = () => makeProjectSnapshot({
+    config: { ...config, songTitle: 'Demo show', sequenceName: 'Solaris_Seq', timecodeName: 'Solaris_TC', songDurationSeconds: defaultDemo.durationSeconds },
+    markers: defaultDemo.markers, beatGrid: defaultDemo.beatGrid, waveformPeaks: defaultDemo.waveformPeaks,
+    bpm: defaultDemo.bpm, timeSignature: { beats: 4, unit: 4 } });
+
+  /** Saves whatever is open, loads `next` into the editor and saves it right away. */
+  async function switchToProject(next: ProjectSnapshot) {
+    await persistCurrentProject();
+    await applyProject(next);
+    editorOpenRef.current = true;
+    setEditorOpen(true);
+    setShowHome(false);
+    savedSnapshot.current = undefined;
+    await saveLibraryProject(next);
+    setProjectList(await listLibraryProjects());
+  }
+
+  const handleOpenDemo = () => runProjectAction(() => switchToProject(demoProject()));
+
+  const handleCreateProject = ({ name, audio }: NewProjectRequest) => runProjectAction(async () => {
+    const safe = name.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 40) || 'Untitled';
+    await switchToProject(makeProjectSnapshot({
+      config: { ...config, songTitle: name, sequenceName: `${safe}_Seq`, timecodeName: `${safe}_TC`, songDurationSeconds: 60, allowOverwriteExistingObjects: false },
+      markers: [], beatGrid: [], bpm: 120, timeSignature: { beats: 4, unit: 4 }, waveformPeaks: [] }));
+    setAudioFileName(audio ? audio.name : 'No audio yet');
+    setActiveTab(audio ? 'candidate-shelf' : 'stems');
+    if (audio) void loadAudioFile(audio, true);
   });
 
-  const handleResetToDemo = () => runProjectAction(async () => {
+  const handleOpenProject = (id: string) => {
+    if (id === projectId && editorOpen) { setShowHome(false); return; }
+    void runProjectAction(async () => {
+      const saved = await readLibraryProject(id);
+      if (!saved) throw new Error('Project not found.');
+      await persistCurrentProject();
+      await applyProject(saved);
+      editorOpenRef.current = true;
+      setEditorOpen(true);
+      setShowHome(false);
+      await saveLibraryProject(saved);
+      savedSnapshot.current = undefined;
+    });
+  };
+
+  const handleRenameProject = (id: string, name: string) => {
+    if (id === projectId && editorOpen) { setConfig((prev) => ({ ...prev, songTitle: name })); return; }
+    void runProjectAction(async () => {
+      await renameLibraryProject(id, name);
+      setProjectList(await listLibraryProjects());
+      setProjectStatus(`Renamed to “${name}”.`);
+    });
+  };
+
+  const handleDuplicateProject = (id: string, open: boolean) => runProjectAction(async () => {
+    if (id === projectId && editorOpen) await persistCurrentProject();
+    const copyId = await duplicateLibraryProject(id);
+    if (open) {
+      const copy = await readLibraryProject(copyId);
+      if (copy) { await applyProject(copy); await saveLibraryProject(copy); savedSnapshot.current = undefined; }
+      setProjectStatus('Opened a copy of the project.');
+    } else {
+      setProjectStatus('Project duplicated.');
+    }
+    setProjectList(await listLibraryProjects());
+  });
+
+  const handleDownloadLibraryProject = (id: string) => {
+    if (id === projectId && editorOpen) { void handleDownloadProject(); return; }
+    void runProjectAction(async () => {
+      const saved = await readLibraryProject(id);
+      if (!saved) throw new Error('Project not found.');
+      downloadArchive(saved, await exportProjectArchive(saved));
+      setProjectStatus('Project downloaded with audio and stems.');
+    });
+  };
+
+  const handleDeleteProject = (id: string) => runProjectAction(async () => {
+    const name = projectList.find((p) => p.id === id)?.name ?? config.songTitle;
+    if (id === projectId && editorOpen) {
+      // Close the editor first so autosave cannot write the project back.
+      editorOpenRef.current = false;
+      setEditorOpen(false);
+      setShowHome(true);
+      setIsPlaying(false);
+      engine.pause();
+      // The legacy one-project backup would otherwise reopen it on the next start.
+      clearProjectFromLocalStorage();
+    }
+    await saveQueue.current.catch(() => {});
+    await deleteLibraryProject(id);
+    setProjectList(await listLibraryProjects());
+    setProjectStatus(`Deleted “${name}”.`);
+  });
+
+  const handleShowProjects = () => runProjectAction(async () => {
+    setIsPlaying(false);
     await persistCurrentProject();
-    await applyProject(makeProjectSnapshot({ config: { ...config, songTitle: 'Solaris Demo', songDurationSeconds: defaultDemo.durationSeconds },
-      markers: defaultDemo.markers, beatGrid: defaultDemo.beatGrid, waveformPeaks: defaultDemo.waveformPeaks,
-      bpm: defaultDemo.bpm, timeSignature: { beats: 4, unit: 4 } }));
+    setShowHome(true);
   });
 
   // Update a specific marker property
@@ -1370,7 +1526,6 @@ export function App() {
     });
   }, [markers]);
 
-  const maxPanStart = Math.max(0, config.songDurationSeconds - viewport.visibleDurationSeconds);
 
   function makeProjectSnapshot(project: CueForgeProjectData): ProjectSnapshot {
     return { id: crypto.randomUUID(), updatedAt: new Date().toISOString(), project,
@@ -1445,8 +1600,11 @@ export function App() {
     audioFileName, analysisSensitivity, analysisMode, includeCueAppearances, baseAppearancePoolId, includeMarkerTrack]);
   latestProject.current = snapshot;
   const savedSnapshot = useRef<ProjectSnapshot>();
+  const editorOpenRef = useRef(editorOpen);
+  editorOpenRef.current = editorOpen;
 
   async function persistCurrentProject(value = latestProject.current!) {
+    if (!editorOpenRef.current) return;
     const operation = saveQueue.current.catch(() => {}).then(() => saveLibraryProject(value));
     saveQueue.current = operation;
     await operation;
@@ -1475,11 +1633,18 @@ export function App() {
         if (cancelled) return;
         if (saved) await applyProject(saved, () => cancelled);
         if (cancelled) return;
+        // The last project opens straight away. With none, the start screen comes first
+        // (an older session kept only in localStorage still opens, so it gets saved properly).
+        const opened = !!saved || !!initialSavedProject;
+        setEditorOpen(opened);
+        setShowHome(!opened);
+        if (!opened) setProjectStatus('');
         setProjectList(await listLibraryProjects());
         setProjectReady(true);
       } catch {
         if (!cancelled) {
           setProjectStatus('Local storage unavailable. Download your project to keep a copy.');
+          setEditorOpen(true);
           setProjectReady(true);
         }
       }
@@ -1488,18 +1653,18 @@ export function App() {
   }, []);
 
   useEffect(() => {
-    if (!projectReady || projectBusy || savedSnapshot.current === snapshot) return;
+    if (!projectReady || !editorOpen || projectBusy || savedSnapshot.current === snapshot) return;
     setProjectStatus('Unsaved changes…');
     const timer = window.setTimeout(() => {
       setProjectStatus('Saving…');
       void persistCurrentProject(snapshot).catch(() => setProjectError('Not saved: browser storage unavailable or full. Download a backup.'));
     }, 800);
     return () => window.clearTimeout(timer);
-  }, [snapshot, projectReady, projectBusy]);
+  }, [snapshot, projectReady, projectBusy, editorOpen]);
 
   useEffect(() => {
     const warn = (event: BeforeUnloadEvent) => {
-      if (projectReady && savedSnapshot.current !== latestProject.current) { event.preventDefault(); event.returnValue = ''; }
+      if (projectReady && editorOpenRef.current && savedSnapshot.current !== latestProject.current) { event.preventDefault(); event.returnValue = ''; }
     };
     window.addEventListener('beforeunload', warn);
     return () => window.removeEventListener('beforeunload', warn);
@@ -1509,7 +1674,7 @@ export function App() {
     const handleSaveShortcut = (event: KeyboardEvent) => {
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
         event.preventDefault();
-        if (!projectReady || projectBusy) return;
+        if (!projectReady || projectBusy || !editorOpenRef.current) return;
         if (event.shiftKey) void handleDownloadProject();
         else void runProjectAction(() => persistCurrentProject());
       }
@@ -1522,8 +1687,7 @@ export function App() {
     const incoming = file.name.toLowerCase().endsWith('.json')
       ? makeProjectSnapshot(deserializeProjectFromJson(await file.text()))
       : await importProjectArchive(file);
-    await persistCurrentProject();
-    await applyProject(incoming);
+    await switchToProject(incoming);
   });
 
   /** Shows the cue list and puts the cursor in that cue's name, ready to type. */
@@ -1560,99 +1724,126 @@ export function App() {
       : { state: 'attention', hint: `${validationReport.errors.length} issue${validationReport.errors.length === 1 ? '' : 's'}` },
   };
 
+  const projectMenu = (
+    <ProjectMenu
+      name={config.songTitle}
+      status={projectError || projectStatus}
+      busy={projectBusy || isAnalyzingStems}
+      onShowProjects={handleShowProjects}
+      onNewProject={() => void runProjectAction(async () => { setIsPlaying(false); await persistCurrentProject(); setShowHome(true); setCreateOnHome(true); })}
+      onRename={(name) => handleRenameProject(projectId, name)}
+      onDuplicate={() => void handleDuplicateProject(projectId, true)}
+      onDownload={() => void handleDownloadProject()}
+      onDelete={() => void handleDeleteProject(projectId)}
+    />
+  );
+
   return (
     <PlayheadContext.Provider value={playheadStore}>
-    <div className="app-shell" aria-busy={projectBusy || !projectReady || !!analysisRun}>
-      <ProjectManager open={projectsOpen} busy={projectBusy || isAnalyzingStems} currentId={projectId} name={config.songTitle}
-        projects={projectList} status={projectError || projectStatus} onClose={() => setProjectsOpen(false)}
-        onRename={(name) => setConfig((prev) => ({ ...prev, songTitle: name }))}
-        onDownload={handleDownloadProject} onImport={openProjectFile}
-        onNew={() => void runProjectAction(async () => {
-          await persistCurrentProject();
-          await applyProject(makeProjectSnapshot({ config: { ...config, songTitle: 'Untitled project', sequenceName: 'Untitled_Seq', timecodeName: 'Untitled_TC', songDurationSeconds: 60, allowOverwriteExistingObjects: false },
-            markers: [], beatGrid: [], bpm: 120, timeSignature: { beats: 4, unit: 4 }, waveformPeaks: [] }));
-        })}
-        onDuplicate={() => void runProjectAction(async () => {
-          await persistCurrentProject();
-          const copy = { ...latestProject.current!, id: crypto.randomUUID(), project: { ...latestProject.current!.project,
-            config: { ...config, songTitle: config.songTitle + ' copy' } } };
-          await applyProject(copy);
-        })}
-        onOpen={(id) => void runProjectAction(async () => {
-          await persistCurrentProject();
-          const saved = await readLibraryProject(id);
-          if (!saved) throw new Error('Project not found.');
-          await applyProject(saved);
-        })} />
+    <div className={`app-shell ${showHome || !editorOpen ? 'home-shell' : 'daw-shell'}`} aria-busy={projectBusy || !projectReady || !!analysisRun}
+      style={{ ['--timeline-h' as string]: `${timelineHeight}px` }}>
       {!projectReady && <div className="project-loading" role="status">Opening your workspace…</div>}
-      <AppHeader compiledShow={compiledShow} projectError={projectError} projectStatus={projectStatus} validationReport={validationReport}>
+      {projectReady && (showHome || !editorOpen) ? (
+        <ProjectHome
+          key={createOnHome ? 'create' : 'list'}
+          startCreating={createOnHome}
+          projects={projectList}
+          currentId={editorOpen ? projectId : null}
+          busy={projectBusy || isAnalyzingStems}
+          status={projectError || projectStatus}
+          onOpen={handleOpenProject}
+          onCreate={(request) => { setCreateOnHome(false); void handleCreateProject(request); }}
+          onRename={handleRenameProject}
+          onDuplicate={(id) => void handleDuplicateProject(id, false)}
+          onDownload={handleDownloadLibraryProject}
+          onDelete={(id) => void handleDeleteProject(id)}
+          onImport={openProjectFile}
+          onOpenDemo={() => void handleOpenDemo()}
+          onBack={editorOpen ? () => { setCreateOnHome(false); setShowHome(false); } : undefined}
+        />
+      ) : projectReady && (<>
+      <AppHeader compiledShow={compiledShow} validationReport={validationReport} projectMenu={projectMenu}>
         <StepBar activeTab={activeTab} setActiveTab={setActiveTab} summaries={stepSummaries} />
       </AppHeader>
 
-      <TrackBrowser
-        audioFileName={audioFileName}
-        handleStemUpload={handleStemUpload}
-        handleStemVolumeChange={handleStemVolumeChange}
-        handleToggleStemMute={handleToggleStemMute}
-        handleToggleStemSolo={handleToggleStemSolo}
-        isAnalyzingStems={isAnalyzingStems}
-        setActiveTab={setActiveTab}
-        stems={stems}
-      />
-
-      {/* Interactive Audio Waveform & Marker Timeline */}
-      <section className="timeline-card" aria-label="Audio and Marker Timeline">
-        <TimelineToolbar
-          addManualMarkerAtPlayhead={addManualMarkerAtPlayhead}
-          audioFileName={audioFileName}
-          config={config}
-          handleDownloadProject={handleDownloadProject}
-          handleResetToDemo={handleResetToDemo}
-          isAnalyzingStems={isAnalyzingStems}
-          projectBusy={projectBusy}
-          projectReady={projectReady}
-          setProjectList={setProjectList}
-          setProjectsOpen={setProjectsOpen}
-          setProjectStatus={setProjectStatus}
-        />
-
-        <TimelineViewControls
+      <section className="daw" aria-label="Timeline">
+        <DawToolbar
+          beatGrid={beatGrid}
           bpm={bpm}
-          handleZoom={handleZoom}
-          multitrackView={multitrackView}
-          setMultitrackView={setMultitrackView}
-          stems={stems}
+          config={config}
+          hasBeatGrid={beatGrid.length > 1}
+          isPlaying={isPlaying || !!countInState?.active}
+          metronomeEnabled={metronomeEnabled}
+          onAddCue={() => addManualMarkerAtPlayhead()}
+          onFit={() => handleZoom(1, 0)}
+          onReturn={() => {
+            cancelCountIn();
+            setIsPlaying(false);
+            seekPlayheadTo(0, true);
+          }}
+          onTogglePlay={handleTogglePlay}
+          onZoom={(factor) => handleZoom(factor)}
+          setMetronomeEnabled={setMetronomeEnabled}
+          setShowGrid={setShowBeatGridOverlay}
+          setSnapMode={setSnapMode}
+          showGrid={showBeatGridOverlay}
+          snapMode={snapMode}
           timeSignature={timeSignature}
           viewport={viewport}
+          tempoPanel={
+            <TempoBar
+              bpm={bpm}
+              countInMode={countInMode}
+              handleBpmChange={handleBpmChange}
+              handleTapTempo={handleTapTempo}
+              handleTimeSignatureChange={handleTimeSignatureChange}
+              metronomeEnabled={metronomeEnabled}
+              metronomeRef={metronomeRef}
+              metronomeVolume={metronomeVolume}
+              setCountInMode={setCountInMode}
+              setMetronomeEnabled={setMetronomeEnabled}
+              setMetronomeVolume={setMetronomeVolume}
+              tapFeedback={tapFeedback}
+              timeSignature={timeSignature}
+            />
+          }
         />
-        <WaveformTimeline
+        <DawTimeline
+          audioFileName={audioFileName}
           beatGrid={beatGrid}
-          cancelCountIn={cancelCountIn}
           beginScrub={beginScrub}
-          endScrub={endScrub}
-          masterDetail={masterDetail}
-          waveformPeaks={waveformPeaks}
+          cancelCountIn={cancelCountIn}
           compiledByMarkerId={compiledByMarkerId}
           config={config}
           countInMode={countInMode}
           countInState={countInState}
           draggingMarkerState={draggingMarkerState}
           dragPointerRef={dragPointerRef}
+          endScrub={endScrub}
+          focusedMarkerId={focusedMarkerId}
+          handleStemUpload={handleStemUpload}
+          handleStemVolumeChange={handleStemVolumeChange}
+          handleToggleStemMute={handleToggleStemMute}
+          handleToggleStemSolo={handleToggleStemSolo}
+          isAnalyzingStems={isAnalyzingStems}
           markers={markers}
-          multitrackView={multitrackView}
+          masterDetail={masterDetail}
+          onRenameMarker={handleRenameMarker}
+          onSelectMarker={setFocusedMarkerId}
+          sectionCount={songSections.filter((section) => section.label !== 'Silence').length}
           seekPlayheadTo={seekPlayheadTo}
           setDraggingMarkerState={setDraggingMarkerState}
           setViewport={setViewport}
           showBeatGridOverlay={showBeatGridOverlay}
-          snapToBeatGrid={snapToBeatGrid}
+          snapMode={snapMode}
           stems={stems}
+          suggestionCount={analysisMode === 'structure' ? stagedCandidates.length : 0}
           suppressNextWaveformClickRef={suppressNextWaveformClickRef}
           timeSignature={timeSignature}
           updateMarker={updateMarker}
           viewport={viewport}
           waveformContainerRef={waveformContainerRef}
-          onRenameMarker={handleRenameMarker}
-          onSelectMarker={setFocusedMarkerId}
+          waveformPeaks={waveformPeaks}
           suggestionLayer={
             <SuggestionLayer
               sections={songSections}
@@ -1665,57 +1856,11 @@ export function App() {
             />
           }
         />
-
-<details className="disclosure timeline-options"><summary>Timeline tools <span>Tempo, zoom & sync</span></summary><div className="disclosure-content">          <TimecodeReadout config={config} />
-
-        {/* Real-Time Virtual Cue Trigger Simulator (Cue Status Monitor HUD) */}
-        <CueMonitorHud cues={compiledShow.cues} markers={markers} frameRate={config.frameRate} isPlaying={isPlaying} />
-
-        <TempoBar
-          bpm={bpm}
-          countInMode={countInMode}
-          handleBpmChange={handleBpmChange}
-          handleTapTempo={handleTapTempo}
-          handleTimeSignatureChange={handleTimeSignatureChange}
-          metronomeEnabled={metronomeEnabled}
-          metronomeRef={metronomeRef}
-          metronomeVolume={metronomeVolume}
-          setCountInMode={setCountInMode}
-          setMetronomeEnabled={setMetronomeEnabled}
-          setMetronomeVolume={setMetronomeVolume}
-          tapFeedback={tapFeedback}
-          timeSignature={timeSignature}
-        />
-
-        <TimelineNavBar
-          config={config}
-          handlePan={handlePan}
-          handleZoom={handleZoom}
-          maxPanStart={maxPanStart}
-          multitrackView={multitrackView}
-          setMultitrackView={setMultitrackView}
-          setViewport={setViewport}
-          stems={stems}
-          viewport={viewport}
-        />
-
-        <TimelineGridOptions
-          beatGrid={beatGrid}
-          setShowBeatGridOverlay={setShowBeatGridOverlay}
-          setSnapToBeatGrid={setSnapToBeatGrid}
-          showBeatGridOverlay={showBeatGridOverlay}
-          snapToBeatGrid={snapToBeatGrid}
-        />
-</div></details>
       </section>
 
-      {/* Main Two-Column Workspace */}
-      <div className="workspace-grid">
-        {/* Left Sidebar: grandMA3 2.5.x & Synchronization Configuration */}
+      <PanelSplitter height={timelineHeight} onChange={setTimelineHeight} />
 
-
-        {/* Right Main Panel: Marker Editor, Sequence & Timecode Preview, Validation & Code */}
-        <main className="isolated-panel" aria-label="Marker Editor and grandMA3 Compiler Preview">
+      <main className="daw-panel" aria-label="Step details">
           <StepViewTabs
             activeTab={activeTab}
             setActiveTab={setActiveTab}
@@ -1865,24 +2010,9 @@ export function App() {
               timeSignature={timeSignature}
             />
           )}
-        </main>
-
-      </div>
-      <TransportBar
-        beatGrid={beatGrid}
-        config={config}
-        isPlaying={isPlaying || !!countInState?.active}
-        metronomeEnabled={metronomeEnabled}
-        onReturn={() => {
-          cancelCountIn();
-          setIsPlaying(false);
-          seekPlayheadTo(0, true);
-        }}
-        onTogglePlay={handleTogglePlay}
-        setMetronomeEnabled={setMetronomeEnabled}
-        setSnapToBeatGrid={setSnapToBeatGrid}
-        snapToBeatGrid={snapToBeatGrid}
-      />
+      </main>
+      </>)}
+      {shortcutsOpen && <ShortcutsPanel onClose={() => setShortcutsOpen(false)} />}
       {analysisRun && <AnalysisProgressOverlay run={analysisRun} onCancel={handleCancelAnalysis} />}
     </div>
     </PlayheadContext.Provider>

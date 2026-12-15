@@ -79,6 +79,12 @@ afterEach(() => {
 async function renderApp() {
   render(<App />);
   await waitFor(() => expect(document.querySelector('.app-shell')).toHaveAttribute('aria-busy', 'false'));
+  // With no saved project the start screen comes first; open the demo from there.
+  const demo = screen.queryByRole('button', { name: 'Open the demo' });
+  if (demo) {
+    fireEvent.click(demo);
+    await waitFor(() => expect(document.querySelector('.app-shell.daw-shell')).toHaveAttribute('aria-busy', 'false'));
+  }
 }
 
 function invariantCounts() {

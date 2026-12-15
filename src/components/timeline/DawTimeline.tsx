@@ -1,0 +1,439 @@
+import { useEffect, useMemo, useRef, useState, type ChangeEvent, type CSSProperties, type MutableRefObject, type Dispatch, type ReactNode, type SetStateAction } from 'react';
+import { AudioLines, Plus, Volume2 } from 'lucide-react';
+import { BeatGridPoint, ExportConfiguration, Marker } from '../../types/cueforge';
+import { CountInMode, getCountInBeatInfo } from '../../core/countIn';
+import { AudioStem } from '../../core/stemManager';
+import { TimeSignature } from '../../core/metronome';
+import { detailFromBuffer, WaveformDetail } from '../../core/waveformDetail';
+import { TimelineViewport, ensureTimeVisibleInViewport, nudgeMarkerTimestamp, snapTimeToBeatGrid, timeToViewportPercent, viewportRatioToTime } from '../../core/timelineNavigation';
+import { CATEGORY_COLORS } from '../categoryColors';
+import { WaveformLaneCanvas } from '../waveform/WaveformLaneCanvas';
+import { PlayheadCursor } from '../playback/PlayheadCursor';
+import { BarRuler } from './BarRuler';
+import { TimelineScrollbar } from './TimelineScrollbar';
+import type { SnapMode } from './DawToolbar';
+
+export interface DawTimelineProps {
+  audioFileName: string;
+  beatGrid: BeatGridPoint[];
+  beginScrub: () => void;
+  cancelCountIn: () => void;
+  compiledByMarkerId: Map<string, { cueNumber: number; eventIndex: number; token: string; relativeTime: string; absoluteSmpte: string; ma3Time: string; totalFrames: number; }>;
+  config: ExportConfiguration;
+  countInMode: CountInMode;
+  countInState: { active: boolean; currentBeatIndex: number; } | null;
+  draggingMarkerState: { markerId: string; snappedBeat: BeatGridPoint | null; } | null;
+  dragPointerRef: MutableRefObject<{ markerId: string; pointerId: number; offsetX: number; startClientX: number; hasExceededThreshold: boolean; } | null>;
+  endScrub: () => void;
+  handleStemUpload: (e: ChangeEvent<HTMLInputElement>) => Promise<void>;
+  handleStemVolumeChange: (stemId: string, volume: number) => void;
+  handleToggleStemMute: (stemId: string) => void;
+  handleToggleStemSolo: (stemId: string) => void;
+  isAnalyzingStems: boolean;
+  markers: Marker[];
+  masterDetail?: WaveformDetail;
+  /** Number of detected song sections (shown in the Structure header). */
+  sectionCount: number;
+  seekPlayheadTo: (targetSeconds: number, ensureVisible?: boolean) => void;
+  setDraggingMarkerState: Dispatch<SetStateAction<{ markerId: string; snappedBeat: BeatGridPoint | null; } | null>>;
+  setViewport: Dispatch<SetStateAction<TimelineViewport>>;
+  showBeatGridOverlay: boolean;
+  snapMode: SnapMode;
+  stems: AudioStem[];
+  /** Sections strip and suggested cues; positioned into the Structure and Cues lanes by CSS. */
+  suggestionLayer?: ReactNode;
+  suggestionCount: number;
+  suppressNextWaveformClickRef: MutableRefObject<boolean>;
+  timeSignature: TimeSignature;
+  updateMarker: (id: string, patch: Partial<Marker>) => void;
+  viewport: TimelineViewport;
+  waveformContainerRef: MutableRefObject<HTMLDivElement | null>;
+  waveformPeaks: number[];
+  onRenameMarker?: (markerId: string) => void;
+  onSelectMarker?: (markerId: string) => void;
+  /** The cue shown in the inspector; its flag is highlighted. */
+  focusedMarkerId?: string | null;
+}
+
+const MASTER_COLOR = { color: '#6b6f78', played: '#d4d6dc' };
+
+/**
+ * The DAW-style timeline: a ruler with bars and beats, a Structure lane, a Cues lane and one row
+ * per track. Each row has its header (name, mute, solo, volume) on the left and its waveform on
+ * the right, so tracks, grid lines, cues and the playhead all share one time axis.
+ */
+export function DawTimeline(props: DawTimelineProps) {
+  const { beatGrid, beginScrub, cancelCountIn, compiledByMarkerId, config, countInMode, countInState, draggingMarkerState, dragPointerRef, endScrub,
+    markers, masterDetail, seekPlayheadTo, setDraggingMarkerState, setViewport, showBeatGridOverlay, snapMode, stems,
+    suppressNextWaveformClickRef, timeSignature, updateMarker, viewport, waveformContainerRef, waveformPeaks, suggestionLayer,
+    onRenameMarker, onSelectMarker, focusedMarkerId } = props;
+  const stemDetails = useRef(new WeakMap<AudioBuffer, WaveformDetail>());
+  const detailFor = (stem: AudioStem) => {
+    if (!stem.audioBuffer) return undefined;
+    let detail = stemDetails.current.get(stem.audioBuffer);
+    if (!detail) { detail = detailFromBuffer(stem.audioBuffer); stemDetails.current.set(stem.audioBuffer, detail); }
+    return detail;
+  };
+  const pointerTime = (clientX: number, element: HTMLElement) => {
+    const rect = element.getBoundingClientRect();
+    const ratio = (clientX - rect.left) / Math.max(1, rect.width);
+    return viewportRatioToTime(ratio, viewport, config.songDurationSeconds);
+  };
+  // Cue flags take two rows so close cues don't cover each other's names.
+  const [laneWidth, setLaneWidth] = useState(0);
+  useEffect(() => {
+    const el = waveformContainerRef.current;
+    if (!el) return;
+    const measure = () => setLaneWidth(el.clientWidth);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [waveformContainerRef]);
+  const flagRows = useMemo(() => {
+    const rows = new Map<string, number>();
+    const ends = [-Infinity, -Infinity];
+    const sorted = [...markers].sort((a, b) => a.timestampSeconds - b.timestampSeconds);
+    for (const m of sorted) {
+      const pct = timeToViewportPercent(m.timestampSeconds, viewport);
+      if (pct === null) continue;
+      const x = (pct / 100) * laneWidth;
+      const info = compiledByMarkerId.get(m.id);
+      const text = info ? `Q${info.cueNumber}: ${m.label}` : `[OFF] ${m.label}`;
+      const w = Math.min(150, text.length * 6.6 + 16);
+      const row = x >= ends[0] + 2 ? 0 : x >= ends[1] + 2 ? 1 : ends[0] <= ends[1] ? 0 : 1;
+      ends[row] = x + w;
+      rows.set(m.id, row);
+    }
+    return rows;
+  }, [markers, viewport, laneWidth, compiledByMarkerId]);
+  const trackCount = Math.max(1, stems.length);
+  const gridStyle = { '--track-count': trackCount, gridTemplateRows: `var(--ruler-h) var(--struct-h) var(--cue-h) repeat(${trackCount}, minmax(var(--track-min), 1fr))` } as CSSProperties;
+  const snappedBeatId = draggingMarkerState?.snappedBeat?.id;
+  const exportable = markers.filter((m) => m.exportEnabled).length;
+
+  return (
+    <div className="daw-timeline">
+      <div className="daw-body">
+        <div className="daw-grid" style={gridStyle}>
+          <div className="daw-head daw-head-ruler" style={{ gridRow: 1 }}>
+            <span>Bars</span><span>Time</span>
+          </div>
+          <div className="daw-head daw-head-lane" style={{ gridRow: 2 }}>
+            <strong>Structure</strong>
+            <span className="daw-head-count">{props.sectionCount || '–'}</span>
+          </div>
+          <div className="daw-head daw-head-lane" style={{ gridRow: 3 }}>
+            <strong>Cues</strong>
+            <span className="daw-head-count" title={`${exportable} exported to grandMA3${props.suggestionCount ? `, ${props.suggestionCount} suggested` : ''}`}>
+              {markers.length}{props.suggestionCount ? <em> +{props.suggestionCount}</em> : null}
+            </span>
+          </div>
+
+          {stems.length === 0 ? (
+            <div className="daw-head daw-track-head" style={{ gridRow: 4, ['--track' as string]: MASTER_COLOR.played }}>
+              <div className="daw-track-title">
+                <AudioLines size={13} aria-hidden="true" />
+                <strong title={props.audioFileName}>Mix</strong>
+              </div>
+              <small className="daw-track-sub" title={props.audioFileName}>{props.audioFileName}</small>
+              <label className={`daw-track-add ${props.isAnalyzingStems ? 'is-disabled' : ''}`} title="Add stems: drums, bass, vocals…">
+                <Plus size={12} aria-hidden="true" />Stems
+                <input type="file" className="visually-hidden" multiple accept="audio/*" onChange={props.handleStemUpload} disabled={props.isAnalyzingStems} />
+              </label>
+            </div>
+          ) : stems.map((stem, idx) => (
+            <div key={stem.id} className={`daw-head daw-track-head ${stem.muted ? 'is-muted' : ''}`}
+              style={{ gridRow: 4 + idx, ['--track' as string]: stem.color }}>
+              <div className="daw-track-title">
+                <span className="daw-track-dot" aria-hidden="true" />
+                <strong title={stem.name}>{stem.name}</strong>
+              </div>
+              <div className="daw-track-controls">
+                <span className="daw-track-type">{stem.stemType}</span>
+                <button type="button" className="track-switch" aria-label={`Mute ${stem.name}`} aria-pressed={stem.muted} onClick={() => props.handleToggleStemMute(stem.id)} title="Mute">M</button>
+                <button type="button" className="track-switch solo" aria-label={`Solo ${stem.name}`} aria-pressed={stem.solo} onClick={() => props.handleToggleStemSolo(stem.id)} title="Solo">S</button>
+              </div>
+              <label className="daw-track-volume" title={`Volume ${Math.round(stem.volume * 100)}%`}>
+                <Volume2 size={12} aria-hidden="true" />
+                <input aria-label={`Volume ${stem.name}`} type="range" min="0" max="1" step="0.01" value={stem.volume}
+                  onChange={(e) => props.handleStemVolumeChange(stem.id, Number(e.target.value))} />
+              </label>
+            </div>
+          ))}
+
+          <div className="daw-lane daw-lane-ruler" style={{ gridRow: 1 }}><BarRuler beatGrid={beatGrid} viewport={viewport} /></div>
+          <div className="daw-lane daw-lane-struct" style={{ gridRow: 2 }}>
+            {props.sectionCount === 0 && <span className="daw-lane-hint">Run Analyze to find intro, verse, chorus…</span>}
+          </div>
+          <div className="daw-lane daw-lane-cues" style={{ gridRow: 3 }}>
+            {markers.length === 0 && props.suggestionCount === 0 && <span className="daw-lane-hint">Press M or “Add cue” to drop a cue at the playhead</span>}
+          </div>
+          {stems.length === 0 ? (
+            <div className="daw-lane daw-lane-track" style={{ gridRow: 4 }}>
+              <WaveformLaneCanvas peaks={waveformPeaks} detail={masterDetail} color={MASTER_COLOR.color} playedColor={MASTER_COLOR.played}
+                viewport={viewport} songDurationSeconds={config.songDurationSeconds} beatGrid={beatGrid}
+                showBeatGridOverlay={showBeatGridOverlay} snappedBeatId={snappedBeatId} />
+            </div>
+          ) : stems.map((stem, idx) => (
+            <div key={stem.id} className={`daw-lane daw-lane-track ${stem.muted ? 'is-muted' : ''}`} style={{ gridRow: 4 + idx }}>
+              <WaveformLaneCanvas peaks={stem.waveformPeaks} detail={detailFor(stem)} color={stem.color + '99'} playedColor={stem.color}
+                viewport={viewport} songDurationSeconds={config.songDurationSeconds} beatGrid={beatGrid}
+                showBeatGridOverlay={showBeatGridOverlay} snappedBeatId={snappedBeatId} />
+            </div>
+          ))}
+
+          {/* One layer over every lane: scrubbing, sections, cue flags and the playhead share its x scale. */}
+          <div
+            ref={waveformContainerRef}
+            className="daw-overlay"
+            style={{ gridRow: '1 / -1' }}
+            onPointerDown={(e) => {
+              if (e.button !== 0) return;
+              const target = e.target as HTMLElement;
+              if (target.closest('.marker-pin, button, .count-in-overlay, .section-menu')) return;
+              const container = e.currentTarget;
+              container.setPointerCapture(e.pointerId);
+              container.classList.add('is-scrubbing');
+              suppressNextWaveformClickRef.current = true;
+              beginScrub();
+              seekPlayheadTo(pointerTime(e.clientX, container));
+            }}
+            onPointerMove={(e) => {
+              if (!e.currentTarget.hasPointerCapture(e.pointerId) || dragPointerRef.current) return;
+              seekPlayheadTo(pointerTime(e.clientX, e.currentTarget));
+            }}
+            onLostPointerCapture={(e) => {
+              e.currentTarget.classList.remove('is-scrubbing');
+              endScrub();
+              window.setTimeout(() => { suppressNextWaveformClickRef.current = false; }, 0);
+            }}
+            onClick={(e) => {
+              if (suppressNextWaveformClickRef.current) { suppressNextWaveformClickRef.current = false; return; }
+              seekPlayheadTo(pointerTime(e.clientX, e.currentTarget));
+            }}
+            title="Click or drag to move the playhead · Ctrl + wheel to zoom · Shift + wheel to scroll"
+          >
+            {suggestionLayer}
+
+            {markers.map((m) => {
+              const isThisDragging = draggingMarkerState?.markerId === m.id;
+              const rawLeftPct = timeToViewportPercent(m.timestampSeconds, viewport);
+              if (rawLeftPct === null && !isThisDragging) return null;
+              const leftPct =
+                rawLeftPct !== null
+                  ? rawLeftPct
+                  : m.timestampSeconds <= viewport.startSeconds
+                  ? 0
+                  : 100;
+
+              const compiledInfo = compiledByMarkerId.get(m.id);
+              const color = CATEGORY_COLORS[m.category];
+              const snappedBeat = isThisDragging ? draggingMarkerState?.snappedBeat : null;
+
+              return (
+                <div
+                  key={m.id}
+                  className={`marker-pin ${isThisDragging ? 'is-dragging' : ''} ${focusedMarkerId === m.id ? 'is-focused' : ''}`}
+                  style={{
+                    left: `${leftPct}%`,
+                    ['--cue' as string]: m.exportEnabled ? color : '#64748b',
+                    ['--flag-row' as string]: flagRows.get(m.id) ?? 0,
+                    opacity: m.exportEnabled ? 1 : 0.45,
+                  }}
+                  onClick={(ev) => {
+                    ev.stopPropagation();
+                    suppressNextWaveformClickRef.current = false;
+                  }}
+                  title={
+                    compiledInfo
+                      ? `Cue ${compiledInfo.cueNumber}: ${m.label} (${compiledInfo.absoluteSmpte}) — Drag flag or use Left/Right Arrow keys to reposition`
+                      : `${m.label} (Export Disabled)`
+                  }
+                >
+                  <div
+                    tabIndex={0}
+                    className={`marker-pin-flag drag-handle ${isThisDragging ? 'dragging' : ''}`}
+                    aria-label={`${
+                      compiledInfo ? `Cue ${compiledInfo.cueNumber}: ` : ''
+                    }${m.label} at ${m.timestampSeconds.toFixed(
+                      3
+                    )} seconds. Drag handle or use Left and Right arrow keys to move marker. Double-click or press F2 to rename.`}
+                    style={{
+                      backgroundColor: m.exportEnabled ? color : '#64748b',
+                    }}
+                    onClick={(ev) => {
+                      ev.stopPropagation();
+                      suppressNextWaveformClickRef.current = false;
+                      onSelectMarker?.(m.id);
+                    }}
+                    onPointerDown={(ev) => {
+                      if (ev.button !== 0) return;
+                      ev.stopPropagation();
+                      const pinEl = ev.currentTarget.parentElement;
+                      const pinRect = pinEl
+                        ? pinEl.getBoundingClientRect()
+                        : ev.currentTarget.getBoundingClientRect();
+                      const offsetX = ev.clientX - pinRect.left;
+                      dragPointerRef.current = {
+                        markerId: m.id,
+                        pointerId: ev.pointerId,
+                        offsetX,
+                        startClientX: ev.clientX,
+                        hasExceededThreshold: false,
+                      };
+                      ev.currentTarget.setPointerCapture(ev.pointerId);
+                    }}
+                    onPointerMove={(ev) => {
+                      const drag = dragPointerRef.current;
+                      if (
+                        !drag ||
+                        drag.markerId !== m.id ||
+                        !ev.currentTarget.hasPointerCapture(ev.pointerId)
+                      ) {
+                        return;
+                      }
+                      if (
+                        !drag.hasExceededThreshold &&
+                        Math.abs(ev.clientX - drag.startClientX) < 4
+                      ) {
+                        return;
+                      }
+                      drag.hasExceededThreshold = true;
+                      suppressNextWaveformClickRef.current = true;
+
+                      const container = waveformContainerRef.current;
+                      if (!container) return;
+                      const rect = container.getBoundingClientRect();
+                      const ratio =
+                        (ev.clientX - drag.offsetX - rect.left) / Math.max(1, rect.width);
+                      const candidateTime = viewportRatioToTime(
+                        ratio,
+                        viewport,
+                        config.songDurationSeconds
+                      );
+                      const effectiveSnap = snapMode !== 'off' && !ev.altKey;
+                      const maxSnapDist = snapMode === 'bar'
+                        ? viewport.visibleDurationSeconds * 0.05
+                        : Math.min(0.18, viewport.visibleDurationSeconds * 0.025);
+                      const visibleEnd =
+                        viewport.startSeconds + viewport.visibleDurationSeconds;
+                      const visibleBeatGrid = beatGrid.filter(
+                        (gp) =>
+                          (snapMode !== 'bar' || gp.beat === 1) &&
+                          gp.timestampSeconds >= viewport.startSeconds - 1e-4 &&
+                          gp.timestampSeconds <= visibleEnd + 1e-4
+                      );
+                      const snapped = snapTimeToBeatGrid(
+                        candidateTime,
+                        visibleBeatGrid,
+                        effectiveSnap,
+                        config.songDurationSeconds,
+                        maxSnapDist
+                      );
+                      setDraggingMarkerState({
+                        markerId: m.id,
+                        snappedBeat: snapped.snappedBeat,
+                      });
+                      updateMarker(m.id, { timestampSeconds: snapped.timestampSeconds });
+                    }}
+                    onLostPointerCapture={() => {
+                      const drag = dragPointerRef.current;
+                      if (drag && drag.markerId === m.id && !drag.hasExceededThreshold) {
+                        seekPlayheadTo(m.timestampSeconds);
+                      }
+                      if (drag?.markerId === m.id) {
+                        dragPointerRef.current = null;
+                      }
+                      setDraggingMarkerState((prev) =>
+                        prev?.markerId === m.id ? null : prev
+                      );
+                      window.setTimeout(() => {
+                        suppressNextWaveformClickRef.current = false;
+                      }, 0);
+                    }}
+                    onDoubleClick={(ev) => {
+                      ev.stopPropagation();
+                      onRenameMarker?.(m.id);
+                    }}
+                    onKeyDown={(ev) => {
+                      if (ev.key === 'F2' || ev.key === 'Enter') {
+                        ev.preventDefault();
+                        ev.stopPropagation();
+                        onRenameMarker?.(m.id);
+                        return;
+                      }
+                      if (ev.key === 'ArrowLeft' || ev.key === 'ArrowRight') {
+                        ev.preventDefault();
+                        ev.stopPropagation();
+                        const step = ev.shiftKey ? 0.25 : 0.05;
+                        const delta = ev.key === 'ArrowLeft' ? -step : step;
+                        const nextTime = nudgeMarkerTimestamp(
+                          m.timestampSeconds,
+                          delta,
+                          config.songDurationSeconds
+                        );
+                        updateMarker(m.id, { timestampSeconds: nextTime });
+                        setViewport((prev) =>
+                          ensureTimeVisibleInViewport(
+                            prev,
+                            nextTime,
+                            config.songDurationSeconds
+                          )
+                        );
+                      }
+                    }}
+                  >
+                    {compiledInfo ? `Q${compiledInfo.cueNumber}: ${m.label}` : `[OFF] ${m.label}`}
+                  </div>
+
+                  {isThisDragging && (
+                    <div className="marker-drag-tooltip mono">
+                      {m.timestampSeconds.toFixed(3)}s
+                      {compiledInfo ? ` (${compiledInfo.absoluteSmpte})` : ''}
+                      {snappedBeat ? ` • Snapped Bar ${snappedBeat.bar}.${snappedBeat.beat}` : ''}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+
+            <PlayheadCursor viewport={viewport} />
+
+            {/* Visual Pre-Roll / Count-In Metronome Overlay */}
+            {countInState?.active && (() => {
+              const beatInfo = getCountInBeatInfo(
+                countInState.currentBeatIndex,
+                countInMode,
+                timeSignature.beats
+              );
+              return (
+                <div className="count-in-overlay" aria-live="assertive">
+                  <div style={{ fontSize: '0.92rem', fontWeight: 700, color: '#f59e0b', letterSpacing: '0.06em' }}>
+                    COUNT-IN: BAR {beatInfo.barNumber} OF {beatInfo.totalBars}
+                  </div>
+                  <div className="count-in-number">{beatInfo.beatInBar}</div>
+                  <div className="count-in-subtext">
+                    Audio playback begins in {beatInfo.remainingBeats} beat{beatInfo.remainingBeats === 1 ? '' : 's'}
+                  </div>
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-danger"
+                    style={{ marginTop: '0.5rem', pointerEvents: 'auto' }}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      cancelCountIn();
+                    }}
+                  >
+                    Cancel Count-In
+                  </button>
+                </div>
+              );
+            })()}
+          </div>
+        </div>
+      </div>
+      <TimelineScrollbar viewport={viewport} songDurationSeconds={config.songDurationSeconds} setViewport={setViewport} />
+    </div>
+  );
+}

@@ -4,29 +4,21 @@ import { CompiledShow, ExportValidationReport } from '../../types/cueforge';
 
 export interface AppHeaderProps {
   compiledShow: CompiledShow;
-  projectError: string;
-  projectStatus: string;
   validationReport: ExportValidationReport;
+  /** The open project's name and actions. */
+  projectMenu?: ReactNode;
   /** Workflow step bar, shown in the middle of the header. */
   children?: ReactNode;
 }
 
-export function AppHeader({ compiledShow, projectError, projectStatus, validationReport, children }: AppHeaderProps) {
+export function AppHeader({ compiledShow, validationReport, projectMenu, children }: AppHeaderProps) {
   return (
     <>
     {/* Top Header & Live 1:1:1 Invariant Telemetry */}
     <header className="app-header">
       <div className="brand-group">
-        <div className="brand-logo">CF</div>
-        <div>
-          <div className="brand-title">
-            CueForge
-            <span className="version-pill">grandMA3 2.5</span>
-          </div>
-          <div className="brand-subtitle">
-            <span role="status">{projectError || projectStatus}</span>
-          </div>
-        </div>
+        <div className="brand-logo" title="CueForge for grandMA3 2.5">CF</div>
+        {projectMenu}
       </div>
 
       {children}

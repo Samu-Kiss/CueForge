@@ -65,7 +65,7 @@ export function AnalysisTab({ analysisMessage, analysisMode, analysisSensitivity
                       <span role="status" className="analyze-status">{analysisMessage || (analysisMode === 'structure' && stagedCandidates.some((candidate) => candidate.eventKind !== 'section') ? 'These are earlier accent results. Analyze again for section suggestions.' : '')}</span>
                     </div>
                     <div className="analyze-meta">
-                      {analysisMode === 'structure' && <span>{bpm} BPM · {timeSignature.beats}/{timeSignature.unit} · adjust in Timeline tools</span>}
+                      {analysisMode === 'structure' && <span>{bpm} BPM · {timeSignature.beats}/{timeSignature.unit} · change it from the tempo button above the timeline</span>}
                       {analysisMode === 'structure' && <span title={MODEL_ATTRIBUTION}>Models: Beat This! · LinkSeg (CC-BY 4.0)</span>}
                       {stems.length > 0 && <span>{stems.length} stem{stems.length === 1 ? '' : 's'} sharpen the result</span>}
                     </div>

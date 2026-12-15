@@ -1,0 +1,291 @@
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { ArrowLeft, AudioLines, Copy, Download, FolderOpen, Pencil, Plus, Search, Sparkles, Trash2, X } from 'lucide-react';
+import type { ProjectSummary } from '../../core/projectLibrary';
+
+export interface NewProjectRequest {
+  name: string;
+  audio?: File;
+}
+
+export interface ProjectHomeProps {
+  projects: ProjectSummary[];
+  /** The project open in the editor, if any. */
+  currentId: string | null;
+  busy: boolean;
+  status: string;
+  onOpen: (id: string) => void;
+  onCreate: (request: NewProjectRequest) => void;
+  onRename: (id: string, name: string) => void;
+  onDuplicate: (id: string) => void;
+  onDownload: (id: string) => void;
+  onDelete: (id: string) => void;
+  onImport: (file: File) => void;
+  onOpenDemo: () => void;
+  /** Goes back to the open project. Only shown when one is open. */
+  onBack?: () => void;
+  /** Show the New project form straight away. */
+  startCreating?: boolean;
+}
+
+type SortKey = 'recent' | 'name';
+
+const formatDuration = (seconds: number) => {
+  const total = Math.max(0, Math.round(seconds));
+  return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`;
+};
+
+function formatUpdated(iso: string) {
+  const date = new Date(iso);
+  const minutes = Math.round((Date.now() - date.getTime()) / 60000);
+  if (minutes < 1) return 'Just now';
+  if (minutes < 60) return `${minutes} min ago`;
+  const hours = Math.round(minutes / 60);
+  if (hours < 24) return `${hours} h ago`;
+  return date.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
+}
+
+/**
+ * The start screen: every saved project, with create, open, rename, duplicate, download and delete.
+ * It is the first thing shown when no project is open, and the project menu in the header leads back here.
+ */
+export function ProjectHome(props: ProjectHomeProps) {
+  const { projects, currentId, busy } = props;
+  const [query, setQuery] = useState('');
+  const [sort, setSort] = useState<SortKey>('recent');
+  const [creating, setCreating] = useState(!!props.startCreating);
+  const [renamingId, setRenamingId] = useState<string | null>(null);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+
+  const shown = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    const list = q ? projects.filter((p) => p.name.toLowerCase().includes(q)) : [...projects];
+    if (sort === 'name') list.sort((a, b) => a.name.localeCompare(b.name));
+    return list;
+  }, [projects, query, sort]);
+
+  return (
+    <div className="home" aria-busy={busy}>
+      <header className="home-top">
+        <div className="home-brand">
+          <span className="brand-logo">CF</span>
+          <span className="home-brand-name">CueForge</span>
+          <span className="version-pill">grandMA3 2.5</span>
+        </div>
+        <div className="home-top-actions">
+          {props.onBack && currentId && (
+            <button type="button" className="btn" onClick={props.onBack} disabled={busy}>
+              <ArrowLeft size={14} aria-hidden="true" /> Back to project
+            </button>
+          )}
+          <label className={`btn ${busy ? 'is-disabled' : ''}`}>
+            <FolderOpen size={14} aria-hidden="true" /> Open file
+            <input type="file" className="visually-hidden" accept=".cueforge,.json" disabled={busy}
+              onChange={(event) => {
+                const file = event.target.files?.[0];
+                if (file) props.onImport(file);
+                event.target.value = '';
+              }} />
+          </label>
+          <button type="button" className="btn btn-primary" onClick={() => setCreating(true)} disabled={busy}>
+            <Plus size={14} aria-hidden="true" /> New project
+          </button>
+        </div>
+      </header>
+
+      <main className="home-main">
+        {creating && (
+          <NewProjectForm busy={busy} onCancel={() => setCreating(false)}
+            onCreate={(request) => { setCreating(false); props.onCreate(request); }} />
+        )}
+
+        <section className="home-list" aria-labelledby="home-projects-title">
+          <div className="home-list-head">
+            <h1 id="home-projects-title">Projects</h1>
+            <span className="home-count">{projects.length}</span>
+            {projects.length > 0 && (
+              <div className="home-filters">
+                <label className="home-search">
+                  <Search size={14} aria-hidden="true" />
+                  <span className="visually-hidden">Search projects</span>
+                  <input type="search" placeholder="Search" value={query} onChange={(e) => setQuery(e.target.value)} />
+                </label>
+                <label className="home-sort">
+                  <span className="visually-hidden">Sort projects</span>
+                  <select value={sort} onChange={(e) => setSort(e.target.value as SortKey)}>
+                    <option value="recent">Last edited</option>
+                    <option value="name">Name</option>
+                  </select>
+                </label>
+              </div>
+            )}
+          </div>
+
+          {projects.length === 0 ? (
+            <div className="home-empty">
+              <AudioLines size={28} aria-hidden="true" />
+              <h2>Start your first show</h2>
+              <p>Create a project from a song, or open the demo to see how CueForge works. Projects are saved in this browser with their audio and stems.</p>
+              <div className="home-empty-actions">
+                <button type="button" className="btn btn-primary" onClick={() => setCreating(true)} disabled={busy}>
+                  <Plus size={14} aria-hidden="true" /> New project
+                </button>
+                <button type="button" className="btn" onClick={props.onOpenDemo} disabled={busy}>
+                  <Sparkles size={14} aria-hidden="true" /> Open the demo
+                </button>
+              </div>
+            </div>
+          ) : shown.length === 0 ? (
+            <p className="home-note">No project matches “{query}”.</p>
+          ) : (
+            <ul className="home-rows" aria-label="Saved projects">
+              {shown.map((project) => (
+                <ProjectRow key={project.id} project={project} isCurrent={project.id === currentId} busy={busy}
+                  renaming={renamingId === project.id} deleting={deletingId === project.id}
+                  onOpen={() => props.onOpen(project.id)}
+                  onStartRename={() => { setDeletingId(null); setRenamingId(project.id); }}
+                  onRename={(name) => { setRenamingId(null); if (name !== project.name) props.onRename(project.id, name); }}
+                  onCancelRename={() => setRenamingId(null)}
+                  onDuplicate={() => props.onDuplicate(project.id)}
+                  onDownload={() => props.onDownload(project.id)}
+                  onStartDelete={() => { setRenamingId(null); setDeletingId(project.id); }}
+                  onDelete={() => { setDeletingId(null); props.onDelete(project.id); }}
+                  onCancelDelete={() => setDeletingId(null)} />
+              ))}
+            </ul>
+          )}
+        </section>
+
+        {projects.length > 0 && (
+          <aside className="home-templates" aria-label="Templates">
+            <h2>Start from a template</h2>
+            <button type="button" className="home-template" onClick={props.onOpenDemo} disabled={busy}>
+              <Sparkles size={16} aria-hidden="true" />
+              <span><strong>Demo show</strong><small>A sample song with sections, beats and cues. Opens as a new copy, so your projects stay untouched.</small></span>
+            </button>
+          </aside>
+        )}
+        <p className="home-status" role="status">{props.status}</p>
+      </main>
+    </div>
+  );
+}
+
+function NewProjectForm({ busy, onCreate, onCancel }: { busy: boolean; onCreate: (r: NewProjectRequest) => void; onCancel: () => void }) {
+  const [name, setName] = useState('');
+  const [audio, setAudio] = useState<File | undefined>();
+  const [dragging, setDragging] = useState(false);
+  const nameRef = useRef<HTMLInputElement>(null);
+  useEffect(() => { nameRef.current?.focus(); }, []);
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    const trimmed = name.trim() || audio?.name.replace(/\.[^.]+$/, '') || 'Untitled project';
+    onCreate({ name: trimmed, audio });
+  };
+  return (
+    <form className="home-new" onSubmit={submit} aria-label="New project">
+      <div className="home-new-head">
+        <h2>New project</h2>
+        <button type="button" className="icon-btn" onClick={onCancel} aria-label="Cancel new project"><X size={16} /></button>
+      </div>
+      <label className="field-label">Name
+        <input ref={nameRef} type="text" value={name} maxLength={120} placeholder={audio ? audio.name.replace(/\.[^.]+$/, '') : 'Song or show name'}
+          onChange={(e) => setName(e.target.value)} />
+      </label>
+      <div className="home-audio-field">
+        <span>Song audio <small>(optional)</small></span>
+        <label className={`home-audio-drop ${dragging ? 'is-dragging' : ''}`}
+          onDragOver={(e) => { e.preventDefault(); setDragging(true); }}
+          onDragLeave={() => setDragging(false)}
+          onDrop={(e) => {
+            e.preventDefault();
+            setDragging(false);
+            const file = Array.from(e.dataTransfer.files).find((f) => f.type.startsWith('audio/') || /\.(wav|mp3|flac|aiff?|ogg|m4a)$/i.test(f.name));
+            if (file) setAudio(file);
+          }}>
+          <AudioLines size={18} aria-hidden="true" />
+          <span>
+            <strong>{audio ? audio.name : 'Choose the full mix'}</strong>
+            <small>{audio ? 'Click to choose another file' : 'Or drop it here. You can add stems later.'}</small>
+          </span>
+          <input type="file" className="visually-hidden" accept="audio/*" onChange={(e) => setAudio(e.target.files?.[0] ?? undefined)} />
+        </label>
+      </div>
+      <div className="home-new-actions">
+        <button type="button" className="btn" onClick={onCancel}>Cancel</button>
+        <button type="submit" className="btn btn-primary" disabled={busy}>Create project</button>
+      </div>
+    </form>
+  );
+}
+
+interface RowProps {
+  project: ProjectSummary;
+  isCurrent: boolean;
+  busy: boolean;
+  renaming: boolean;
+  deleting: boolean;
+  onOpen: () => void;
+  onStartRename: () => void;
+  onRename: (name: string) => void;
+  onCancelRename: () => void;
+  onDuplicate: () => void;
+  onDownload: () => void;
+  onStartDelete: () => void;
+  onDelete: () => void;
+  onCancelDelete: () => void;
+}
+
+function ProjectRow({ project, isCurrent, busy, renaming, deleting, ...on }: RowProps) {
+  const [name, setName] = useState(project.name);
+  const inputRef = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (renaming) { setName(project.name); requestAnimationFrame(() => { inputRef.current?.focus(); inputRef.current?.select(); }); }
+  }, [renaming, project.name]);
+
+  return (
+    <li className={`home-row ${isCurrent ? 'is-current' : ''}`}>
+      {renaming ? (
+        <form className="home-row-rename" onSubmit={(e) => { e.preventDefault(); if (name.trim()) on.onRename(name.trim()); }}>
+          <label className="visually-hidden" htmlFor={`rename-${project.id}`}>New name for {project.name}</label>
+          <input id={`rename-${project.id}`} ref={inputRef} type="text" value={name} maxLength={120}
+            onChange={(e) => setName(e.target.value)}
+            onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); on.onCancelRename(); } }} />
+          <button type="submit" className="btn btn-sm btn-primary" disabled={!name.trim()}>Save name</button>
+          <button type="button" className="btn btn-sm" onClick={on.onCancelRename}>Cancel</button>
+        </form>
+      ) : (
+        <button type="button" className="home-row-open" onClick={on.onOpen} disabled={busy}
+          aria-label={`Open ${project.name}`}>
+          <span className="home-row-name">
+            <strong>{project.name}</strong>
+            {isCurrent && <span className="home-badge is-current">Open now</span>}
+          </span>
+          <span className="home-row-meta">
+            <span>{formatDuration(project.durationSeconds)}</span>
+            {project.bpm > 0 && <span>{Math.round(project.bpm * 10) / 10} BPM</span>}
+            <span>{project.markerCount} cue{project.markerCount === 1 ? '' : 's'}</span>
+            {project.stemCount > 0 && <span>{project.stemCount} stem{project.stemCount === 1 ? '' : 's'}</span>}
+            {!project.hasAudio && <span className="home-badge">No audio</span>}
+            {project.analyzed && <span className="home-badge is-ok">Analyzed</span>}
+          </span>
+          <span className="home-row-date">{formatUpdated(project.updatedAt)}</span>
+        </button>
+      )}
+
+      {deleting ? (
+        <div className="home-row-confirm" role="alert">
+          <span>Delete “{project.name}” and its audio from this browser?</span>
+          <button type="button" className="btn btn-sm btn-danger" onClick={on.onDelete} disabled={busy}>Delete {project.name}</button>
+          <button type="button" className="btn btn-sm" onClick={on.onCancelDelete}>Keep it</button>
+        </div>
+      ) : !renaming && (
+        <div className="home-row-actions">
+          <button type="button" className="icon-btn" onClick={on.onStartRename} disabled={busy} aria-label={`Rename ${project.name}`} title="Rename"><Pencil size={14} /></button>
+          <button type="button" className="icon-btn" onClick={on.onDuplicate} disabled={busy} aria-label={`Duplicate ${project.name}`} title="Duplicate"><Copy size={14} /></button>
+          <button type="button" className="icon-btn" onClick={on.onDownload} disabled={busy} aria-label={`Download ${project.name}`} title="Download a backup with audio"><Download size={14} /></button>
+          <button type="button" className="icon-btn is-danger" onClick={on.onStartDelete} disabled={busy} aria-label={`Delete ${project.name}`} title="Delete"><Trash2 size={14} /></button>
+        </div>
+      )}
+    </li>
+  );
+}

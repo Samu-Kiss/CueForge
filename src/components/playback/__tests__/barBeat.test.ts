@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { barBeatAt } from '../TransportBar';
+import { barBeatAt } from '../barBeat';
 import type { BeatGridPoint } from '../../../types/cueforge';
 
 const grid: BeatGridPoint[] = [0, 0.5, 1, 1.5, 2].map((t, i) => ({

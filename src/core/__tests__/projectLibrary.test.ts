@@ -1,7 +1,7 @@
 import 'fake-indexeddb/auto';
 import JSZip from 'jszip';
 import { describe, expect, it } from 'vitest';
-import { ProjectSnapshot, exportProjectArchive, importProjectArchive, listLibraryProjects, packStem, readLibraryProject, saveLibraryProject } from '../projectLibrary';
+import { ProjectSnapshot, deleteLibraryProject, duplicateLibraryProject, exportProjectArchive, importProjectArchive, listLibraryProjects, packStem, putLibraryProject, readLibraryProject, renameLibraryProject, saveLibraryProject } from '../projectLibrary';
 
 function project(id: string): ProjectSnapshot {
   return { id, updatedAt: new Date().toISOString(),
@@ -14,6 +14,33 @@ function project(id: string): ProjectSnapshot {
 }
 
 describe('Project library and portable archives', () => {
+  it('renames, duplicates and deletes saved projects without opening them', async () => {
+    await saveLibraryProject(project('crud-open'));
+    await putLibraryProject(project('crud-other'));
+    // Saving without opening keeps the active project.
+    expect((await readLibraryProject())?.id).toBe('crud-open');
+
+    await renameLibraryProject('crud-other', 'Festival set');
+    expect((await readLibraryProject('crud-other'))?.project.config.songTitle).toBe('Festival set');
+    expect((await readLibraryProject())?.id).toBe('crud-open');
+
+    const copyId = await duplicateLibraryProject('crud-other');
+    const copy = (await readLibraryProject(copyId))!;
+    expect(copyId).not.toBe('crud-other');
+    expect(copy.project.config.songTitle).toBe('Festival set copy');
+    expect(copy.project.bpm).toBe(128);
+    expect((await listLibraryProjects()).find((p) => p.id === copyId)).toMatchObject({ name: 'Festival set copy', bpm: 128, durationSeconds: 60, hasAudio: false, analyzed: false });
+
+    await deleteLibraryProject('crud-other');
+    expect(await readLibraryProject('crud-other')).toBeUndefined();
+    expect((await readLibraryProject())?.id).toBe('crud-open');
+
+    // Deleting the active project leaves nothing to reopen on start.
+    await deleteLibraryProject('crud-open');
+    expect(await readLibraryProject()).toBeUndefined();
+    expect((await listLibraryProjects()).map((p) => p.id)).toContain(copyId);
+  });
+
   it('keeps multiple projects independently and restores the last active project', async () => {
     await saveLibraryProject(project('first'));
     await saveLibraryProject(project('second'));
