@@ -6,6 +6,7 @@ import type { BarFeatures, StemPresence } from './songFeatures';
 import type { SongAnalysis } from './musicAnalysis';
 import { describeSections, detectEvents } from './songStructure';
 import { applyBiquadFilter } from '../multiBandAnalysis';
+import { alignSectionsToVocals, rmsEnvelope, vocalEntries } from './vocalPickups';
 
 export type StemRole = 'drums' | 'bass' | 'vocals' | 'other' | 'custom';
 
@@ -77,11 +78,16 @@ export function refineWithStems(analysis: SongAnalysis, stems: StemInput[], sens
   if (!stems.length || !analysis.bars.length) return analysis;
   const bars = fuseStems(analysis.bars.map(({ stems: _unused, ...bar }) => bar), stemPresence(stems, analysis.bars));
   const plain = analysis.sections.map(({ start, end, label }) => ({ start, end, label }));
+  // The user's own vocal stem beats the server's separated one for finding where the singer comes in.
+  const vocals = stems.filter((s) => s.type === 'vocals' && s.channels.length);
+  const entries = vocals.length ? vocalEntries(rmsEnvelope(mixStems(vocals)!.channels[0], vocals[0].sampleRate)) : analysis.vocalEntries;
+  const aligned = entries ? alignSectionsToVocals(plain, entries, analysis.grid.map((g) => g.time), analysis.beatsPerBar) : plain;
   return {
     ...analysis,
     bars,
-    sections: describeSections(plain, bars),
+    sections: describeSections(aligned, bars),
     events: detectEvents(bars, { sensitivity, boundaries: plain.slice(1).map((s) => s.start) }),
+    ...(entries ? { vocalEntries: entries } : {}),
   };
 }
 

@@ -14,6 +14,7 @@ export interface LocalAnalysisResult {
   segments: AllInOneSegment[];
   beats: number[];
   downbeats: number[];
+  vocalEnvelope?: { fps: number; values: number[] } | null;
 }
 
 /** All-In-One (Harmonix) labels -> CueForge section names. */

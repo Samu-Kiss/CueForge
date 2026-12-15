@@ -55,6 +55,19 @@ def parse_body(body: bytes):
   return header, sources
 
 
+ENVELOPE_FPS = 50
+
+
+def envelope(wave: np.ndarray, rate: int, fps: int = ENVELOPE_FPS) -> list:
+  """RMS per 1/fps second frame, rounded to keep the JSON small."""
+  hop = rate // fps
+  frames = len(wave) // hop
+  if frames == 0:
+    return []
+  power = np.square(np.asarray(wave[:frames * hop], np.float64)).reshape(frames, hop).mean(axis=1)
+  return np.sqrt(power).round(5).tolist()
+
+
 def resample(wave: np.ndarray, rate: int, target: int) -> np.ndarray:
   from math import gcd
   from scipy.signal import resample_poly
@@ -123,6 +136,7 @@ class Handler(BaseHTTPRequestHandler):
           sources = demix(mix, SAMPLE_RATE)
           separated = True
         result = analyze_sources(sources, with_activations=bool(header.get('activations')))
+        vocals = sources.get('vocals')
       self._json(200, {
         'version': VERSION,
         'device': device_name(),
@@ -133,6 +147,8 @@ class Handler(BaseHTTPRequestHandler):
         'beats': result.beats,
         'downbeats': result.downbeats,
         'activations': result.activations,
+        # Loudness of the vocal stem, so the app can start sections where the singer comes in.
+        'vocalEnvelope': None if vocals is None else {'fps': ENVELOPE_FPS, 'values': envelope(vocals, SAMPLE_RATE)},
       })
     except Exception as error:  # report the failure to the browser instead of dropping the connection
       traceback.print_exc()

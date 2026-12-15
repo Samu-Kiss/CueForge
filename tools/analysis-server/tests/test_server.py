@@ -17,3 +17,11 @@ def test_parse_body():
   h, s = parse_body(body)
   assert h['sampleRate'] == 44100
   assert np.array_equal(s['bass'], a) and np.array_equal(s['drums'], b)
+
+
+def test_envelope():
+  from server import envelope
+  wave = np.concatenate([np.zeros(44100, np.float32), 0.5 * np.ones(44100, np.float32)])
+  env = envelope(wave, 44100)
+  assert len(env) == 100
+  assert env[10] == 0 and abs(env[80] - 0.5) < 1e-6

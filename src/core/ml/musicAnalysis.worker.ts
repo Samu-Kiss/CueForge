@@ -95,7 +95,7 @@ async function handle(request: WorkerRequest) {
           if (!result) return null;
           console.info(`[CueForge analysis] All-In-One on ${result.device} in ${result.seconds} s: ${result.segments.length} segments`);
           sectionsBy = ` + All-In-One (${result.device})`;
-          return sectionsFromAllInOne(result.segments, wave22k.length / 22050);
+          return { sections: sectionsFromAllInOne(result.segments, wave22k.length / 22050), vocals: result.vocalEnvelope ?? undefined };
         } finally {
           clearInterval(heartbeat);
         }

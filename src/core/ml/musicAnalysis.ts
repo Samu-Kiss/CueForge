@@ -12,6 +12,7 @@ import { BEAT_THIS_SR, beatThisSpectrogram } from './beatThisFrontend';
 import { BeatChunkRunner, trackBeats } from './beatThis';
 import { BarFeatures, barsFromBeats, computeBarFeatures, estimateBeatPeriod, normaliseBarFeatures } from './songFeatures';
 import { buildBeatGrid, GridBeat } from './beatGrid';
+import { alignSectionsToVocals, VocalEnvelope, vocalEntries } from './vocalPickups';
 import { describeSections, detectEvents, refineSections, SongEvent, SongSection } from './songStructure';
 
 export type LinkSegRunner = (mel: Float32Array, count: number) => Promise<{ bound: Float32Array; label: Float32Array }>;
@@ -30,6 +31,8 @@ export interface SongAnalysis {
   events: SongEvent[];
   /** Per-bar features normalised to the song (0..1), for energy curves and debugging. */
   bars: BarFeatures[];
+  /** Where the voice comes in after a silence (s), when a vocal stem was available. */
+  vocalEntries?: number[];
 }
 
 export type AnalysisStage = 'spectrogram' | 'beats' | 'sections' | 'events';
@@ -46,7 +49,7 @@ export interface AnalyzeSongOptions {
    * Sections from somewhere better than LinkSeg (the local All-In-One server). Return null to
    * fall back to LinkSeg, e.g. when the server is not running.
    */
-  sectionSource?: (wave22k: Float32Array, beats: number[]) => Promise<{ start: number; end: number; label: string }[] | null>;
+  sectionSource?: (wave22k: Float32Array, beats: number[]) => Promise<{ sections: { start: number; end: number; label: string }[]; vocals?: VocalEnvelope } | null>;
 }
 
 export type PartialSongAnalysis =
@@ -85,16 +88,18 @@ export async function analyzeSong(
 
   progress({ stage: 'sections', fraction: 0 });
   const external = options.sectionSource ? await options.sectionSource(wave22k, beats) : null;
-  const rawSections = external ?? await runLinkSeg(wave22k, beats, runLinkSegModel, options.sectionWindowSeconds ?? 8);
+  const rawSections = external?.sections ?? await runLinkSeg(wave22k, beats, runLinkSegModel, options.sectionWindowSeconds ?? 8);
   options.onPartial?.({ stage: 'sections', sections: rawSections });
 
   progress({ stage: 'events', fraction: 0 });
   const bars = normaliseBarFeatures(computeBarFeatures(spect, frames, barsFromBeats(grid.map((g) => g.time), downbeats, durationSeconds, beatsPerBar)));
   const refined = refineSections(rawSections, bars);
-  const sections = describeSections(refined, bars);
+  const entries = external?.vocals ? vocalEntries(external.vocals) : undefined;
+  const aligned = entries ? alignSectionsToVocals(refined, entries, grid.map((g) => g.time), beatsPerBar) : refined;
+  const sections = describeSections(aligned, bars);
   const events = detectEvents(bars, { sensitivity: options.sensitivity, boundaries: refined.slice(1).map((s) => s.start) });
   progress({ stage: 'events', fraction: 1 });
-  return { durationSeconds, bpm, beats, grid, downbeats, beatsPerBar, sections, events, bars };
+  return { durationSeconds, bpm, beats, grid, downbeats, beatsPerBar, sections, events, bars, ...(entries ? { vocalEntries: entries } : {}) };
 }
 
 /** Re-run only the drop/build/breakdown rules, e.g. after the sensitivity slider moves. No model call. */
