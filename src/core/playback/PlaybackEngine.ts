@@ -10,6 +10,23 @@ export interface EngineTrack {
 export interface MetronomeSettings {
   secondsPerBeat: number;
   beatsPerBar: number;
+  /**
+   * Detected beats (song seconds, ascending). When present the metronome clicks on them, so it
+   * follows the music's real phase and tempo changes instead of a fixed BPM counted from 0 s.
+   */
+  beats?: { time: number; downbeat: boolean }[];
+}
+
+/** Index of the first beat at or after `seconds`. */
+export function firstBeatAtOrAfter(beats: { time: number }[], seconds: number): number {
+  let lo = 0;
+  let hi = beats.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (beats[mid].time < seconds - 1e-6) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo;
 }
 
 interface LiveTrack {
@@ -245,7 +262,10 @@ export class PlaybackEngine {
   private restartMetronome(): void {
     this.stopMetronome();
     if (!this.playing || !this.metronome || !this.ctx) return;
-    this.nextBeatIndex = Math.ceil(this.startOffset / this.metronome.secondsPerBeat - 1e-6);
+    const beats = this.metronome.beats;
+    this.nextBeatIndex = beats?.length
+      ? firstBeatAtOrAfter(beats, this.startOffset)
+      : Math.ceil(this.startOffset / this.metronome.secondsPerBeat - 1e-6);
     const tick = () => this.scheduleMetronome();
     tick();
     this.metronomeTimer = window.setInterval(tick, METRONOME_TICK_MS);
@@ -263,6 +283,16 @@ export class PlaybackEngine {
     if (!ctx || !settings || !this.playing) return;
     const spb = settings.secondsPerBeat;
     const horizonSong = this.startOffset + (ctx.currentTime + METRONOME_LOOKAHEAD_SECONDS - this.startContextTime);
+    const beats = settings.beats;
+    if (beats?.length) {
+      while (this.nextBeatIndex < beats.length && beats[this.nextBeatIndex].time < horizonSong) {
+        const beat = beats[this.nextBeatIndex++];
+        const when = this.startContextTime + (beat.time - this.startOffset);
+        if (when >= ctx.currentTime - 0.005) this.metronomeClicks.push(this.metronomeEngine.playClick(beat.downbeat, when));
+      }
+      if (this.metronomeClicks.length > 64) this.metronomeClicks = this.metronomeClicks.slice(-16);
+      return;
+    }
     const fromSong = this.nextBeatIndex * spb;
     for (const index of beatsInWindow(fromSong, horizonSong, spb)) {
       const when = this.startContextTime + (index * spb - this.startOffset);

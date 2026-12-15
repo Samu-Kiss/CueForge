@@ -335,7 +335,7 @@ describe('Interactive Timeline UX: Zoom/Pan, Marker Dragging, Snap-to-Beat-Grid 
     expect(shouldIgnoreGlobalShortcut({ tagName: 'TEXTAREA' }, 'KeyM')).toBe(true);
     expect(shouldIgnoreGlobalShortcut({ tagName: 'SELECT' }, 'Space')).toBe(true);
     expect(shouldIgnoreGlobalShortcut({ tagName: 'DIV', isContentEditable: true }, 'KeyM')).toBe(true);
-    expect(shouldIgnoreGlobalShortcut({ tagName: 'BUTTON' }, 'Space')).toBe(true);
+    expect(shouldIgnoreGlobalShortcut({ tagName: 'BUTTON' }, 'Space')).toBe(false);
     expect(shouldIgnoreGlobalShortcut({ tagName: 'BUTTON' }, 'KeyM')).toBe(false);
     expect(shouldIgnoreGlobalShortcut({ tagName: 'DIV' }, 'Space')).toBe(false);
     expect(shouldIgnoreGlobalShortcut(null, 'Space')).toBe(false);
@@ -349,7 +349,7 @@ describe('Interactive Timeline UX: Zoom/Pan, Marker Dragging, Snap-to-Beat-Grid 
       tagName: 'SPAN',
       closest: (sel: string) => (sel.includes('button') ? {} : null),
     };
-    expect(shouldIgnoreGlobalShortcut(nestedInButton, 'Space')).toBe(true);
+    expect(shouldIgnoreGlobalShortcut(nestedInButton, 'Space')).toBe(false);
     expect(shouldIgnoreGlobalShortcut(nestedInButton, 'KeyM')).toBe(false);
   });
 });

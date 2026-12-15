@@ -241,14 +241,10 @@ export function shouldIgnoreGlobalShortcut(
     if (target.closest('input, textarea, select, [contenteditable="true"]')) {
       return true;
     }
-    if (keyCode === 'Space' && target.closest('button, a, summary, [role="button"]')) {
-      return true;
-    }
   }
-  // Allow native button/link activation on Space without double-firing transport toggle
-  if (keyCode === 'Space' && (tag === 'BUTTON' || tag === 'A' || tag === 'SUMMARY')) {
-    return true;
-  }
+  // Space is always play/pause, as in a DAW, even when a button kept focus after a click.
+  // The caller prevents the default so the focused button is not pressed again.
+  void keyCode;
   return false;
 }
 

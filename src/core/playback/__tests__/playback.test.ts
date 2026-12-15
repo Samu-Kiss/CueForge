@@ -177,4 +177,27 @@ describe('PlaybackEngine', () => {
     expect(FakeSource.started[0].when).toBeCloseTo(102.03, 6);
     expect(engine.position()).toBe(0);
   });
+
+  it('clicks on the detected beats, not on a fixed BPM counted from 0 s', () => {
+    vi.useFakeTimers();
+    const clicks: { downbeat: boolean; when: number }[] = [];
+    const metronome = new MetronomeEngine();
+    metronome.playClick = (downbeat: boolean, when?: number) => { clicks.push({ downbeat, when: when ?? -1 }); return () => {}; };
+    vi.stubGlobal('AudioContext', FakeContext);
+    vi.stubGlobal('window', globalThis);
+    const engine = new PlaybackEngine(metronome);
+    engine.setDuration(240);
+    // 120 BPM grid whose first beat is at 0.37 s, downbeat every 4 beats.
+    const beats = Array.from({ length: 40 }, (_, i) => ({ time: 0.37 + i * 0.5, downbeat: i % 4 === 0 }));
+    engine.setMetronome({ secondsPerBeat: 0.5, beatsPerBar: 4, beats });
+    engine.play(1);
+    const ctx = FakeContext.instances[0];
+    for (let step = 0; step < 120; step++) { ctx.currentTime += 0.025; vi.advanceTimersByTime(25); }
+    // Started at song 1.0 s (context 100): the next beat is 1.37 s, heard at context 100.37.
+    expect(clicks[0].when).toBeCloseTo(100.37, 6);
+    expect(clicks.map((c) => c.when)).toEqual(clicks.map((_, i) => expect.closeTo(100.37 + i * 0.5, 6)));
+    expect(clicks.find((c) => c.downbeat)!.when).toBeCloseTo(101.37, 6); // beat 4 at song 2.37 s
+    engine.pause();
+    vi.useRealTimers();
+  });
 });

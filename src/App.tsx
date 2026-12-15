@@ -709,10 +709,17 @@ export function App() {
   useEffect(() => {
     engine.setMetronome(
       metronomeEnabled
-        ? { secondsPerBeat: getSecondsPerBeat(bpm, timeSignature.unit), beatsPerBar: timeSignature.beats }
+        ? {
+            secondsPerBeat: getSecondsPerBeat(bpm, timeSignature.unit),
+            beatsPerBar: timeSignature.beats,
+            // Click on the beats the timeline shows, not on a fixed BPM counted from 0 s.
+            beats: beatGrid.length > 1
+              ? [...beatGrid].sort((a, b) => a.timestampSeconds - b.timestampSeconds).map((point) => ({ time: point.timestampSeconds, downbeat: point.beat === 1 }))
+              : undefined,
+          }
         : null
     );
-  }, [engine, metronomeEnabled, bpm, timeSignature]);
+  }, [engine, metronomeEnabled, bpm, timeSignature, beatGrid]);
 
   // One animation-frame loop publishes the audio position to the playhead store and turns
   // the page of a zoomed timeline when the playhead reaches its edge.
