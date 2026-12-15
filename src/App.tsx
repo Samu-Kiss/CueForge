@@ -92,6 +92,7 @@ import {
   followPlayheadViewport,
   panViewport,
   shouldIgnoreGlobalShortcut,
+  snapTimeToBeatGrid,
   viewportRatioToTime,
 } from './core/timelineNavigation';
 import { ShowSettingsPanel } from './components/settings/ShowSettingsPanel';
@@ -761,7 +762,8 @@ export function App() {
       container.removeEventListener('wheel', handleWheel);
       if (rafId) cancelAnimationFrame(rafId);
     };
-  }, [config.songDurationSeconds, handleZoom, handlePan]);
+    // The timeline mounts only once a project is open, so re-attach when the editor appears.
+  }, [config.songDurationSeconds, handleZoom, handlePan, editorOpen, showHome]);
 
   // Keep the engine in step with isPlaying for callers that only flip the state
   // (Return button, loading audio or a project).
@@ -1091,6 +1093,29 @@ export function App() {
     });
   }
 
+  /** Move the boundary at `start` (end of the previous section, start of this one) and the section cue on it. */
+  function moveSectionBoundary(start: number, to: number) {
+    const i = songSections.findIndex((s) => sectionKey(s.start) === sectionKey(start));
+    if (i <= 0) return;
+    const prev = songSections[i - 1];
+    const cur = songSections[i];
+    const t = Math.min(cur.end - 0.1, Math.max(prev.start + 0.1, to));
+    const names = sectionNamesRef.current;
+    const name = names.get(sectionKey(start));
+    if (name !== undefined) { names.delete(sectionKey(start)); names.set(sectionKey(t), name); }
+    setSongSections((list) => list.map((s, k) => (k === i - 1 ? { ...s, end: t } : k === i ? { ...s, start: t } : s)));
+    setMarkers((list) => list
+      .map((m) => (m.origin === 'analysis' && Math.abs(m.timestampSeconds - start) < 0.1 ? { ...m, timestampSeconds: t } : m))
+      .sort((x, y) => x.timestampSeconds - y.timestampSeconds));
+  }
+
+  /** Snap a section boundary to the beat grid (bars in bar mode) while dragging it. */
+  const snapSectionTime = (t: number) => {
+    if (snapMode === 'off' || !beatGrid.length) return t;
+    const grid = snapMode === 'bar' ? beatGrid.filter((p) => p.beat === 1) : beatGrid;
+    return snapTimeToBeatGrid(t, grid, true, config.songDurationSeconds, snapMode === 'bar' ? 1 : 0.18).timestampSeconds;
+  };
+
   /** Show the model result: real beat grid, tempo and meter; section suggestions in structure mode. */
   function applySongAnalysis(base: SongAnalysis, mode: AnalysisMode, stemList: AudioStem[] = []) {
     const tuned = withSensitivity(base, analysisSensitivity);
@@ -1101,11 +1126,23 @@ export function App() {
     setTimeSignature({ beats: analysis.beatsPerBar, unit: 4 });
     setSongSections(analysis.sections);
     if (mode !== 'structure') return;
-    const candidates = toStructureCandidates(analysis).filter((candidate) => !reviewedCandidateIds.current.has(candidate.id));
+    const all = toStructureCandidates(analysis).filter((candidate) => !reviewedCandidateIds.current.has(candidate.id));
+    // Every section gets its cue straight away; drops, builds and the like stay as suggestions to review.
+    const sectionCues = all.filter((c) => c.id.startsWith('ml:section:'));
+    const candidates = all.filter((c) => !c.id.startsWith('ml:section:'));
+    sectionCues.forEach((c) => reviewedCandidateIds.current.add(c.id));
+    if (sectionCues.length) {
+      setMarkers((prev) => {
+        const fresh = sectionCues
+          .filter((c) => !prev.some((m) => Math.abs(m.timestampSeconds - c.timestampSeconds) < 0.1))
+          .map((c) => promoteCandidateToMarker(c, c.suggestedLabel.replace(/ \(suggested\)$/, '')));
+        return fresh.length ? [...prev, ...fresh].sort((x, y) => x.timestampSeconds - y.timestampSeconds) : prev;
+      });
+    }
     setStagedCandidates(candidates);
     setSourceFilter('all'); setBandFilter('all');
     const source = stemList.length ? ` · refined with ${stemList.length} stems` : '';
-    setAnalysisMessage(`${candidates.length} suggestions · ${analysis.bpm.toFixed(1)} BPM, ${analysis.beatsPerBar}/4${source}. Confirm ✓ or dismiss ✕ each one here or on the timeline; only confirmed cues are exported.`);
+    setAnalysisMessage(`${sectionCues.length} section cues added, ${candidates.length} suggestions · ${analysis.bpm.toFixed(1)} BPM, ${analysis.beatsPerBar}/4${source}. Confirm ✓ or dismiss ✕ each one here or on the timeline; only confirmed cues are exported.`);
   }
 
   async function runModelAnalysis(buffer: AudioBuffer, epoch: number, mode: AnalysisMode, stemList: AudioStem[], source: string) {
@@ -1915,6 +1952,8 @@ export function App() {
               onSelectCues={(start, end) => setSelectedMarkerIds(markersBetween(start, end))}
               onDeleteCues={(start, end) => deleteMarkers(markersBetween(start, end))}
               onRemoveSection={removeSection}
+              onMoveBoundary={moveSectionBoundary}
+              snapTime={snapSectionTime}
               onClearSections={() => { sectionNamesRef.current.clear(); setSongSections([]); }}
             />
           }

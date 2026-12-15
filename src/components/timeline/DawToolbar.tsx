@@ -127,7 +127,7 @@ export function DawToolbar(props: DawToolbarProps) {
         <button type="button" className="daw-icon" onClick={() => props.onZoom(viewport.zoomFactor / 1.5)} aria-label="Zoom out" title="Zoom out (−)" disabled={viewport.zoomFactor <= 1.001}>
           <Minus size={14} />
         </button>
-        <span className="daw-zoom-value mono" title="Ctrl + wheel over the tracks to zoom, Shift + wheel to scroll">
+        <span className="daw-zoom-value mono" title="Alt or Ctrl + wheel over the tracks to zoom at the pointer, Shift + wheel to scroll">
           <ZoomIn size={12} aria-hidden="true" />{viewport.zoomFactor < 10 ? viewport.zoomFactor.toFixed(1) : Math.round(viewport.zoomFactor)}×
         </span>
         <button type="button" className="daw-icon" onClick={() => props.onZoom(viewport.zoomFactor * 1.5)} aria-label="Zoom in" title="Zoom in (+)">

@@ -224,3 +224,17 @@ table.cue-table td, table.cue-table th { padding-top: 7px; padding-bottom: 7px; 
 .daw-track-rename { width: 100%; padding: 2px 6px; font-size: 15px; font-weight: 600; border-radius: 4px; border: 1px solid var(--accent); background: rgba(0,0,0,.3); color: var(--text-primary); }
 .daw-track-title strong { cursor: text; border-radius: 3px; }
 .daw-track-title strong:hover { background: rgba(255,255,255,.06); }
+
+/* Section boundary handle: drag (or arrow keys) to move where a section starts. */
+.daw-overlay .section-band .section-edge {
+  position: absolute; z-index: 2; top: 0; bottom: 0; left: 0; width: 8px;
+  cursor: col-resize; touch-action: none;
+}
+.daw-overlay .section-band .section-edge::before {
+  content: ''; position: absolute; top: 0; bottom: 0; left: 0; width: 3px; border-radius: 1px;
+  background: var(--accent); opacity: 0; transition: opacity .12s;
+}
+.daw-overlay .section-band .section-edge:hover::before,
+.daw-overlay .section-band .section-edge:focus-visible::before,
+.daw-overlay .section-band .section-edge:active::before { opacity: 1; }
+.daw-overlay .section-band .section-edge:focus-visible { outline: none; }
