@@ -471,13 +471,28 @@ export function App() {
     [selectedMarkerIds]
   );
 
-  const handleBulkDelete = useCallback(() => {
-    if (selectedMarkerIds.size === 0) return;
-    if (confirm(`Delete ${selectedMarkerIds.size} selected marker(s)?`)) {
-      setMarkers((prev) => bulkDeleteMarkers(prev, selectedMarkerIds));
-      setSelectedMarkerIds(new Set());
-    }
-  }, [selectedMarkerIds]);
+  /** Cues removed by the last delete, so it can be undone (no confirm dialogs). */
+  const [lastDeleted, setLastDeleted] = useState<Marker[] | null>(null);
+  const deleteMarkers = (ids: Set<string>) => {
+    const removed = markers.filter((m) => ids.has(m.id));
+    if (!removed.length) return;
+    setLastDeleted(removed);
+    setMarkers((prev) => bulkDeleteMarkers(prev, ids));
+    setSelectedMarkerIds(new Set());
+    setFocusedMarkerId((current) => (current && ids.has(current) ? null : current));
+  };
+  const undoDelete = useCallback(() => {
+    if (!lastDeleted) return;
+    setMarkers((prev) => {
+      const have = new Set(prev.map((m) => m.id));
+      return [...prev, ...lastDeleted.filter((m) => !have.has(m.id))].sort((a, b) => a.timestampSeconds - b.timestampSeconds);
+    });
+    setSelectedMarkerIds(new Set(lastDeleted.map((m) => m.id)));
+    setLastDeleted(null);
+  }, [lastDeleted]);
+  const handleBulkDelete = () => deleteMarkers(selectedMarkerIds);
+  const markersBetween = (start: number, end: number) =>
+    new Set(markers.filter((m) => m.timestampSeconds >= start - 1e-6 && m.timestampSeconds < end - 1e-6).map((m) => m.id));
 
   // Zoom & Pan helpers
   const handleZoom = useCallback(
@@ -605,7 +620,9 @@ export function App() {
   // Global keyboard shortcuts: Space to Play/Pause, M to drop confirmed marker at playhead
   useEffect(() => {
     const handleGlobalKeyDown = (e: KeyboardEvent) => {
-      if (showHome || !editorOpen || projectBusy || !projectReady || e.ctrlKey || e.metaKey || e.altKey) return;
+      const mod = e.ctrlKey || e.metaKey;
+      const modShortcut = mod && !e.altKey && !e.shiftKey && (e.key.toLowerCase() === 'z' || e.key.toLowerCase() === 'a');
+      if (showHome || !editorOpen || projectBusy || !projectReady || (mod && !modShortcut) || e.altKey) return;
       if (document.querySelector('dialog[open], [role="dialog"], [role="alertdialog"], [role="menu"]')) return;
       if (
         shouldIgnoreGlobalShortcut(
@@ -664,10 +681,20 @@ export function App() {
       } else if (key === '0') {
         e.preventDefault();
         handleZoom(1, 0);
+      } else if ((key === 'Delete' || key === 'Backspace') && selectedMarkerIds.size > 0) {
+        e.preventDefault();
+        deleteMarkers(selectedMarkerIds);
       } else if ((key === 'Delete' || key === 'Backspace') && focusedMarkerIdRef.current) {
         e.preventDefault();
-        deleteMarker(focusedMarkerIdRef.current);
-        setFocusedMarkerId(null);
+        deleteMarkers(new Set([focusedMarkerIdRef.current]));
+      } else if ((e.ctrlKey || e.metaKey) && key.toLowerCase() === 'z' && !e.shiftKey) {
+        e.preventDefault();
+        undoDelete();
+      } else if ((e.ctrlKey || e.metaKey) && key.toLowerCase() === 'a') {
+        e.preventDefault();
+        setSelectedMarkerIds(new Set(markers.map((m) => m.id)));
+      } else if (key === 'Escape' && selectedMarkerIds.size > 0) {
+        setSelectedMarkerIds(new Set());
       } else if (key === '?') {
         e.preventDefault();
         setShortcutsOpen(true);
@@ -1039,6 +1066,19 @@ export function App() {
     appliedAnalysisRef.current = renamed;
     const fresh = new Map(toStructureCandidates(renamed).map((c) => [c.id, c]));
     setStagedCandidates((prev) => prev.map((c) => fresh.get(c.id) ?? c));
+  }
+
+  /** Remove a section: the previous one (or the next, for the first) takes over its time. */
+  function removeSection(start: number) {
+    setSongSections((prev) => {
+      const i = prev.findIndex((s) => sectionKey(s.start) === sectionKey(start));
+      if (i < 0) return prev;
+      const next = prev.slice();
+      const [gone] = next.splice(i, 1);
+      if (i > 0) next[i - 1] = { ...next[i - 1], end: gone.end };
+      else if (next.length) next[0] = { ...next[0], start: gone.start };
+      return next;
+    });
   }
 
   /** Show the model result: real beat grid, tempo and meter; section suggestions in structure mode. */
@@ -1830,6 +1870,12 @@ export function App() {
           masterDetail={masterDetail}
           onRenameMarker={handleRenameMarker}
           onSelectMarker={setFocusedMarkerId}
+          selectedMarkerIds={selectedMarkerIds}
+          onToggleSelect={toggleMarkerSelection}
+          onDeleteSelected={handleBulkDelete}
+          onClearSelection={() => setSelectedMarkerIds(new Set())}
+          lastDeletedCount={lastDeleted?.length ?? 0}
+          onUndoDelete={undoDelete}
           sectionCount={songSections.filter((section) => section.label !== 'Silence').length}
           seekPlayheadTo={seekPlayheadTo}
           setDraggingMarkerState={setDraggingMarkerState}
@@ -1853,6 +1899,10 @@ export function App() {
               onDismiss={(id) => removeCandidates(new Set([id]))}
               onSeek={(t) => seekPlayheadTo(t)}
               onRename={renameSection}
+              onSelectCues={(start, end) => setSelectedMarkerIds(markersBetween(start, end))}
+              onDeleteCues={(start, end) => deleteMarkers(markersBetween(start, end))}
+              onRemoveSection={removeSection}
+              onClearSections={() => { sectionNamesRef.current.clear(); setSongSections([]); }}
             />
           }
         />

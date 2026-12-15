@@ -53,6 +53,14 @@ export interface DawTimelineProps {
   onSelectMarker?: (markerId: string) => void;
   /** The cue shown in the inspector; its flag is highlighted. */
   focusedMarkerId?: string | null;
+  /** Cues picked for a bulk action (Shift/Ctrl/Cmd-click a flag). */
+  selectedMarkerIds?: Set<string>;
+  onToggleSelect?: (markerId: string) => void;
+  onDeleteSelected?: () => void;
+  onClearSelection?: () => void;
+  /** How many cues the last delete removed; offers Undo while above 0. */
+  lastDeletedCount?: number;
+  onUndoDelete?: () => void;
 }
 
 const MASTER_COLOR = { color: '#8c939b', played: '#dde1e5' };
@@ -127,6 +135,18 @@ export function DawTimeline(props: DawTimelineProps) {
           </div>
           <div className="daw-head daw-head-lane" style={{ gridRow: 3 }}>
             <strong>Cues</strong>
+            {(props.selectedMarkerIds?.size ?? 0) > 0 ? (
+              <span className="cue-selection" role="group" aria-label="Selected cues">
+                <span>{props.selectedMarkerIds!.size} selected</span>
+                <button type="button" className="cue-selection-btn is-danger" onClick={props.onDeleteSelected}>Delete {props.selectedMarkerIds!.size}</button>
+                <button type="button" className="cue-selection-btn" onClick={props.onClearSelection} aria-label="Clear selection">Clear</button>
+              </span>
+            ) : (props.lastDeletedCount ?? 0) > 0 ? (
+              <span className="cue-selection" role="status">
+                <span>Deleted {props.lastDeletedCount}</span>
+                <button type="button" className="cue-selection-btn" onClick={props.onUndoDelete}>Undo</button>
+              </span>
+            ) : null}
             <span className="daw-head-count" title={`${exportable} exported to grandMA3${props.suggestionCount ? `, ${props.suggestionCount} suggested` : ''}`}>
               {markers.length}{props.suggestionCount ? <em> +{props.suggestionCount}</em> : null}
             </span>
@@ -236,7 +256,7 @@ export function DawTimeline(props: DawTimelineProps) {
               return (
                 <div
                   key={m.id}
-                  className={`marker-pin ${isThisDragging ? 'is-dragging' : ''} ${focusedMarkerId === m.id ? 'is-focused' : ''}`}
+                  className={`marker-pin ${isThisDragging ? 'is-dragging' : ''} ${focusedMarkerId === m.id ? 'is-focused' : ''} ${props.selectedMarkerIds?.has(m.id) ? 'is-selected' : ''}`}
                   style={{
                     left: `${leftPct}%`,
                     ['--cue' as string]: m.exportEnabled ? color : '#64748b',
@@ -267,7 +287,8 @@ export function DawTimeline(props: DawTimelineProps) {
                     onClick={(ev) => {
                       ev.stopPropagation();
                       suppressNextWaveformClickRef.current = false;
-                      onSelectMarker?.(m.id);
+                      if ((ev.shiftKey || ev.ctrlKey || ev.metaKey) && props.onToggleSelect) props.onToggleSelect(m.id);
+                      else onSelectMarker?.(m.id);
                     }}
                     onPointerDown={(ev) => {
                       if (ev.button !== 0) return;

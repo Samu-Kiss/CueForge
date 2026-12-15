@@ -28,7 +28,7 @@ const clampPct = (t: number, viewport: TimelineViewport) => {
  * suggested cues that can be confirmed or dismissed in place. Ghost pins are not cues until
  * confirmed, so they never reach the export.
  */
-export function SuggestionLayer({ sections, suggestions, viewport, onConfirm, onDismiss, onSeek, onRename }: {
+export function SuggestionLayer({ sections, suggestions, viewport, onConfirm, onDismiss, onSeek, onRename, onSelectCues, onDeleteCues, onRemoveSection, onClearSections }: {
   sections: TimelineSection[];
   suggestions: TransientCandidate[];
   viewport: TimelineViewport;
@@ -36,6 +36,10 @@ export function SuggestionLayer({ sections, suggestions, viewport, onConfirm, on
   onDismiss: (id: string) => void;
   onSeek: (seconds: number) => void;
   onRename: (start: number, label: string) => void;
+  onSelectCues?: (start: number, end: number) => void;
+  onDeleteCues?: (start: number, end: number) => void;
+  onRemoveSection?: (start: number) => void;
+  onClearSections?: () => void;
 }) {
   const end = viewport.startSeconds + viewport.visibleDurationSeconds;
   const [editing, setEditing] = useState<TimelineSection | null>(null);
@@ -88,6 +92,12 @@ export function SuggestionLayer({ sections, suggestions, viewport, onConfirm, on
                 {name}
               </button>
             ))}
+          </div>
+          <div className="section-menu-actions">
+            {onSelectCues && <button type="button" role="menuitem" onClick={() => { onSelectCues(editing.start, editing.end); setEditing(null); }}>Select cues in this section</button>}
+            {onDeleteCues && <button type="button" role="menuitem" className="is-danger" onClick={() => { onDeleteCues(editing.start, editing.end); setEditing(null); }}>Delete cues in this section</button>}
+            {onRemoveSection && <button type="button" role="menuitem" className="is-danger" onClick={() => { onRemoveSection(editing.start); setEditing(null); }}>Remove this section</button>}
+            {onClearSections && <button type="button" role="menuitem" className="is-danger" onClick={() => { onClearSections(); setEditing(null); }}>Remove all sections</button>}
           </div>
         </div>
       )}

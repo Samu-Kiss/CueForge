@@ -22,7 +22,11 @@ const GROUPS: { title: string; keys: [string, string][] }[] = [
     ['F2 or double-click', 'Rename the cue'],
     ['← / → on a flag', 'Nudge the cue'],
     ['Alt while dragging', 'Move without snapping'],
-    ['Delete', 'Delete the selected cue'],
+    ['Shift / Ctrl + click a flag', 'Add the cue to the selection'],
+    ['Ctrl + A', 'Select every cue'],
+    ['Delete', 'Delete the selected cues'],
+    ['Ctrl + Z', 'Undo the last delete'],
+    ['Esc', 'Clear the selection'],
   ] },
   { title: 'App', keys: [
     ['1 – 4', 'Import, Analyze, Review, Export'],
