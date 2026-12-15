@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { ArrowLeft, AudioLines, Copy, Download, FolderOpen, Pencil, Plus, Search, Sparkles, Trash2, X } from 'lucide-react';
+import { BrandMark } from '../layout/BrandMark';
 import type { ProjectSummary } from '../../core/projectLibrary';
 
 export interface NewProjectRequest {
@@ -67,7 +68,7 @@ export function ProjectHome(props: ProjectHomeProps) {
     <div className="home" aria-busy={busy}>
       <header className="home-top">
         <div className="home-brand">
-          <span className="brand-logo">CF</span>
+          <BrandMark size={30} />
           <span className="home-brand-name">CueForge</span>
           <span className="version-pill">grandMA3 2.5</span>
         </div>
@@ -257,7 +258,7 @@ function ProjectRow({ project, isCurrent, busy, renaming, deleting, ...on }: Row
         <button type="button" className="home-row-open" onClick={on.onOpen} disabled={busy}
           aria-label={`Open ${project.name}`}>
           <span className="home-row-name">
-            <strong>{project.name}</strong>
+            <strong className="tape">{project.name}</strong>
             {isCurrent && <span className="home-badge is-current">Open now</span>}
           </span>
           <span className="home-row-meta">
