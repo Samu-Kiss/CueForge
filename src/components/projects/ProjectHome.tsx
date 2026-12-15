@@ -1,3 +1,5 @@
+import type React from 'react';
+import { BrandMark } from '../layout/BrandMark';
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { ArrowLeft, AudioLines, Copy, Download, FolderOpen, Pencil, Plus, Search, Sparkles, Trash2, X } from 'lucide-react';
 import type { ProjectSummary } from '../../core/projectLibrary';
@@ -52,22 +54,24 @@ export function ProjectHome(props: ProjectHomeProps) {
   const { projects, currentId, busy } = props;
   const [query, setQuery] = useState('');
   const [sort, setSort] = useState<SortKey>('recent');
+  const [filter, setFilter] = useState<'all' | 'analyzed' | 'noaudio'>('all');
   const [creating, setCreating] = useState(!!props.startCreating);
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
 
   const shown = useMemo(() => {
     const q = query.trim().toLowerCase();
-    const list = q ? projects.filter((p) => p.name.toLowerCase().includes(q)) : [...projects];
+    const byFilter = projects.filter((p) => filter === 'all' || (filter === 'analyzed' ? p.analyzed : !p.hasAudio));
+    const list = q ? byFilter.filter((p) => p.name.toLowerCase().includes(q)) : byFilter;
     if (sort === 'name') list.sort((a, b) => a.name.localeCompare(b.name));
     return list;
-  }, [projects, query, sort]);
+  }, [projects, query, sort, filter]);
 
   return (
     <div className="home" aria-busy={busy}>
       <header className="home-top">
         <div className="home-brand">
-          <span className="brand-logo">CF</span>
+          <BrandMark />
           <span className="home-brand-name">CueForge</span>
           <span className="version-pill">grandMA3 2.5</span>
         </div>
@@ -96,6 +100,20 @@ export function ProjectHome(props: ProjectHomeProps) {
         {creating && (
           <NewProjectForm busy={busy} onCancel={() => setCreating(false)}
             onCreate={(request) => { setCreating(false); props.onCreate(request); }} />
+        )}
+
+        {projects.length > 0 && (
+          <nav className="home-library" aria-label="Library">
+            {([['all', 'All shows', projects.length], ['analyzed', 'Analyzed', projects.filter((p) => p.analyzed).length], ['noaudio', 'No audio yet', projects.filter((p) => !p.hasAudio).length]] as const).map(([key, label, count]) => (
+              <button key={key} type="button" className={`home-library-item ${filter === key ? 'is-on' : ''}`} aria-pressed={filter === key} onClick={() => setFilter(key)}>
+                <span>{label}</span><span className="home-library-count">{count}</span>
+              </button>
+            ))}
+            <button type="button" className="home-template" onClick={props.onOpenDemo} disabled={busy}>
+              <Sparkles size={16} aria-hidden="true" />
+              <span><strong>Demo show</strong><small>Opens as a new copy, so your shows stay untouched.</small></span>
+            </button>
+          </nav>
         )}
 
         <section className="home-list" aria-labelledby="home-projects-title">
@@ -155,15 +173,6 @@ export function ProjectHome(props: ProjectHomeProps) {
           )}
         </section>
 
-        {projects.length > 0 && (
-          <aside className="home-templates" aria-label="Templates">
-            <h2>Start from a template</h2>
-            <button type="button" className="home-template" onClick={props.onOpenDemo} disabled={busy}>
-              <Sparkles size={16} aria-hidden="true" />
-              <span><strong>Demo show</strong><small>A sample song with sections, beats and cues. Opens as a new copy, so your projects stay untouched.</small></span>
-            </button>
-          </aside>
-        )}
         <p className="home-status" role="status">{props.status}</p>
       </main>
     </div>
@@ -243,7 +252,7 @@ function ProjectRow({ project, isCurrent, busy, renaming, deleting, ...on }: Row
   }, [renaming, project.name]);
 
   return (
-    <li className={`home-row ${isCurrent ? 'is-current' : ''}`}>
+    <li className={`home-row ${isCurrent ? 'is-current' : ''}`} style={{ '--tile': tileColor(project.id) } as React.CSSProperties}>
       {renaming ? (
         <form className="home-row-rename" onSubmit={(e) => { e.preventDefault(); if (name.trim()) on.onRename(name.trim()); }}>
           <label className="visually-hidden" htmlFor={`rename-${project.id}`}>New name for {project.name}</label>
@@ -288,4 +297,12 @@ function ProjectRow({ project, isCurrent, busy, renaming, deleting, ...on }: Row
       )}
     </li>
   );
+}
+
+const TILE_COLORS = ['#3d7bff', '#22c39a', '#e9d23a', '#ff7a1a', '#ff4f7b', '#b06bff', '#4cc2ff'];
+/** A stable colour per show, so a tile keeps its colour between visits. */
+function tileColor(id: string): string {
+  let h = 0;
+  for (let i = 0; i < id.length; i++) h = (h * 31 + id.charCodeAt(i)) | 0;
+  return TILE_COLORS[Math.abs(h) % TILE_COLORS.length];
 }

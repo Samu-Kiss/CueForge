@@ -55,7 +55,9 @@ export interface DawTimelineProps {
   focusedMarkerId?: string | null;
 }
 
-const MASTER_COLOR = { color: '#6b6f78', played: '#d4d6dc' };
+const MASTER_COLOR = { color: '#8c939b', played: '#dde1e5' };
+/** Stems share one neutral grey so section and cue colours stay the only colour on the timeline. */
+const STEM_COLOR = { color: '#8c939bcc', played: '#d3d8dd' };
 
 /**
  * The DAW-style timeline: a ruler with bars and beats, a Structure lane, a Cues lane and one row
@@ -177,7 +179,7 @@ export function DawTimeline(props: DawTimelineProps) {
             </div>
           ) : stems.map((stem, idx) => (
             <div key={stem.id} className={`daw-lane daw-lane-track ${stem.muted ? 'is-muted' : ''}`} style={{ gridRow: 4 + idx }}>
-              <WaveformLaneCanvas peaks={stem.waveformPeaks} detail={detailFor(stem)} color={stem.color + '99'} playedColor={stem.color}
+              <WaveformLaneCanvas peaks={stem.waveformPeaks} detail={detailFor(stem)} color={STEM_COLOR.color} playedColor={STEM_COLOR.played}
                 viewport={viewport} songDurationSeconds={config.songDurationSeconds} beatGrid={beatGrid}
                 showBeatGridOverlay={showBeatGridOverlay} snappedBeatId={snappedBeatId} />
             </div>
@@ -409,7 +411,7 @@ export function DawTimeline(props: DawTimelineProps) {
               );
               return (
                 <div className="count-in-overlay" aria-live="assertive">
-                  <div style={{ fontSize: '0.92rem', fontWeight: 700, color: '#f59e0b', letterSpacing: '0.06em' }}>
+                  <div style={{ fontSize: '0.92rem', fontWeight: 700, color: 'var(--accent-ma3)', letterSpacing: '0.06em' }}>
                     COUNT-IN: BAR {beatInfo.barNumber} OF {beatInfo.totalBars}
                   </div>
                   <div className="count-in-number">{beatInfo.beatInBar}</div>

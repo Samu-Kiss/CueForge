@@ -5,10 +5,11 @@ import { TimelineViewport, timeToViewportPercent } from '../../core/timelineNavi
 
 export interface TimelineSection { start: number; end: number; label: string }
 
+// Section colours: saturated, distinct from one another, and never the UI accent.
 const SECTION_COLORS: Record<string, string> = {
-  Intro: '#64748b', Verse: '#3b82f6', 'Pre-Chorus': '#06b6d4', Chorus: '#f59e0b', Hook: '#eab308',
-  Bridge: '#a855f7', Build: '#f97316', Drop: '#ef4444', Breakdown: '#14b8a6',
-  Instrumental: '#10b981', Solo: '#ec4899', Outro: '#64748b', Silence: '#334155',
+  Intro: '#3d7bff', Verse: '#22c39a', 'Pre-Chorus': '#8bd450', Chorus: '#ff4f7b', Hook: '#ff7fae',
+  Bridge: '#8f7bff', Build: '#e9d23a', Drop: '#ff7a1a', Breakdown: '#b06bff',
+  Instrumental: '#2bb3a0', Solo: '#f06aa8', Outro: '#5b6fd6', Silence: '#3a3f46',
 };
 
 /** Names offered when renaming a section by hand. */

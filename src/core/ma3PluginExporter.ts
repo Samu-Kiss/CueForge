@@ -128,6 +128,7 @@ export function buildMa3BuildPlugin(
       category: cue.category,
       fade: cue.cueFadeOut !== undefined ? `${cue.cueFadeIn}/${cue.cueFadeOut}` : `${cue.cueFadeIn}`,
       delay: `${cue.cueDelay}`,
+      note: cue.note ?? '',
       time: formatMa3Seconds(events[i].timing.absoluteSeconds),
     })),
   };

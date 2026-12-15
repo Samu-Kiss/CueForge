@@ -249,6 +249,7 @@ local function build()
     run("Store " .. c .. " " .. q(cue.name) .. " /NoConfirm")
     run("Set " .. c .. " Property \"TrigType\" \"Go\"")
     run("Set " .. c .. " CueFade \"" .. cue.fade .. "\" CueDelay \"" .. cue.delay .. "\"")
+    if cue.note and cue.note ~= "" then run("Set " .. c .. " Property \"Note\" " .. q(cue.note)) end
   end
 
   run("Import Timecode Library " .. q(file) .. " At Timecode " .. tc_no)

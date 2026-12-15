@@ -1,3 +1,4 @@
+import { BrandMark } from './BrandMark';
 import type { ReactNode } from 'react';
 import { AlertTriangle, CheckCircle2 } from 'lucide-react';
 import { CompiledShow, ExportValidationReport } from '../../types/cueforge';
@@ -17,7 +18,7 @@ export function AppHeader({ compiledShow, validationReport, projectMenu, childre
     {/* Top Header & Live 1:1:1 Invariant Telemetry */}
     <header className="app-header">
       <div className="brand-group">
-        <div className="brand-logo" title="CueForge for grandMA3 2.5">CF</div>
+        <BrandMark />
         {projectMenu}
       </div>
 

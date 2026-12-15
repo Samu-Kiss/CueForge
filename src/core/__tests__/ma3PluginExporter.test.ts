@@ -81,3 +81,21 @@ describe('grandMA3 build plugin', () => {
     );
   });
 });
+
+describe('cue comments', () => {
+  it('carries a cue comment into the MA3 cue Note, and keeps private notes out', () => {
+    const withComment = compileShow(
+      [
+        { ...marker('a', 'Intro', 2, 'Structure'), comment: '  Wash azul lento  ', notes: 'private' },
+        marker('b', 'Drop', 8, 'Hit'),
+      ],
+      config
+    );
+    expect(withComment.cues[0].note).toBe('Wash azul lento');
+    expect(withComment.cues[1].note).toBeUndefined();
+    const lua = buildMa3BuildPlugin(withComment).pluginLua;
+    expect(lua).toContain('note = "Wash azul lento"');
+    expect(lua).toContain('Property \\"Note\\"');
+    expect(lua).not.toContain('private');
+  });
+});

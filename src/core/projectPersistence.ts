@@ -139,6 +139,11 @@ export function sanitizeMarker(raw: unknown, fallbackIndex: number): Marker {
       ? raw.notes
       : undefined;
 
+  const comment =
+    typeof raw.comment === 'string' && raw.comment.trim().length > 0
+      ? raw.comment
+      : undefined;
+
   const marker: Marker = {
     id,
     label,
@@ -159,6 +164,9 @@ export function sanitizeMarker(raw: unknown, fallbackIndex: number): Marker {
   }
   if (notes !== undefined) {
     marker.notes = notes;
+  }
+  if (comment !== undefined) {
+    marker.comment = comment;
   }
 
   return marker;
