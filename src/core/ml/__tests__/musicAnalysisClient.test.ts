@@ -27,8 +27,8 @@ describe('model analysis conversion', () => {
   it('lists sections and events, merging a drop with the section it starts', () => {
     const labels = toStructureCandidates(analysis).map((c) => [c.timestampSeconds, c.suggestedLabel]);
     expect(labels).toEqual([
-      [0.5, 'Intro · melodic (suggested)'],
-      [30, 'Verse · rhythmic (suggested)'],
+      [0.5, 'Intro (suggested)'],
+      [30, 'Verse (suggested)'],
       [45, 'Build (suggested)'],
       [60.02, 'Drop · Chorus (suggested)'],
     ]);

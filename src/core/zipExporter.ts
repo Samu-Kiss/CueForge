@@ -3,11 +3,14 @@ import { CompiledShow, ExportConfiguration } from '../types/cueforge';
 import { buildMa3AppearancesXml, generateEnhancedMa3ExportBundle } from './ma3AppearanceAndMarkers';
 import { resolveMa3DataPoolName, resolveMa3SequenceName } from './ma3Exporter';
 import { buildMa3BuildPlugin } from './ma3PluginExporter';
+import type { SongSection } from './sectionColors';
 
 export interface ZipExportOptions {
   includeCueAppearances?: boolean;
   baseAppearancePoolId?: number;
   includeMarkerTrack?: boolean;
+  /** Song sections, so each cue's Appearance follows its section. */
+  sections?: readonly SongSection[];
 }
 
 /**
@@ -59,6 +62,7 @@ export async function buildGrandMa3UsbZip(
   const plugin = buildMa3BuildPlugin(show, {
     includeCueAppearances: options.includeCueAppearances ?? true,
     baseAppearancePoolId: options.baseAppearancePoolId ?? 101,
+    sections: options.sections,
   });
   const pluginsFolder = zip.folder('gma3_library/datapools/plugins');
   pluginsFolder?.file(`${plugin.fileBase}.xml`, plugin.pluginXml);

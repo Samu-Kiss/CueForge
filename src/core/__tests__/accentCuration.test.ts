@@ -13,7 +13,7 @@ describe('curateAccents', () => {
     const out = curateAccents(raw, 20, 0.5);
     expect(out).toHaveLength(1);
     expect(out[0].timestampSeconds).toBe(10);
-    expect(out[0].suggestedLabel).toBe('Hit · Drums + Bass + Mix + Other');
+    expect(out[0].suggestedLabel).toBe('Drums + Bass + hit');
   });
 
   it('drops weak detections and keeps the density reasonable', () => {

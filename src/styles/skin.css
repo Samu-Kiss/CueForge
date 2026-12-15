@@ -219,3 +219,8 @@ table.cue-table td, table.cue-table th { padding-top: 7px; padding-bottom: 7px; 
 .section-menu-actions button { padding: 6px 8px; border: 0; border-radius: 5px; background: none; color: var(--text-primary); font-size: 13px; text-align: left; cursor: pointer; }
 .section-menu-actions button:hover, .section-menu-actions button:focus-visible { background: rgba(255,255,255,.07); outline: none; }
 .section-menu-actions button.is-danger { color: #ff8f93; }
+/* The "played" mask slides in from the left; keep it inside its lane so it never covers the track headers */
+.daw-lane-track { overflow: hidden; }
+.daw-track-rename { width: 100%; padding: 2px 6px; font-size: 15px; font-weight: 600; border-radius: 4px; border: 1px solid var(--accent); background: rgba(0,0,0,.3); color: var(--text-primary); }
+.daw-track-title strong { cursor: text; border-radius: 3px; }
+.daw-track-title strong:hover { background: rgba(255,255,255,.06); }

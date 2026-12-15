@@ -99,3 +99,15 @@ describe('cue comments', () => {
     expect(lua).not.toContain('private');
   });
 });
+
+describe('appearances by section', () => {
+  it('gives each cue the Appearance of the section it falls in, else its category', () => {
+    const plugin = buildMa3BuildPlugin(show, { sections: [{ start: 0, end: 10, label: 'Verse' }, { start: 10, end: 30, label: 'Silence' }] });
+    expect(plugin.pluginLua).toContain('key = "section:Verse"');
+    expect(plugin.pluginLua).toContain('name = "CF_Verse"');
+    expect(plugin.pluginLua).toContain('appearance = "section:Verse"');
+    expect(plugin.pluginLua).toContain('appearance = "Hit"');
+    expect(plugin.pluginLua).not.toContain('CF_Silence');
+    expect(plugin.pluginLua).toContain('numbers[cue.appearance] or numbers[cue.category]');
+  });
+});

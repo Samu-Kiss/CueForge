@@ -233,7 +233,7 @@ function sectionCandidate(section: SongSection): TransientCandidate {
     sectionKind: section.label === 'Instrumental' ? 'instrumental' : 'section',
     explanation: `${section.label} (${character}, energy ${Math.round(section.energy * 100)}%), until ${section.end.toFixed(1)} s. Section and label from LinkSeg.`,
     energyScore: section.energy,
-    suggestedLabel: `${section.label} · ${character} (suggested)`,
+    suggestedLabel: `${section.label} (suggested)`,
     suggestedCategory: 'Structure',
     suggestedFadeIn: section.character === 'melodic' || section.character === 'quiet' ? 1.5 : 0.5,
     suggestedDelay: 0,

@@ -6,6 +6,8 @@ export type StemType = 'drums' | 'bass' | 'vocals' | 'other' | 'custom';
 export interface AudioStem {
   id: string;
   name: string;
+  /** The file the stem came from (the track name can be changed). */
+  fileName?: string;
   stemType: StemType;
   audioBuffer?: AudioBuffer;
   waveformPeaks: number[];
@@ -154,3 +156,14 @@ export function audioSamplesToWavBlob(
   return new Blob([buffer], { type: 'audio/wav' });
 }
 
+
+const STEM_TYPE_NAMES: Record<StemType, string> = { drums: 'Drums', bass: 'Bass', vocals: 'Vocals', other: 'Other', custom: '' };
+
+/** A short track name: the stem type ("Drums"), numbered if taken; custom stems keep their file name. */
+export function defaultStemName(type: StemType, fileName: string, taken: readonly string[]): string {
+  const base = STEM_TYPE_NAMES[type] || fileName.replace(/\.[^/.]+$/, '');
+  if (!taken.includes(base)) return base;
+  let n = 2;
+  while (taken.includes(`${base} ${n}`)) n++;
+  return `${base} ${n}`;
+}

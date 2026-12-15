@@ -147,7 +147,7 @@ local function ensure_appearances(created, reused)
   for _, app in ipairs(DATA.appearances) do
     local existing = find_by_name(used, app.name)
     if existing then
-      numbers[app.category] = existing
+      numbers[app.key] = existing
       table.insert(reused, app.name .. " (" .. existing .. ")")
     else
       local no = next_free(used, from)
@@ -156,7 +156,7 @@ local function ensure_appearances(created, reused)
       run("Store Appearance " .. no .. " " .. q(app.name) .. " /NoConfirm")
       run("Set Appearance " .. no .. " Property \"Color\" \"" .. app.color .. "\" \"BackR\" \"" .. app.r ..
         "\" \"BackG\" \"" .. app.g .. "\" \"BackB\" \"" .. app.b .. "\" \"BackAlpha\" \"255\"")
-      numbers[app.category] = no
+      numbers[app.key] = no
       table.insert(created, app.name .. " (" .. no .. ")")
     end
   end
@@ -258,7 +258,7 @@ local function build()
   if DATA.includeAppearances then
     local numbers = ensure_appearances(created, reused)
     for _, cue in ipairs(DATA.cues) do
-      local app_no = numbers[cue.category]
+      local app_no = numbers[cue.appearance] or numbers[cue.category]
       if app_no then run("Assign Appearance " .. app_no .. " At Sequence " .. seq_no .. " Cue " .. cue.no) end
     end
   end

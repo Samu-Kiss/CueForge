@@ -14,6 +14,9 @@ import { validateCompiledShow } from './core/validator';
 import { generateMa3ExportBundle } from './core/ma3Exporter';
 import { generateEnhancedMa3ExportBundle } from './core/ma3AppearanceAndMarkers';
 import { buildGrandMa3UsbZip } from './core/zipExporter';
+import { sectionAt, sectionColor } from './core/sectionColors';
+import { defaultStemName } from './core/stemManager';
+import { CATEGORY_COLORS } from './components/categoryColors';
 import { generateLtcAudioWav } from './core/ltcGenerator';
 import { TapTempoTracker } from './core/tapTempo';
 import {
@@ -937,12 +940,13 @@ export function App() {
         }
 
         const stemId = crypto.randomUUID();
-        const stemName = file.name.replace(/\.[^/.]+$/, '');
+        const stemName = defaultStemName(stemType, file.name, [...stems, ...newStems].map((s) => s.name));
         const stemCandidates = analysisMode === 'accents' ? analyzeStem({ id: stemId, name: stemName, stemType, audioBuffer: decoded }, analysisSensitivity) : [];
 
         newStems.push({
           id: stemId,
-          name: file.name.replace(/\.[^/.]+$/, ''),
+          name: stemName,
+          fileName: file.name,
           stemType,
           audioBuffer: decoded,
           waveformPeaks: peaks,
@@ -1067,6 +1071,12 @@ export function App() {
     const fresh = new Map(toStructureCandidates(renamed).map((c) => [c.id, c]));
     setStagedCandidates((prev) => prev.map((c) => fresh.get(c.id) ?? c));
   }
+
+  /** A cue takes the colour of the section it falls in; outside any section, its category colour. */
+  const cueColor = (m: Marker) => {
+    const section = sectionAt(songSections, m.timestampSeconds);
+    return section ? sectionColor(section.label) : CATEGORY_COLORS[m.category];
+  };
 
   /** Remove a section: the previous one (or the next, for the first) takes over its time. */
   function removeSection(start: number) {
@@ -1488,6 +1498,7 @@ export function App() {
         includeCueAppearances,
         baseAppearancePoolId,
         includeMarkerTrack,
+        sections: songSections,
       });
       const url = URL.createObjectURL(zipBlob);
       const a = document.createElement('a');
@@ -1870,6 +1881,8 @@ export function App() {
           masterDetail={masterDetail}
           onRenameMarker={handleRenameMarker}
           onSelectMarker={setFocusedMarkerId}
+          cueColor={cueColor}
+          onRenameStem={(id, name) => setStems((prev) => prev.map((s) => (s.id === id ? { ...s, name } : s)))}
           selectedMarkerIds={selectedMarkerIds}
           onToggleSelect={toggleMarkerSelection}
           onDeleteSelected={handleBulkDelete}

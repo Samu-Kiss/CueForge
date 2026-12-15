@@ -53,6 +53,9 @@ export interface DawTimelineProps {
   onSelectMarker?: (markerId: string) => void;
   /** The cue shown in the inspector; its flag is highlighted. */
   focusedMarkerId?: string | null;
+  /** Colour of a cue's flag (its section's colour, or its category's). */
+  cueColor?: (marker: Marker) => string;
+  onRenameStem?: (stemId: string, name: string) => void;
   /** Cues picked for a bulk action (Shift/Ctrl/Cmd-click a flag). */
   selectedMarkerIds?: Set<string>;
   onToggleSelect?: (markerId: string) => void;
@@ -169,10 +172,10 @@ export function DawTimeline(props: DawTimelineProps) {
               style={{ gridRow: 4 + idx, ['--track' as string]: stem.color }}>
               <div className="daw-track-title">
                 <span className="daw-track-dot" aria-hidden="true" />
-                <strong title={stem.name}>{stem.name}</strong>
+                <StemName name={stem.name} fileName={stem.fileName} onRename={(name) => props.onRenameStem?.(stem.id, name)} />
               </div>
               <div className="daw-track-controls">
-                <span className="daw-track-type">{stem.stemType}</span>
+                <span className="daw-track-type" title={stem.fileName}>{stem.stemType}</span>
                 <button type="button" className="track-switch" aria-label={`Mute ${stem.name}`} aria-pressed={stem.muted} onClick={() => props.handleToggleStemMute(stem.id)} title="Mute">M</button>
                 <button type="button" className="track-switch solo" aria-label={`Solo ${stem.name}`} aria-pressed={stem.solo} onClick={() => props.handleToggleStemSolo(stem.id)} title="Solo">S</button>
               </div>
@@ -250,7 +253,7 @@ export function DawTimeline(props: DawTimelineProps) {
                   : 100;
 
               const compiledInfo = compiledByMarkerId.get(m.id);
-              const color = CATEGORY_COLORS[m.category];
+              const color = props.cueColor ? props.cueColor(m) : CATEGORY_COLORS[m.category];
               const snappedBeat = isThisDragging ? draggingMarkerState?.snappedBeat : null;
 
               return (
@@ -458,5 +461,26 @@ export function DawTimeline(props: DawTimelineProps) {
       </div>
       <TimelineScrollbar viewport={viewport} songDurationSeconds={config.songDurationSeconds} setViewport={setViewport} />
     </div>
+  );
+}
+
+/** A track name; double-click (or Enter when focused) to rename it inline. */
+function StemName({ name, fileName, onRename }: { name: string; fileName?: string; onRename: (name: string) => void }) {
+  const [editing, setEditing] = useState(false);
+  const [value, setValue] = useState(name);
+  if (editing) {
+    const commit = () => { const v = value.trim(); if (v && v !== name) onRename(v.slice(0, 40)); setEditing(false); };
+    return (
+      <input className="daw-track-rename" aria-label={`New name for ${name}`} value={value} autoFocus maxLength={40}
+        onChange={(e) => setValue(e.target.value)} onBlur={commit}
+        onKeyDown={(e) => { if (e.key === 'Enter') commit(); else if (e.key === 'Escape') setEditing(false); e.stopPropagation(); }} />
+    );
+  }
+  return (
+    <strong tabIndex={0} title={`${fileName ? fileName + ' · ' : ''}Double-click to rename`} aria-label={`${name}. Press Enter to rename`}
+      onDoubleClick={() => { setValue(name); setEditing(true); }}
+      onKeyDown={(e) => { if (e.key === 'Enter' || e.key === 'F2') { e.preventDefault(); setValue(name); setEditing(true); } }}>
+      {name}
+    </strong>
   );
 }

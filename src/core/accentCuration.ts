@@ -75,13 +75,12 @@ export function curateAccents(candidates: TransientCandidate[], durationSeconds:
   const accents = chosen.map(({ hit, salience }) => {
     const sources = [...hit.sources];
     const base = hit.strongest;
-    const together = sources.length > 1 ? ` · ${sources.join(' + ')}` : '';
     return {
       ...base,
       // The earliest detection is the attack; the strongest names the source.
       timestampSeconds: hit.first.timestampSeconds,
       energyScore: Number(salience.toFixed(2)),
-      suggestedLabel: sources.length > 1 ? `Hit${together}` : base.suggestedLabel,
+      suggestedLabel: sources.length > 1 ? `${sources.slice(0, 2).join(' + ')}${sources.length > 2 ? ' +' : ''} hit` : base.suggestedLabel,
       explanation: `${sources.length > 1 ? `Heard on ${sources.join(', ')}. ` : ''}Louder than the hits around it (strength ${Math.round(hit.energy * 100)}%).`,
     };
   });

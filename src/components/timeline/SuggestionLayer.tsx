@@ -3,14 +3,10 @@ import { Check, X } from 'lucide-react';
 import type { TransientCandidate } from '../../core/multiBandAnalysis';
 import { TimelineViewport, timeToViewportPercent } from '../../core/timelineNavigation';
 
-export interface TimelineSection { start: number; end: number; label: string }
+export type { SongSection as TimelineSection } from '../../core/sectionColors';
+import type { SongSection as TimelineSection } from '../../core/sectionColors';
 
-// Section colours: saturated, distinct from one another, and never the UI accent.
-const SECTION_COLORS: Record<string, string> = {
-  Intro: '#3d7bff', Verse: '#22c39a', 'Pre-Chorus': '#8bd450', Chorus: '#ff4f7b', Hook: '#ff7fae',
-  Bridge: '#8f7bff', Build: '#e9d23a', Drop: '#ff7a1a', Breakdown: '#b06bff',
-  Instrumental: '#2bb3a0', Solo: '#f06aa8', Outro: '#5b6fd6', Silence: '#3a3f46',
-};
+import { SECTION_COLORS } from '../../core/sectionColors';
 
 /** Names offered when renaming a section by hand. */
 export const SECTION_NAMES = ['Intro', 'Verse', 'Pre-Chorus', 'Chorus', 'Hook', 'Build', 'Drop', 'Breakdown', 'Bridge', 'Instrumental', 'Solo', 'Outro'];

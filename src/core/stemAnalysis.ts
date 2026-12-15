@@ -82,7 +82,7 @@ export function analyzeStem(stem: Pick<AudioStem, 'id' | 'name' | 'stemType' | '
   return candidates.map((candidate) => ({ ...candidate,
     id: `${stem.id}:${candidate.eventKind}:${Math.round(candidate.timestampSeconds * 1000)}`,
     sourceStemId: stem.id, sourceStemName: stem.name,
-    suggestedLabel: `${stem.name} · ${candidate.eventKind === 'entry' ? 'Entry' : 'Attack'}`,
+    suggestedLabel: `${stem.name} ${candidate.eventKind === 'entry' ? 'in' : 'hit'}`,
     suggestedCategory: STEM_SUGGESTED_CATEGORIES[stem.stemType],
     suggestedFadeIn: candidate.eventKind === 'entry' ? 0.3 : 0,
   }));
