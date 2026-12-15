@@ -238,3 +238,8 @@ table.cue-table td, table.cue-table th { padding-top: 7px; padding-bottom: 7px; 
 .daw-overlay .section-band .section-edge:focus-visible::before,
 .daw-overlay .section-band .section-edge:active::before { opacity: 1; }
 .daw-overlay .section-band .section-edge:focus-visible { outline: none; }
+
+/* Cue tools: always visible, one row (no disclosure). */
+.marker-tools { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px 24px; margin-bottom: 10px; }
+.marker-tools-group { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.marker-tools-label { font-size: 12px; color: var(--text-muted); margin-right: 2px; }

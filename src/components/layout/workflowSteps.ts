@@ -24,7 +24,6 @@ export const WORKFLOW_STEPS: WorkflowStep[] = [
     label: 'Review & edit',
     views: [
       { tab: 'markers', label: 'Cues' },
-      { tab: 'beat-grid', label: 'Beat grid' },
       { tab: 'sequence-preview', label: 'Sequence' },
     ],
   },

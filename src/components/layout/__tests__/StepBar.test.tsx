@@ -32,9 +32,9 @@ afterEach(cleanup);
 
 describe('StepBar', () => {
   it('marks the step that holds the active view as current', () => {
-    render(<Harness initial="beat-grid" />);
+    render(<Harness initial="sequence-preview" />);
     expect(screen.getByRole('tab', { name: /^Review & edit/ })).toHaveAttribute('aria-selected', 'true');
-    expect(screen.getByRole('tab', { name: 'Beat grid' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('tab', { name: 'Sequence' })).toHaveAttribute('aria-selected', 'true');
   });
 
   it('opens the first view of a step when it is clicked', () => {

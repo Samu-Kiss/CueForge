@@ -125,6 +125,10 @@ export function DawTimeline(props: DawTimelineProps) {
   const snappedBeatId = draggingMarkerState?.snappedBeat?.id;
   const exportable = markers.filter((m) => m.exportEnabled).length;
 
+  // A track is silent when muted, or when another track is soloed and this one is not.
+  const anySolo = stems.some((stem) => stem.solo);
+  const silent = (stem: { muted: boolean; solo: boolean }) => stem.muted || (anySolo && !stem.solo);
+
   return (
     <div className="daw-timeline">
       <div className="daw-body">
@@ -168,7 +172,7 @@ export function DawTimeline(props: DawTimelineProps) {
               </label>
             </div>
           ) : stems.map((stem, idx) => (
-            <div key={stem.id} className={`daw-head daw-track-head ${stem.muted ? 'is-muted' : ''}`}
+            <div key={stem.id} className={`daw-head daw-track-head ${silent(stem) ? 'is-muted' : ''}`}
               style={{ gridRow: 4 + idx, ['--track' as string]: stem.color }}>
               <div className="daw-track-title">
                 <span className="daw-track-dot" aria-hidden="true" />
@@ -201,7 +205,7 @@ export function DawTimeline(props: DawTimelineProps) {
                 showBeatGridOverlay={showBeatGridOverlay} snappedBeatId={snappedBeatId} />
             </div>
           ) : stems.map((stem, idx) => (
-            <div key={stem.id} className={`daw-lane daw-lane-track ${stem.muted ? 'is-muted' : ''}`} style={{ gridRow: 4 + idx }}>
+            <div key={stem.id} className={`daw-lane daw-lane-track ${silent(stem) ? 'is-muted' : ''}`} style={{ gridRow: 4 + idx }}>
               <WaveformLaneCanvas peaks={stem.waveformPeaks} detail={detailFor(stem)} color={STEM_COLOR.color} playedColor={STEM_COLOR.played}
                 viewport={viewport} songDurationSeconds={config.songDurationSeconds} beatGrid={beatGrid}
                 showBeatGridOverlay={showBeatGridOverlay} snappedBeatId={snappedBeatId} />

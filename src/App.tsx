@@ -69,7 +69,6 @@ import {
   analyzeAudioBuffer,
   createDefaultDemoShow,
   generateBeatGrid,
-  promoteBeatGridPointToMarker,
 } from './core/audioAnalysis';
 import {
   AnalysisSuperseded,
@@ -99,7 +98,6 @@ import {
   viewportRatioToTime,
 } from './core/timelineNavigation';
 import { ShowSettingsPanel } from './components/settings/ShowSettingsPanel';
-import { BeatGridTab } from './components/tabs/BeatGridTab';
 import { ExportTab } from './components/tabs/ExportTab';
 import { SequencePreviewTab } from './components/tabs/SequencePreviewTab';
 import { AnalysisTab } from './components/tabs/AnalysisTab';
@@ -1537,13 +1535,6 @@ export function App() {
     });
   };
 
-  // Promote a Beat Grid point to a confirmed Marker
-  const handlePromoteBeatGridPoint = (point: BeatGridPoint) => {
-    const promoted = promoteBeatGridPointToMarker(point);
-    setMarkers((prev) => [...prev, promoted]);
-    setActiveTab('markers');
-  };
-
   // Update BPM and regenerate unconfirmed beat grid with active time signature
   const handleBpmChange = useCallback(
     (newBpm: number) => {
@@ -2170,18 +2161,6 @@ export function App() {
             />
           )}
 
-          {/* TAB 4: UNCONFIRMED BEAT GRID REFERENCE */}
-          {activeTab === 'beat-grid' && (
-            <BeatGridTab
-              beatGrid={beatGrid}
-              bpm={bpm}
-              config={config}
-              handleBpmChange={handleBpmChange}
-              handlePromoteBeatGridPoint={handlePromoteBeatGridPoint}
-              handleTimeSignatureChange={handleTimeSignatureChange}
-              timeSignature={timeSignature}
-            />
-          )}
       </main>
       </>)}
       {shortcutsOpen && <ShortcutsPanel onClose={() => setShortcutsOpen(false)} />}
