@@ -42,6 +42,11 @@ export interface AnalyzeSongOptions {
   onProgress?: (p: AnalysisProgress) => void;
   /** Early results, so the UI can show the grid before sections are ready. */
   onPartial?: (partial: PartialSongAnalysis) => void;
+  /**
+   * Sections from somewhere better than LinkSeg (the local All-In-One server). Return null to
+   * fall back to LinkSeg, e.g. when the server is not running.
+   */
+  sectionSource?: (wave22k: Float32Array, beats: number[]) => Promise<{ start: number; end: number; label: string }[] | null>;
 }
 
 export type PartialSongAnalysis =
@@ -79,7 +84,8 @@ export async function analyzeSong(
   options.onPartial?.({ stage: 'beats', bpm, beatsPerBar, grid });
 
   progress({ stage: 'sections', fraction: 0 });
-  const rawSections = await runLinkSeg(wave22k, beats, runLinkSegModel, options.sectionWindowSeconds ?? 8);
+  const external = options.sectionSource ? await options.sectionSource(wave22k, beats) : null;
+  const rawSections = external ?? await runLinkSeg(wave22k, beats, runLinkSegModel, options.sectionWindowSeconds ?? 8);
   options.onPartial?.({ stage: 'sections', sections: rawSections });
 
   progress({ stage: 'events', fraction: 0 });
@@ -98,4 +104,4 @@ export function withSensitivity(analysis: SongAnalysis, sensitivity: number): So
 }
 
 export const MODEL_ATTRIBUTION =
-  'Beats: Beat This! (Foscarin, Schlüter, Widmer; MIT). Sections: LinkSeg (Buisson, McFee, Essid; CC-BY 4.0).';
+  'Beats: Beat This! (Foscarin, Schlüter, Widmer; MIT). Sections: LinkSeg (Buisson, McFee, Essid; CC-BY 4.0), or All-In-One (Kim, Nam; MIT) when the local analysis server runs.';

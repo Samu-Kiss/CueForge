@@ -3,13 +3,14 @@
 import * as ort from 'onnxruntime-web/webgpu';
 import { analyzeSong, AnalysisProgress, PartialSongAnalysis, SongAnalysis } from './musicAnalysis';
 import { DownloadProgress, getModelBytes, ModelId } from './modelStore';
+import { analyzeOnLocalServer, sectionsFromAllInOne } from './localAnalysisServer';
 // Served as plain files so ORT can start its WebAssembly threads from a real module URL.
 // Bundled into this worker, ORT would spawn copies of the worker instead and hang.
 import ortMjsUrl from 'onnxruntime-web/ort-wasm-simd-threaded.asyncify.mjs?url';
 import ortWasmUrl from 'onnxruntime-web/ort-wasm-simd-threaded.asyncify.wasm?url';
 
 export type Backend = 'webgpu' | 'wasm';
-export type WorkerRequest = { type: 'analyze'; id: number; wave: Float32Array; sensitivity: number; allowWebGpu: boolean };
+export type WorkerRequest = { type: 'analyze'; id: number; wave: Float32Array; sensitivity: number; allowWebGpu: boolean; localServer?: { url: string; wave: Float32Array } };
 export type WorkerResponse =
   | { type: 'download'; id: number; progress: DownloadProgress }
   | { type: 'loading-models'; id: number }
@@ -69,9 +70,37 @@ async function handle(request: WorkerRequest) {
     check();
     const onDownload = (progress: DownloadProgress) => post({ type: 'download', id, progress });
     const onLoading = () => post({ type: 'loading-models', id });
-    const [beat, seg] = await Promise.all([session('beat-this', request.allowWebGpu, onDownload, onLoading), session('linkseg-7c', request.allowWebGpu, onDownload)]);
+    // Start the server right away: it works on the GPU while Beat This runs here.
+    const server = request.localServer;
+    const serverStarted = Date.now();
+    const serverResult = server
+      ? analyzeOnLocalServer(server.wave, 44100, { url: server.url }).catch((error) => {
+        console.warn('[CueForge analysis] local server failed, using LinkSeg:', error);
+        return null;
+      })
+      : null;
+    // LinkSeg is only needed without the local server, or if the server fails.
+    const linkSeg = () => session('linkseg-7c', request.allowWebGpu, onDownload);
+    const beat = await session('beat-this', request.allowWebGpu, onDownload, onLoading);
+    if (!request.localServer) await linkSeg();
     check();
     const beatInput = beat.session.inputNames[0];
+    let sectionsBy = '';
+    const sectionSource = serverResult
+      ? async (wave22k: Float32Array) => {
+        // The server sends nothing until it is done; keep the page's watchdog fed meanwhile.
+        const heartbeat = setInterval(() => post({ type: 'progress', id, progress: { stage: 'sections', fraction: Math.min(0.95, (Date.now() - serverStarted) / 120_000) }, backend: beat.backend }), 5000);
+        try {
+          const result = await serverResult;
+          if (!result) return null;
+          console.info(`[CueForge analysis] All-In-One on ${result.device} in ${result.seconds} s: ${result.segments.length} segments`);
+          sectionsBy = ` + All-In-One (${result.device})`;
+          return sectionsFromAllInOne(result.segments, wave22k.length / 22050);
+        } finally {
+          clearInterval(heartbeat);
+        }
+      }
+      : undefined;
     const analysis = await analyzeSong(
       request.wave,
       async (chunk, frames) => {
@@ -80,13 +109,14 @@ async function handle(request: WorkerRequest) {
         return { beat: out.beat.data as Float32Array, downbeat: out.downbeat.data as Float32Array };
       },
       async (mel, count) => {
+        const seg = await linkSeg();
         check();
         const out = await seg.session.run({ mel: new ort.Tensor('float32', mel, [count, 1, 64, 64]) });
         return { bound: out.bound.data as Float32Array, label: out.label.data as Float32Array };
       },
-      { sensitivity: request.sensitivity, onPartial: (partial) => post({ type: 'partial', id, partial }), onProgress: (progress) => { check(); post({ type: 'progress', id, progress, backend: beat.backend }); } },
+      { sensitivity: request.sensitivity, sectionSource, onPartial: (partial) => post({ type: 'partial', id, partial }), onProgress: (progress) => { check(); post({ type: 'progress', id, progress, backend: beat.backend }); } },
     );
-    post({ type: 'result', id, analysis, backend: beat.backend });
+    post({ type: 'result', id, analysis, backend: beat.backend + sectionsBy });
   } catch (error) {
     post({ type: 'error', id, message: error instanceof Error ? error.message : String(error), superseded: error instanceof Superseded });
   }

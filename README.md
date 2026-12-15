@@ -153,6 +153,11 @@ The compiled static assets will be output to the `dist/` directory.
 
 This is free and unencumbered software released into the public domain under **[The Unlicense](LICENSE)**. Anyone is free to copy, modify, publish, use, compile, sell, or distribute this software, in source code or compiled binary form, for any commercial or non-commercial purpose.
 
+
+### Better song sections (optional)
+
+Run the local analysis server in `tools/analysis-server` (see its README; Windows setup script included). While it runs, CueForge takes song sections from All-In-One on your GPU instead of the in-browser model.
+
 ## Hosting note
 
 The song analysis runs WebAssembly on several CPU threads only when the page is cross-origin isolated. `npm run dev` and `npm run preview` send the two headers; any other host must send them too:
