@@ -192,7 +192,7 @@ function patternChanges(part: PartGrid, source: MomentSource, beats: number[], b
   const bars = Math.floor((beats.length - firstBar) / bpb);
   const at = (j: number) => firstBar + j * bpb;
   // Patterns are the sixteenth slots that have a note; compared by shared notes over all notes.
-  const pattern = (j: number) => part.hits.slice(at(j) * SLOTS, (at(j) + bpb) * SLOTS).map((h) => (h ? 1 : 0));
+  const pattern = (j: number): number[] => part.hits.slice(at(j) * SLOTS, (at(j) + bpb) * SLOTS).map((h) => (h ? 1 : 0));
   const playing = (j: number) => mean(part.activity.slice(at(j), at(j) + bpb)) >= ACTIVE;
   let cooldown = -1;
   for (let j = 2; j < bars - 1; j++) {
@@ -202,7 +202,7 @@ function patternChanges(part: PartGrid, source: MomentSource, beats: number[], b
     let steady = 0, pairs = 0;
     for (let a = 0; a < refs.length; a++) for (let b = a + 1; b < refs.length; b++) { steady += jaccard(refs[a], refs[b]); pairs++; }
     if (steady / pairs < 0.75) continue; // no steady groove to break
-    const groove = refs[0].map((_, s) => (mean(refs.map((r) => r[s])) >= 0.5 ? 1 : 0));
+    const groove: number[] = refs[0].map((_, s) => (mean(refs.map((r) => r[s])) >= 0.5 ? 1 : 0));
     const here = pattern(j);
     const sim = jaccard(here, groove);
     if (sim >= 0.6) continue;
