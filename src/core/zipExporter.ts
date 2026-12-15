@@ -91,8 +91,9 @@ HOW TO IMPORT INTO GRANDMA3 2.5 (CONSOLE OR ONPC):
    - onPC (Windows): copy the gma3_library folder from this ZIP over
        C:\\ProgramData\\MALightingTechnology\\gma3_library
    - onPC (macOS): ~/MALightingTechnology/gma3_library
-   - Console: extract this ZIP to the root of a USB drive (FAT32 or exFAT) and
-     select the drive (SelectDrive, or the drive selector in the import dialog).
+   - Console: copy the gma3_library folder into the grandMA3 folder of a USB
+     drive (FAT32 or exFAT) and select the drive (SelectDrive, or the drive
+     selector in the import dialog).
    Resulting layout:
      gma3_library/datapools/macros/${macroFileName}
      gma3_library/datapools/timecodes/${bundle.timecodeFileName}
