@@ -1,6 +1,5 @@
-import type { ReactNode } from 'react';
-import { AlertTriangle, Archive, CheckCircle2, Code2, Copy, Download, FileCode, Radio } from 'lucide-react';
-import { formatSecondsToSmpte } from '../../core/timecodeMath';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { AlertTriangle, Archive, CheckCircle2, Code2, Copy, Download, FileCode, HelpCircle, Radio } from 'lucide-react';
 import { Ma3ExportBundle } from '../../core/ma3Exporter';
 import { ExportValidationReport } from '../../types/cueforge';
 import { ExportConfiguration } from '../../types/cueforge';
@@ -21,50 +20,101 @@ export interface ExportTabProps {
   cueCount: number;
 }
 
+const ADVANCED_KEY = 'cueforge.exportAdvanced';
+
+/** Small "?" button that explains where the downloaded ZIP goes. */
+function ImportHelp({ pluginName }: { pluginName: string }) {
+  const [open, setOpen] = useState(false);
+  const rootRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const onPointer = (e: PointerEvent) => { if (!rootRef.current?.contains(e.target as Node)) setOpen(false); };
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false); };
+    window.addEventListener('pointerdown', onPointer);
+    window.addEventListener('keydown', onKey);
+    return () => { window.removeEventListener('pointerdown', onPointer); window.removeEventListener('keydown', onKey); };
+  }, [open]);
+  return (
+    <div className="help-tip" ref={rootRef}>
+      <button type="button" className="help-tip-btn" aria-expanded={open} aria-label="How to import the ZIP" title="How to import the ZIP" onClick={() => setOpen((v) => !v)}>
+        <HelpCircle size={16} aria-hidden="true" />
+      </button>
+      {open && (
+        <div className="help-tip-panel" role="dialog" aria-label="How to import the ZIP">
+          <p className="help-tip-title">How to import the ZIP</p>
+          <ol>
+            <li>
+              Unzip it. Inside is a <code>gma3_library</code> folder.
+            </li>
+            <li>
+              Copy that folder over the existing one:
+              <ul>
+                <li><strong>onPC (Windows):</strong> into <code>C:\ProgramData\MALightingTechnology</code></li>
+                <li><strong>onPC (macOS):</strong> into <code>~/MALightingTechnology</code></li>
+                <li><strong>Console:</strong> into the <code>grandMA3</code> folder of the USB stick</li>
+              </ul>
+              Let it merge: it only adds files.
+            </li>
+            <li>
+              In grandMA3, import <code>{pluginName}</code> into a free Plugin slot and tap it. It builds the sequence, the timecode and the appearances, and asks before using a busy slot.
+            </li>
+          </ol>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function ExportTab({ config, copiedType, copyToClipboard, downloadFile, exportBundle, handleDownloadLtcWav, handleExportUsbZip, isExportingZip, isGeneratingLtc, validationReport, settings, cueCount }: ExportTabProps) {
   const failed = validationReport.checks.filter((chk) => !chk.passed);
   const passed = validationReport.checks.length - failed.length;
-  const facts: [string, string][] = [
-    ['Cues', String(cueCount)],
-    ['Sequence', String(config.sequenceId)],
-    ['Timecode', String(config.timecodeId)],
-    ['Starts at', formatSecondsToSmpte(config.timecodeOffsetSeconds, config.frameRate)],
-    ['Frame rate', `${config.frameRate} fps`],
-    ['Events', config.executionMode === 'Go+' ? 'Go+' : 'Goto'],
-  ];
+  const [advanced, setAdvanced] = useState(() => {
+    try { return localStorage.getItem(ADVANCED_KEY) === '1'; } catch { return false; }
+  });
+  const toggleAdvanced = (on: boolean) => {
+    setAdvanced(on);
+    try { localStorage.setItem(ADVANCED_KEY, on ? '1' : '0'); } catch { /* private mode */ }
+  };
+  const pluginName = `CueForge_${config.songTitle.replace(/[^a-zA-Z0-9_-]/g, '_')}`;
   return (
-    <div className="export-layout">
-      <div className="export-main">
-        <section className={`export-summary ${validationReport.isValid ? 'is-ready' : 'has-issues'}`} aria-labelledby="export-summary-title">
-          <div className="export-status">
-            {validationReport.isValid ? <CheckCircle2 size={20} aria-hidden="true" /> : <AlertTriangle size={20} aria-hidden="true" />}
-            <div>
-              <h3 id="export-summary-title">{validationReport.isValid ? 'Ready for grandMA3' : `${validationReport.errors.length} issue${validationReport.errors.length === 1 ? '' : 's'} to fix before exporting`}</h3>
-              <p>{validationReport.isValid ? 'Copy the ZIP to a USB stick and import it on the console or onPC.' : 'Fix these in Review & edit or in the settings, then export.'}</p>
-            </div>
+    <div className="export-layout export-simple">
+      <section className={`export-bar ${validationReport.isValid ? 'is-ready' : 'has-issues'}`} aria-labelledby="export-summary-title">
+        <div className="export-status">
+          {validationReport.isValid ? <CheckCircle2 size={20} aria-hidden="true" /> : <AlertTriangle size={20} aria-hidden="true" />}
+          <div>
+            <h3 id="export-summary-title">{validationReport.isValid ? `Ready for grandMA3 · ${cueCount} cues` : `${failed.length} issue${failed.length === 1 ? '' : 's'} to fix before exporting`}</h3>
+            {!validationReport.isValid && <p>Fix these in Review & edit or in the settings below.</p>}
           </div>
-          <dl className="export-facts">
-            {facts.map(([label, value]) => (
-              <div key={label}><dt>{label}</dt><dd className="mono">{value}</dd></div>
-            ))}
-          </dl>
-          {failed.length > 0 && (
-            <ul className="export-issues">
-              {failed.map((chk) => <li key={chk.id}><strong>{chk.title}</strong> {chk.details}</li>)}
-            </ul>
-          )}
-          <div className="export-actions">
-            <button type="button" className="btn btn-primary btn-lg" disabled={!exportBundle || isExportingZip} onClick={handleExportUsbZip}
-              title="Macro, timecode, appearances and plugin in the grandMA3 USB folder layout">
-              <Archive size={16} />
-              {isExportingZip ? 'Building ZIP…' : 'Download grandMA3 USB ZIP'}
-            </button>
-            <button type="button" className="btn" disabled={isGeneratingLtc} onClick={handleDownloadLtcWav}
-              title="SMPTE LTC audio track matching the song length and frame rate">
-              <Radio size={15} />
-              {isGeneratingLtc ? 'Generating…' : `LTC audio (${config.frameRate} fps WAV)`}
-            </button>
-          </div>
+        </div>
+        <div className="export-actions">
+          <button type="button" className="btn btn-primary btn-lg" disabled={!exportBundle || isExportingZip} onClick={handleExportUsbZip}
+            title="Everything grandMA3 needs, in its gma3_library folder layout">
+            <Archive size={16} />
+            {isExportingZip ? 'Building ZIP…' : 'Download ZIP'}
+          </button>
+          <ImportHelp pluginName={pluginName} />
+          <button type="button" className="btn" disabled={isGeneratingLtc} onClick={handleDownloadLtcWav}
+            title="SMPTE LTC audio track matching the song length and frame rate">
+            <Radio size={15} />
+            {isGeneratingLtc ? 'Generating…' : `LTC audio (${config.frameRate} fps)`}
+          </button>
+        </div>
+        {failed.length > 0 && (
+          <ul className="export-issues">
+            {failed.map((chk) => <li key={chk.id}><strong>{chk.title}</strong> {chk.details}</li>)}
+          </ul>
+        )}
+      </section>
+
+      {settings}
+
+      <label className="export-advanced-toggle">
+        <input type="checkbox" checked={advanced} onChange={(e) => toggleAdvanced(e.target.checked)} />
+        Debug tools: checks, single files and XML
+      </label>
+
+      {advanced && (
+        <section className="export-debug" aria-label="Debug tools">
           {exportBundle && (
             <div className="export-files">
               <span>Single files</span>
@@ -78,10 +128,7 @@ export function ExportTab({ config, copiedType, copyToClipboard, downloadFile, e
               </button>
             </div>
           )}
-        </section>
-
-        <details className="export-details">
-          <summary>Checks · {passed} of {validationReport.checks.length} passed</summary>
+          <h4 className="export-debug-title">Checks · {passed} of {validationReport.checks.length} passed</h4>
           <div className="validation-grid">
             {validationReport.checks.map((chk) => (
               <div key={chk.id} className={`validation-item ${chk.passed ? 'passed' : 'failed'}`}>
@@ -93,35 +140,32 @@ export function ExportTab({ config, copiedType, copyToClipboard, downloadFile, e
               </div>
             ))}
           </div>
-        </details>
-
-        {exportBundle && (
-          <details className="export-details">
-            <summary>XML preview</summary>
-            <div className="export-preview-head">
-              <h4><Code2 size={14} /> Macro <code>{exportBundle.macroName}</code> · {exportBundle.macroLines.length} lines</h4>
-              <button type="button" className="btn btn-sm" onClick={() => copyToClipboard(exportBundle.macroXml, 'macroXml')}>
-                <Copy size={13} />
-                {copiedType === 'macroXml' ? 'Copied' : 'Copy XML'}
-              </button>
-              <button type="button" className="btn btn-sm" onClick={() => copyToClipboard(exportBundle.macroCommandText, 'cmdText')}>
-                <Copy size={13} />
-                {copiedType === 'cmdText' ? 'Copied' : 'Copy commands'}
-              </button>
-            </div>
-            <pre className="code-preview">{exportBundle.macroXml}</pre>
-            <div className="export-preview-head">
-              <h4><FileCode size={14} /> Timecode <code>{exportBundle.timecodeFileName}</code></h4>
-              <button type="button" className="btn btn-sm" onClick={() => copyToClipboard(exportBundle.timecodeXml, 'tcXml')}>
-                <Copy size={13} />
-                {copiedType === 'tcXml' ? 'Copied' : 'Copy XML'}
-              </button>
-            </div>
-            <pre className="code-preview">{exportBundle.timecodeXml}</pre>
-          </details>
-        )}
-      </div>
-      {settings}
+          {exportBundle && (
+            <>
+              <div className="export-preview-head">
+                <h4><Code2 size={14} /> Macro <code>{exportBundle.macroName}</code> · {exportBundle.macroLines.length} lines</h4>
+                <button type="button" className="btn btn-sm" onClick={() => copyToClipboard(exportBundle.macroXml, 'macroXml')}>
+                  <Copy size={13} />
+                  {copiedType === 'macroXml' ? 'Copied' : 'Copy XML'}
+                </button>
+                <button type="button" className="btn btn-sm" onClick={() => copyToClipboard(exportBundle.macroCommandText, 'cmdText')}>
+                  <Copy size={13} />
+                  {copiedType === 'cmdText' ? 'Copied' : 'Copy commands'}
+                </button>
+              </div>
+              <pre className="code-preview">{exportBundle.macroXml}</pre>
+              <div className="export-preview-head">
+                <h4><FileCode size={14} /> Timecode <code>{exportBundle.timecodeFileName}</code></h4>
+                <button type="button" className="btn btn-sm" onClick={() => copyToClipboard(exportBundle.timecodeXml, 'tcXml')}>
+                  <Copy size={13} />
+                  {copiedType === 'tcXml' ? 'Copied' : 'Copy XML'}
+                </button>
+              </div>
+              <pre className="code-preview">{exportBundle.timecodeXml}</pre>
+            </>
+          )}
+        </section>
+      )}
     </div>
   );
 }

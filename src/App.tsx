@@ -2127,7 +2127,7 @@ export function App() {
 
           {/* TAB 2: SEQUENCE & TIMECODE SYNCHRONIZED PREVIEW */}
           {activeTab === 'sequence-preview' && (
-            <SequencePreviewTab compiledShow={compiledShow} config={config} />
+            <SequencePreviewTab compiledShow={compiledShow} config={config} sections={songSections} />
           )}
 
           {/* TAB 3: EXPORT VALIDATION & MA3 2.5.X MACRO GENERATOR */}
