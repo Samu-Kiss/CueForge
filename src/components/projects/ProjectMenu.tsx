@@ -51,7 +51,7 @@ export function ProjectMenu({ name, status, busy, onShowProjects, onNewProject, 
     <div className="project-menu" ref={rootRef}>
       <button ref={buttonRef} type="button" className="project-menu-button" aria-haspopup="menu" aria-expanded={open}
         onClick={() => { setDraft(name); setMode('menu'); setOpen((v) => !v); }} title="Project actions">
-        <span className="project-menu-name tape">{name}</span>
+        <span className="project-menu-name">{name}</span>
         <ChevronDown size={14} aria-hidden="true" />
       </button>
       <span className="project-menu-status" role="status">{status}</span>

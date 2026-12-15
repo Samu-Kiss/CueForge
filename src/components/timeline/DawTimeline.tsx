@@ -134,7 +134,7 @@ export function DawTimeline(props: DawTimelineProps) {
             <div className="daw-head daw-track-head" style={{ gridRow: 4, ['--track' as string]: MASTER_COLOR.played }}>
               <div className="daw-track-title">
                 <AudioLines size={13} aria-hidden="true" />
-                <strong className="tape" title={props.audioFileName}>Mix</strong>
+                <strong title={props.audioFileName}>Mix</strong>
               </div>
               <small className="daw-track-sub" title={props.audioFileName}>{props.audioFileName}</small>
               <label className={`daw-track-add ${props.isAnalyzingStems ? 'is-disabled' : ''}`} title="Add stems: drums, bass, vocals…">
@@ -146,7 +146,8 @@ export function DawTimeline(props: DawTimelineProps) {
             <div key={stem.id} className={`daw-head daw-track-head ${stem.muted ? 'is-muted' : ''}`}
               style={{ gridRow: 4 + idx, ['--track' as string]: stem.color }}>
               <div className="daw-track-title">
-                <strong className="tape" title={stem.name}>{stem.name}</strong>
+                <span className="daw-track-dot" aria-hidden="true" />
+                <strong title={stem.name}>{stem.name}</strong>
               </div>
               <div className="daw-track-controls">
                 <span className="daw-track-type">{stem.stemType}</span>
