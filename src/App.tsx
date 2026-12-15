@@ -1303,7 +1303,7 @@ export function App() {
     const candidates = viaModels ? []
       : mode === 'structure'
       ? analyzeStructure(inputs, { bpm, beats: timeSignature.beats, unit: timeSignature.unit, sensitivity: analysisSensitivity }).filter(pending)
-      : curateAccents(updated.flatMap((stem) => stem.candidates), Math.max(config.songDurationSeconds, ...inputs.map((stem) => stem.durationSeconds)), analysisSensitivity);
+      : curateAccents(updated.flatMap((stem) => stem.candidates), Math.max(config.songDurationSeconds, ...inputs.map((stem) => stem.durationSeconds)), analysisSensitivity, beatGrid.map((b) => b.timestampSeconds));
     if (!masterOnly) setStems(updated);
     setStagedCandidates(candidates.sort((a, b) => a.timestampSeconds - b.timestampSeconds));
     setSourceFilter('all'); setBandFilter('all');
