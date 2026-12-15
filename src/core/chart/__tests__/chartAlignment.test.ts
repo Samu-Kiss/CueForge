@@ -19,10 +19,12 @@ describe('aligning the Goliat chart with detected sections', () => {
   it('names every section from the chart in order', () => {
     const out = alignToSequence(detected, sequence, bar)!;
     expect(out.map((s) => s.label)).toEqual([
-      'Hook', 'Intro', 'Verse 1', 'Chorus', 'Verse 2', 'Chorus', 'Bridge 1', 'Bridge 1', 'Instrumental', 'Bridge 2', 'Bridge 2', 'Hook 2',
+      'Hook', 'Hook', 'Intro', 'Verse 1', 'Chorus', 'Verse 2', 'Chorus', 'Bridge 1', 'Bridge 1', 'Instrumental', 'Bridge 2', 'Bridge 2', 'Hook 2',
     ]);
+    // "Puente pegue (2 Veces)" heard as one 8-bar section: two 4-bar passes.
+    expect(out[1].start).toBe(at(4));
     // The first chorus's two phrases become one section; the audio's boundaries are kept.
-    expect(out[3]).toEqual({ label: 'Chorus', start: at(34), end: at(50) });
+    expect(out[4]).toEqual({ label: 'Chorus', start: at(34), end: at(50) });
     expect(out[out.length - 1].end).toBe(at(126));
   });
 
@@ -31,7 +33,22 @@ describe('aligning the Goliat chart with detected sections', () => {
     const out = alignToSequence(merged, sequence, bar)!;
     expect(out[0].start).toBe(0);
     expect(out.map((s) => s.label)).toContain('Verse 1');
-    expect(out.length).toBe(11);
+    expect(out.length).toBe(12);
+  });
+
+  it('splits a repeated chart section the audio heard as one into equal passes on the bar lines', () => {
+    const onePass = [
+      { label: 'Intro', start: 0, end: at(16) },
+      { label: 'Chorus', start: at(16), end: at(32) },
+    ];
+    const seq = [{ name: 'Hook', kind: 'Hook', repeats: 2 }, { name: 'Chorus', kind: 'Chorus', repeats: 1 }];
+    const downbeats = Array.from({ length: 33 }, (_, i) => at(i));
+    const out = alignToSequence(onePass, seq, bar, undefined, downbeats)!;
+    expect(out).toEqual([
+      { label: 'Hook', start: 0, end: at(8) },
+      { label: 'Hook', start: at(8), end: at(16) },
+      { label: 'Chorus', start: at(16), end: at(32) },
+    ]);
   });
 
   it('leaves the sections alone when the chart is for another song', () => {

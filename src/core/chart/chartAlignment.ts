@@ -30,7 +30,7 @@ const SKIP_COST = 1.2;
  * several), or null when the chart does not fit what the audio shows. The chart is a hint: it never
  * moves a boundary, and a poor fit leaves the detected sections alone.
  */
-export function alignToSequence<S extends Section>(sections: S[], sequence: SequenceItem[], barSeconds: number, maxCostPerSection = 0.6): S[] | null {
+export function alignToSequence<S extends Section>(sections: S[], sequence: SequenceItem[], barSeconds: number, maxCostPerSection = 0.6, downbeats: number[] = []): S[] | null {
   const n = sections.length;
   const m = sequence.length;
   if (!n || !m) return null;
@@ -70,14 +70,38 @@ export function alignToSequence<S extends Section>(sections: S[], sequence: Sequ
     if (pi < i) {
       const item = sequence[pj];
       const group = sections.slice(pi, i);
-      // A repeated item keeps one section per pass when the audio shows the passes.
-      if (item.repeats > 1 && group.length > 1) out.unshift(...group.map((s) => ({ ...s, label: item.name })));
+      // A repeated item gets one section per pass: the audio's boundaries when it shows them all,
+      // otherwise equal passes on the bar lines ("Hook ×2" heard as one section).
+      if (item.repeats > 1 && group.length >= item.repeats) out.unshift(...group.map((s) => ({ ...s, label: item.name })));
+      else if (item.repeats > 1) out.unshift(...splitPasses(group, item, barSeconds, downbeats));
       else out.unshift({ ...group[0], end: group[group.length - 1].end, label: item.name });
     }
     i = pi;
     j = pj;
   }
   return out;
+}
+
+/** Cut a span into `item.repeats` equal passes, each cut on a detected boundary or a downbeat within a bar. */
+function splitPasses<S extends Section>(group: S[], item: SequenceItem, barSeconds: number, downbeats: number[]): S[] {
+  const start = group[0].start;
+  const end = group[group.length - 1].end;
+  const whole = { ...group[0], end, label: item.name };
+  const span = end - start;
+  if (barSeconds <= 0) return [whole];
+  const passBars = span / item.repeats / barSeconds;
+  // Too short to repeat, or far from the length the chart writes: keep it whole.
+  if (passBars < 2 || (item.bars && Math.abs(Math.log2(passBars / item.bars)) > 0.4)) return [whole];
+  const inner = group.slice(1).map((s) => s.start);
+  const cuts: number[] = [];
+  for (let k = 1; k < item.repeats; k++) {
+    const target = start + (span * k) / item.repeats;
+    const near = (list: number[]) => list.reduce<number | null>((best, t) => (Math.abs(t - target) <= barSeconds && (best === null || Math.abs(t - target) < Math.abs(best - target)) ? t : best), null);
+    cuts.push(near(inner) ?? near(downbeats) ?? target);
+  }
+  const edges = [start, ...cuts, end];
+  const groupAt = (t: number) => group.find((s) => t >= s.start - 1e-6 && t < s.end - 1e-6) ?? group[0];
+  return edges.slice(0, -1).map((a, i) => ({ ...groupAt(a), start: a, end: edges[i + 1], label: item.name }));
 }
 
 /** The chart read top to bottom, left column then right, is the song's sequence. */

@@ -1136,7 +1136,7 @@ export function App() {
     if (!chart || !analysis.sections.length) return analysis;
     if (!chartTempoFits(chart, analysis.bpm)) return analysis;
     const barSeconds = analysis.bpm > 0 ? (60 / analysis.bpm) * analysis.beatsPerBar : 0;
-    const sections = alignToSequence(analysis.sections, chartSequence(chart), barSeconds);
+    const sections = alignToSequence(analysis.sections, chartSequence(chart), barSeconds, undefined, analysis.downbeats);
     return sections ? { ...analysis, sections } : analysis;
   }
 
