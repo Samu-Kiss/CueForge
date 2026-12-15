@@ -6,12 +6,14 @@ import { TransientCandidate } from '../multiBandAnalysis';
 import { BEAT_THIS_SR } from './beatThisFrontend';
 import type { AnalysisProgress, PartialSongAnalysis, SongAnalysis } from './musicAnalysis';
 import type { DownloadProgress } from './modelStore';
+import { LOCAL_ANALYSIS_URL, probeLocalServer } from './localAnalysisServer';
 import type { WorkerRequest, WorkerResponse } from './musicAnalysis.worker';
 import type { SongEvent, SongSection } from './songStructure';
 
 export type { PartialSongAnalysis, SongAnalysis } from './musicAnalysis';
 export type { SongSection } from './songStructure';
 export { MODEL_ATTRIBUTION, withSensitivity } from './musicAnalysis';
+export { LOCAL_ANALYSIS_URL, probeLocalServer } from './localAnalysisServer';
 export { mixStems, refineWithStems, type StemInput } from './stemFusion';
 
 export type MusicAnalysisStatus =
@@ -50,9 +52,9 @@ function rememberNoWebGpu() {
 }
 
 /** Mono 22050 Hz copy of the buffer. OfflineAudioContext downmixes stereo as (L + R) / 2, like beat_this. */
-export async function resampleForAnalysis(buffer: AudioBuffer): Promise<Float32Array> {
-  const frames = Math.max(1, Math.ceil(buffer.duration * BEAT_THIS_SR));
-  const context = new OfflineAudioContext(1, frames, BEAT_THIS_SR);
+export async function resampleForAnalysis(buffer: AudioBuffer, sampleRate = BEAT_THIS_SR): Promise<Float32Array> {
+  const frames = Math.max(1, Math.ceil(buffer.duration * sampleRate));
+  const context = new OfflineAudioContext(1, frames, sampleRate);
   const source = context.createBufferSource();
   source.buffer = buffer;
   source.connect(context.destination);
@@ -86,13 +88,18 @@ export async function analyzeSongWithModels(
   const status = (next: MusicAnalysisStatus) => options.onStatus?.(next);
   status({ phase: 'preparing' });
   log(`start: ${buffer.duration.toFixed(1)} s of audio, ${buffer.numberOfChannels} ch @ ${buffer.sampleRate} Hz`);
-  const wave = await resampleForAnalysis(buffer);
+  const [wave, server] = await Promise.all([resampleForAnalysis(buffer), probeLocalServer()]);
   log(`resampled to 22050 Hz mono in ${elapsed()}`);
+  log(server
+    ? `local analysis server found (${server.device}${server.gpu ? `, ${server.gpu}` : ''}): sections from All-In-One`
+    : 'no local analysis server on port 8765: sections from LinkSeg (see tools/analysis-server)');
+  // All-In-One separates the mix into stems first; that needs the full 44.1 kHz band.
+  const localServer = server ? { url: LOCAL_ANALYSIS_URL, wave: await resampleForAnalysis(buffer, 44100) } : undefined;
   let allowWebGpu = webGpuAllowed();
   for (;;) {
     try {
       // Keep a copy while WebGPU is on trial: a stall there retries on WebAssembly.
-      return await runInWorker(allowWebGpu ? wave.slice() : wave, allowWebGpu, options, status, elapsed);
+      return await runInWorker(allowWebGpu ? wave.slice() : wave, allowWebGpu, { ...options, localServer }, status, elapsed);
     } catch (error) {
       if (!(error instanceof GpuStall)) throw error;
       log(`WebGPU made no progress for ${GPU_STALL_MS / 1000} s, switching to WebAssembly (${elapsed()})`);
@@ -108,7 +115,7 @@ class GpuStall extends Error {}
 function runInWorker(
   wave: Float32Array,
   allowWebGpu: boolean,
-  options: { sensitivity?: number; onPartial?: (partial: PartialSongAnalysis) => void },
+  options: { sensitivity?: number; onPartial?: (partial: PartialSongAnalysis) => void; localServer?: { url: string; wave: Float32Array } },
   status: (next: MusicAnalysisStatus) => void,
   elapsed: () => string,
 ): Promise<SongAnalysis & { backend: string }> {
@@ -198,7 +205,7 @@ function runInWorker(
       reject(new AnalysisSuperseded('Analysis cancelled.'));
     };
     arm();
-    const request: WorkerRequest = { type: 'analyze', id, wave, sensitivity: options.sensitivity ?? 0.5, allowWebGpu };
+    const request: WorkerRequest = { type: 'analyze', id, wave, sensitivity: options.sensitivity ?? 0.5, allowWebGpu, localServer: options.localServer };
     w.postMessage(request, [wave.buffer]);
   });
 }

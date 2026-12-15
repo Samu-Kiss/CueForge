@@ -1,0 +1,8 @@
+# Install PyTorch first (setup.ps1 does it), with CUDA for an NVIDIA GPU:
+#   pip install torch torchaudio --index-url https://download.pytorch.org/whl/cu128
+demucs>=4.0.1
+numpy
+scipy
+soundfile
+huggingface_hub
+omegaconf
