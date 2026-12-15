@@ -35,15 +35,51 @@ function groupHits(candidates: TransientCandidate[]): Hit[] {
   return hits;
 }
 
+/** Seconds between suggestions: 16 s at sensitivity 0, 8 s at 0.25, 4 s at 0.5, 1 s at 1. */
+export const secondsPerAccent = (level: number) => 16 * Math.pow(1 / 16, clamp01(level));
+
+/** Distance (s) from t to the nearest beat or half beat of the grid. */
+function offGrid(t: number, beats: number[]): number {
+  if (beats.length < 2) return 0;
+  let lo = 0;
+  let hi = beats.length - 1;
+  while (lo < hi) { const mid = (lo + hi) >> 1; if (beats[mid] < t) lo = mid + 1; else hi = mid; }
+  const after = beats[lo];
+  const before = beats[Math.max(0, lo - 1)];
+  const half = (before + after) / 2;
+  return Math.min(Math.abs(t - before), Math.abs(t - after), Math.abs(t - half));
+}
+
+/**
+ * Where stems come in (vocals, pads): only clear entries, at most one per stem every few bars,
+ * and no more than a third of the accent budget.
+ */
+function curateEntries(entries: TransientCandidate[], level: number, budget: number): TransientCandidate[] {
+  const minStrength = 0.2 + (1 - level) * 0.35;
+  const gap = 14 - 10 * level; // per stem: 14 s at 0, 4 s at 1
+  const chosen: TransientCandidate[] = [];
+  for (const entry of [...entries].sort((a, b) => b.energyScore - a.energyScore)) {
+    if (chosen.length >= Math.max(2, Math.round(budget / 3))) break;
+    if (entry.energyScore < minStrength) continue;
+    const stem = entry.sourceStemId ?? '';
+    if (chosen.some((c) => (c.sourceStemId ?? '') === stem && Math.abs(c.timestampSeconds - entry.timestampSeconds) < gap)) continue;
+    chosen.push(entry);
+  }
+  return chosen;
+}
+
 /**
  * Merge duplicate detections of one hit, keep the hits that stand out, and cap how many there are.
- * Sensitivity 0..1: at 0.5 a 4-minute song gets roughly 100 suggestions; at 1, about four times that.
+ * Sensitivity 0..1: a 4-minute song gets about 25 suggestions at 0.2, 60 at 0.5 and 240 at 1.
+ * With a beat grid, hits on the beat (or the half beat) win over hits between beats.
  */
-export function curateAccents(candidates: TransientCandidate[], durationSeconds: number, sensitivity = 0.5): TransientCandidate[] {
+export function curateAccents(candidates: TransientCandidate[], durationSeconds: number, sensitivity = 0.5, beats: number[] = []): TransientCandidate[] {
   const level = clamp01(sensitivity);
+  const budget = Math.max(6, Math.round(Math.max(1, durationSeconds) / secondsPerAccent(level)));
   const hits = groupHits(candidates.filter((c) => (c.eventKind ?? 'attack') === 'attack'));
-  const entries = candidates.filter((c) => c.eventKind === 'entry');
-  if (!hits.length) return entries;
+  const entries = curateEntries(candidates.filter((c) => c.eventKind === 'entry'), level, budget);
+  if (!hits.length) return entries.sort((a, b) => a.timestampSeconds - b.timestampSeconds);
+  const hitBudget = Math.max(4, budget - entries.length);
 
   // A hit counts as an accent when it is louder than the hits around it, and when several stems hit together.
   const scored = hits.map((hit, i) => {
@@ -54,18 +90,18 @@ export function curateAccents(candidates: TransientCandidate[], durationSeconds:
     const local = median(around) || hit.energy;
     const contrast = clamp01((hit.energy / Math.max(local, 1e-4)) / 2);
     const together = clamp01((hit.sources.size - 1) / 3);
-    const salience = clamp01(0.5 * hit.energy + 0.35 * contrast + 0.15 * together);
+    // Off the grid by more than ~50 ms: likely a flam, a fill note or a mis-detection.
+    const onGrid = beats.length < 2 ? 1 : offGrid(t, beats) <= 0.05 ? 1 : 0.6;
+    const salience = clamp01((0.5 * hit.energy + 0.35 * contrast + 0.15 * together) * onGrid);
     return { hit, salience };
   });
 
-  const minStrength = 0.15 + (1 - level) * 0.25;
-  const spacing = 0.12 + (1 - level) * 0.4;
-  const secondsPerHit = 4 - level * 3.4; // 4 s at 0, 2.3 s at 0.5, 0.6 s at 1
-  const budget = Math.max(8, Math.round(Math.max(1, durationSeconds) / secondsPerHit));
+  const minStrength = 0.15 + (1 - level) * 0.35;
+  const spacing = 0.12 + (1 - level) * 0.9;
 
   const chosen: typeof scored = [];
   for (const s of [...scored].sort((a, b) => b.salience - a.salience)) {
-    if (chosen.length >= budget) break;
+    if (chosen.length >= hitBudget) break;
     if (s.hit.energy < minStrength) continue;
     const t = s.hit.first.timestampSeconds;
     if (chosen.some((c) => Math.abs(c.hit.first.timestampSeconds - t) < spacing)) continue;

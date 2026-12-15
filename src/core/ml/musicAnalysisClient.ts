@@ -238,7 +238,7 @@ function sectionCandidate(section: SongSection): TransientCandidate {
     timestampSeconds: Number(section.start.toFixed(3)),
     band: 'full', eventKind: 'section',
     sectionKind: section.label === 'Instrumental' ? 'instrumental' : 'section',
-    explanation: `${section.label} (${character}, energy ${Math.round(section.energy * 100)}%), until ${section.end.toFixed(1)} s. Section and label from LinkSeg.`,
+    explanation: `${section.label} (${character}, energy ${Math.round(section.energy * 100)}%), until ${section.end.toFixed(1)} s. Section from the song analysis.`,
     energyScore: section.energy,
     suggestedLabel: `${section.label} (suggested)`,
     suggestedCategory: 'Structure',
@@ -269,23 +269,31 @@ function eventCandidate(event: SongEvent): TransientCandidate {
   };
 }
 
-/** Review-shelf suggestions: LinkSeg sections plus drops, builds and breakdowns. */
+/**
+ * Every section becomes a cue. A drop or build on a section's first bar is folded into that cue
+ * ("Chorus · Drop") instead of being a second suggestion; elsewhere it stays a suggestion to review.
+ */
 export function toStructureCandidates(analysis: SongAnalysis): TransientCandidate[] {
   const sections = analysis.sections.filter((s) => s.label !== 'Silence' && s.end - s.start >= 2);
-  const events = analysis.events.map((event) => {
-    const candidate = eventCandidate(event);
-    // A drop or build usually starts a new section: keep the section name in the label.
-    const section = sections.find((s) => Math.abs(s.start - event.start) < 1);
-    if (section && event.kind !== 'breakdown') {
-      candidate.suggestedLabel = `${EVENT_TEXT[event.kind].label} · ${section.label} (suggested)`;
-      candidate.explanation += ` Section: ${section.label}, ${describeSection(section)}.`;
+  const folded = new Set<SongEvent>();
+  const sectionCues = sections.map((section) => {
+    const candidate = sectionCandidate(section);
+    const event = analysis.events.find((e) => e.kind !== 'breakdown' && Math.abs(e.start - section.start) < 1);
+    if (event) {
+      folded.add(event);
+      const text = EVENT_TEXT[event.kind];
+      candidate.suggestedLabel = `${section.label} · ${text.label} (suggested)`;
+      candidate.suggestedCategory = text.category;
+      candidate.suggestedFadeIn = text.fade;
+      candidate.explanation += ` ${event.reason}`;
     }
     return candidate;
   });
-  const kept = sections
-    .filter((s) => !events.some((e) => Math.abs(e.timestampSeconds - s.start) < 1))
-    .map(sectionCandidate);
-  return [...kept, ...events].sort((a, b) => a.timestampSeconds - b.timestampSeconds);
+  const events = analysis.events
+    .filter((event) => !folded.has(event))
+    .filter((event) => event.kind !== 'breakdown' || !sections.some((s) => Math.abs(s.start - event.start) < 1))
+    .map(eventCandidate);
+  return [...sectionCues, ...events].sort((a, b) => a.timestampSeconds - b.timestampSeconds);
 }
 
 /** Short status line for the analysis panel. */

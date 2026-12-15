@@ -31,7 +31,7 @@ export const STEM_COLORS: Record<StemType, string> = {
 export const STEM_SUGGESTED_CATEGORIES: Record<StemType, MarkerCategory> = {
   drums: 'Hit',
   bass: 'Hit',
-  vocals: 'Structure',
+  vocals: 'Effect', // a voice coming in is a look change, not a section
   other: 'Effect',
   custom: 'Custom',
 };

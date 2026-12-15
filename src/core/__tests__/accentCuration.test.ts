@@ -34,3 +34,35 @@ describe('curateAccents', () => {
     expect(curateAccents(raw, 120, 0.9).length).toBeGreaterThan(curateAccents(raw, 120, 0.3).length);
   });
 });
+
+describe('accent density and grid', () => {
+  // 240 s of strong-ish hits every 0.25 s, some between the 8th notes.
+  const hits = Array.from({ length: 960 }, (_, i) => ({
+    id: `h${i}`, timestampSeconds: i * 0.25 + (i % 7 === 0 ? 0.11 : 0), band: 'full' as const,
+    energyScore: 0.4 + 0.5 * ((i * 37) % 11) / 10, suggestedLabel: 'Hit', suggestedCategory: 'Hit' as const,
+    suggestedFadeIn: 0, suggestedDelay: 0, eventKind: 'attack' as const,
+  }));
+  const beats = Array.from({ length: 481 }, (_, i) => i * 0.5);
+
+  it('keeps a low sensitivity sparse: about one suggestion every 9 s at 20 %', () => {
+    const out = curateAccents(hits, 240, 0.2);
+    expect(out.length).toBeGreaterThan(15);
+    expect(out.length).toBeLessThanOrEqual(30);
+  });
+
+  it('prefers hits on the beat grid', () => {
+    const out = curateAccents(hits, 240, 0.5, beats);
+    const off = out.filter((c) => Math.abs(c.timestampSeconds * 4 - Math.round(c.timestampSeconds * 4)) > 0.2);
+    expect(off.length).toBe(0);
+  });
+
+  it('keeps few stem entries, one per stem every few bars', () => {
+    const entries = Array.from({ length: 40 }, (_, i) => ({
+      id: `e${i}`, timestampSeconds: i * 6, band: 'full' as const, energyScore: 0.8, suggestedLabel: 'Vocals in',
+      suggestedCategory: 'Effect' as const, suggestedFadeIn: 0.3, suggestedDelay: 0, eventKind: 'entry' as const, sourceStemId: 'vox',
+    }));
+    const out = curateAccents(entries, 240, 0.2);
+    expect(out.length).toBeLessThanOrEqual(10);
+    for (let i = 1; i < out.length; i++) expect(out[i].timestampSeconds - out[i - 1].timestampSeconds).toBeGreaterThanOrEqual(11);
+  });
+});
