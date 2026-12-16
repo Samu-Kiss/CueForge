@@ -172,7 +172,7 @@ Run the local analysis server in `tools/analysis-server` (see its README; Window
 
 CueForge is a static site: `npm run build` writes everything to `dist/`, and projects stay in each user's browser.
 
-- **Netlify:** `netlify.toml` builds from the repository and sends the headers below. Connect the repository in Netlify and every push to `main` deploys.
+- **Vercel:** `vercel.json` builds the Vite app and sends the headers below. Import the repository in Vercel and every push to `main` deploys; pull requests get preview URLs.
 - **Other hosts** must send the two headers below and serve files of about 30 MB (the ONNX Runtime `.wasm`). GitHub Pages cannot send custom headers.
 - The models (about 190 MB) download from Hugging Face on first use, so users need internet access the first time.
 - **Local analysis server on a hosted CueForge:** the app only looks for it on `localhost`. To use it from a hosted copy, run `localStorage.setItem('cueforge.localAnalysisServer', 'on')` in the browser console, and start the server with `CUEFORGE_ALLOWED_ORIGINS=https://your.host`. Chrome then asks once for local network access.
