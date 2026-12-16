@@ -31,6 +31,31 @@ const LABELS: Record<string, string> = {
   break: 'Breakdown',
 };
 
+export const LOCAL_SERVER_OPT_IN_KEY = 'cueforge.localAnalysisServer';
+
+/**
+ * Only look for the local server where it can answer: when CueForge itself runs on this computer,
+ * or when the user turned it on (localStorage `cueforge.localAnalysisServer` = `on`). On a public
+ * host, a request to 127.0.0.1 makes Chrome ask for local network access, so we do not send it
+ * unless asked.
+ */
+export function localServerEnabled(
+  hostname: string = typeof location === 'undefined' ? '' : location.hostname,
+  optIn: string | null = readOptIn(),
+): boolean {
+  if (optIn === 'off') return false;
+  if (optIn === 'on') return true;
+  return hostname === 'localhost' || hostname === '127.0.0.1' || hostname === '[::1]' || hostname.endsWith('.localhost');
+}
+
+function readOptIn(): string | null {
+  try {
+    return typeof localStorage === 'undefined' ? null : localStorage.getItem(LOCAL_SERVER_OPT_IN_KEY);
+  } catch {
+    return null;
+  }
+}
+
 /** Is the local server up? Answers quickly (null) when nothing listens on the port. */
 export async function probeLocalServer(url = LOCAL_ANALYSIS_URL, timeoutMs = 1500): Promise<LocalServerHealth | null> {
   const controller = new AbortController();

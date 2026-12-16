@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { toBeatGridPoints, toStructureCandidates } from '../musicAnalysisClient';
+import { modelFailureMessage, toBeatGridPoints, toStructureCandidates } from '../musicAnalysisClient';
 import type { SongAnalysis } from '../musicAnalysis';
 
 const analysis: SongAnalysis = {
@@ -32,5 +32,16 @@ describe('model analysis conversion', () => {
       [45, 'Build (suggested)'],
       [60, 'Chorus · Drop (suggested)'],
     ]);
+  });
+});
+
+describe('modelFailureMessage', () => {
+  it('explains a failed download instead of showing the raw fetch error', () => {
+    const message = modelFailureMessage(new TypeError('Failed to fetch'));
+    expect(message).toContain('could not be downloaded');
+    expect(message).not.toContain('Failed to fetch');
+  });
+  it('keeps other errors', () => {
+    expect(modelFailureMessage(new Error('WebGPU stalled'))).toContain('WebGPU stalled');
   });
 });

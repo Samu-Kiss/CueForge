@@ -6,7 +6,7 @@
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.6-blue?logo=typescript)](https://www.typescriptlang.org/)
 [![React](https://img.shields.io/badge/React-18-61DAFB?logo=react)](https://react.dev/)
 [![Vite](https://img.shields.io/badge/Vite-6.0-646CFF?logo=vite)](https://vitejs.dev/)
-[![Tests](https://img.shields.io/badge/tests-90%20passing-brightgreen)](https://github.com/Samu-Kiss/CueForge)
+[![CI](https://github.com/Samu-Kiss/CueForge/actions/workflows/ci.yml/badge.svg)](https://github.com/Samu-Kiss/CueForge/actions/workflows/ci.yml)
 
 **Core Invariant:**  
 $$\text{1 Confirmed Marker} \equiv \text{1 grandMA3 Cue} \equiv \text{1 Timecode Event}$$
@@ -20,6 +20,9 @@ CueForge bridges music production, audio analysis, and lighting design. It trans
 ### 🎧 Audio & Stem Analysis
 - **Multi-Stem Playback & Mixing:** Load master tracks or isolated stems (Drums, Bass, Vocals, Instruments) with independent gain, mute, and solo controls.
 - **Beat Grid & Song Structure (ML, in the browser):** [Beat This!](https://github.com/CPJKU/beat_this) tracks beats and downbeats and [LinkSeg](https://github.com/morgan76/LinkSeg) finds labelled sections (Intro, Verse, Chorus, Bridge, Instrumental, Outro), both through onnxruntime-web (WebGPU, WASM fallback) in a Web Worker. Bar-level rules on top suggest drops, builds, breakdowns and whether each section is rhythmic or melodic. The models (~190 MB) download from Hugging Face on first use and are cached by the browser.
+- **Better sections on your GPU (optional):** a local [All-In-One](https://github.com/mir-aidj/all-in-one) server (`tools/analysis-server`) separates the song with htdemucs and labels its sections. Without it, LinkSeg runs in the browser.
+- **Chord charts:** add a Planning Center PDF chart in the Analyze step and CueForge names the sections from it (repeats and bar counts included).
+- **Musical moments:** entries after silence, band stops, double time, fills, half time and key changes become cue names or suggestions.
 - **Stem-based Structure Detection:** With stems loaded, compares multi-bar energy and rhythmic density across stems to suggest builds, drops and instrumental sections.
 - **Transient & Accent Detection:** Per-stem audio attack detection with configurable thresholding and spectral peak targeting.
 - **Multi-Band Frequency Splitting:** Filter and inspect Sub-bass, Mid, and High-frequency bands in real-time.
@@ -44,7 +47,8 @@ CueForge bridges music production, audio analysis, and lighting design. It trans
 - **All-in-one ZIP Export:** Bundles MA3 XML show files, sequence macros, appearance assets, and README deployment instructions into a single download.
 
 ### 💾 Projects & Persistence
-- **Local Browser Storage:** Auto-saves your ongoing session via IndexedDB without server dependence.
+- **Project library:** a start screen lists every saved show; create, open, rename, duplicate, back up and delete projects. The demo opens as its own copy.
+- **Local Browser Storage:** Auto-saves every project, with its audio and stems, in IndexedDB without server dependence.
 - **Self-Contained Archives (`.cueforge`):** Export and share complete portable project archives containing all markers, audio stems, mixer states, and export configurations.
 
 ---
@@ -104,7 +108,7 @@ Open [http://localhost:5173](http://localhost:5173) in your browser.
 
 ### Running Tests
 
-CueForge includes a comprehensive test suite (90+ unit and integration tests) powered by [Vitest](https://vitest.dev/):
+CueForge includes a test suite (200+ unit and UI tests) powered by [Vitest](https://vitest.dev/):
 
 ```bash
 # Run tests once
@@ -126,14 +130,20 @@ The compiled static assets will be output to the `dist/` directory.
 
 ## ⌨️ Keyboard Shortcuts
 
+Press `?` in the app for the full list.
+
 | Shortcut | Action |
 | :--- | :--- |
-| `Space` | Play / Pause audio playback |
-| `M` | Add marker at current playhead position |
-| `Ctrl / Cmd + S` | Save current project locally |
-| `Ctrl / Cmd + Shift + S` | Download complete `.cueforge` project archive |
-| `Left / Right Arrow` | Scrub playhead (frame step) |
-| `Shift + Left / Right` | Jump to previous / next marker |
+| `Space` | Play / pause |
+| `← / →` | Previous / next beat (`Shift`: bar) |
+| `Home / End` | Start / end of the song |
+| `M` | Add a cue at the playhead |
+| `S` / `G` / `C` | Snap, grid, metronome on / off |
+| `+ / − / 0` | Zoom in, zoom out, fit |
+| `Delete` / `Ctrl + Z` | Delete the selected cues / undo |
+| `1 – 4` | Import, Analyze, Review, Export |
+| `Ctrl + S` | Save now |
+| `Ctrl + Shift + S` | Download a backup |
 
 ---
 
@@ -158,7 +168,16 @@ This is free and unencumbered software released into the public domain under **[
 
 Run the local analysis server in `tools/analysis-server` (see its README; Windows setup script included). While it runs, CueForge takes song sections from All-In-One on your GPU instead of the in-browser model.
 
-## Hosting note
+## Deploying
+
+CueForge is a static site: `npm run build` writes everything to `dist/`, and projects stay in each user's browser.
+
+- **Netlify:** `netlify.toml` builds from the repository and sends the headers below. Connect the repository in Netlify and every push to `main` deploys.
+- **Other hosts** must send the two headers below and serve files of about 30 MB (the ONNX Runtime `.wasm`). GitHub Pages cannot send custom headers.
+- The models (about 190 MB) download from Hugging Face on first use, so users need internet access the first time.
+- **Local analysis server on a hosted CueForge:** the app only looks for it on `localhost`. To use it from a hosted copy, run `localStorage.setItem('cueforge.localAnalysisServer', 'on')` in the browser console, and start the server with `CUEFORGE_ALLOWED_ORIGINS=https://your.host`. Chrome then asks once for local network access.
+
+### Headers
 
 The song analysis runs WebAssembly on several CPU threads only when the page is cross-origin isolated. `npm run dev` and `npm run preview` send the two headers; any other host must send them too:
 
