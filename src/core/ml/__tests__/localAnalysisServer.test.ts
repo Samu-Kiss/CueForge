@@ -65,8 +65,8 @@ describe('localServerEnabled', () => {
     expect(localServerEnabled('127.0.0.1', null)).toBe(true);
   });
   it('does not look for it on a public host unless the user turned it on', () => {
-    expect(localServerEnabled('cueforge.netlify.app', null)).toBe(false);
-    expect(localServerEnabled('cueforge.netlify.app', 'on')).toBe(true);
+    expect(localServerEnabled('cueforge.vercel.app', null)).toBe(false);
+    expect(localServerEnabled('cueforge.vercel.app', 'on')).toBe(true);
     expect(localServerEnabled('localhost', 'off')).toBe(false);
   });
 });
