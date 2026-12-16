@@ -1,6 +1,7 @@
 import { BeatGridPoint } from '../../types/cueforge';
 import { WaveformDetail, waveformRange } from '../../core/waveformDetail';
 import { TimelineViewport, timeToViewportPercent } from '../../core/timelineNavigation';
+import { firstPointAtOrAfter, gridDensity, isShownBar } from '../timeline/rulerMath';
 
 /** One min/max pair per screen pixel column, in the -1..1 sample range. */
 export interface WaveformColumns {
@@ -80,18 +81,28 @@ export function drawLaneBackground({
   snappedBeatId?: string;
 }): void {
   if (showBeatGridOverlay && songDurationSeconds > 0) {
-    for (const gp of beatGrid) {
+    // Same density rules as the bar ruler, so the lines under the waveform match its numbers.
+    const { barStep, showBeats } = gridDensity(beatGrid, viewport, width);
+    const end = viewport.startSeconds + viewport.visibleDurationSeconds;
+    for (let i = Math.max(0, firstPointAtOrAfter(beatGrid, viewport.startSeconds)); i < beatGrid.length; i++) {
+      const gp = beatGrid[i];
+      if (gp.timestampSeconds > end) break;
       const pct = timeToViewportPercent(gp.timestampSeconds, viewport);
       if (pct === null) continue;
-      const x = (pct / 100) * width;
+      const x = Math.round((pct / 100) * width) + 0.5;
       const isSnappedTarget = snappedBeatId === gp.id;
+      const isBar = isShownBar(gp, barStep);
+      if (!isSnappedTarget && !isBar && !(showBeats || gp.beat === 1)) continue;
       ctx.beginPath();
       if (isSnappedTarget) {
         ctx.strokeStyle = 'rgba(6, 182, 212, 0.95)';
         ctx.lineWidth = 2;
+      } else if (isBar) {
+        ctx.strokeStyle = 'rgba(232, 234, 238, 0.16)';
+        ctx.lineWidth = 1;
       } else {
-        ctx.strokeStyle = gp.beat === 1 ? 'rgba(245, 158, 11, 0.38)' : 'rgba(148, 163, 184, 0.09)';
-        ctx.lineWidth = gp.beat === 1 ? 1.2 : 0.5;
+        ctx.strokeStyle = gp.beat === 1 ? 'rgba(232, 234, 238, 0.09)' : 'rgba(232, 234, 238, 0.045)';
+        ctx.lineWidth = 1;
       }
       ctx.moveTo(x, 0);
       ctx.lineTo(x, height);

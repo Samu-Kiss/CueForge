@@ -18,7 +18,28 @@ export interface ProjectSnapshot {
   analysisMode?: 'structure' | 'accents';
   options: { includeCueAppearances: boolean; baseAppearancePoolId: number; includeMarkerTrack: boolean };
 }
-export type ProjectSummary = { id: string; name: string; updatedAt: string; markerCount: number; stemCount: number };
+export interface ProjectSummary {
+  id: string;
+  name: string;
+  updatedAt: string;
+  markerCount: number;
+  stemCount: number;
+  durationSeconds: number;
+  bpm: number;
+  hasAudio: boolean;
+  /** Beats or sections were detected, or suggestions are waiting for review. */
+  analyzed: boolean;
+}
+
+export function summarizeProject(item: ProjectSnapshot): ProjectSummary {
+  return {
+    id: item.id, name: item.project.config.songTitle, updatedAt: item.updatedAt,
+    markerCount: item.project.markers.length, stemCount: item.stems.length,
+    durationSeconds: item.project.config.songDurationSeconds, bpm: item.project.bpm,
+    hasAudio: !!item.audio || item.stems.some((stem) => !!stem.audio),
+    analyzed: item.project.beatGrid.length > 0 || item.candidates.length > 0,
+  };
+}
 
 const audioCache = new WeakMap<AudioBuffer, PackedAudio>();
 export function packStem(stem: AudioStem): SavedStem {
@@ -95,12 +116,54 @@ export async function listLibraryProjects(): Promise<ProjectSummary[]> {
   const db = await openDatabase();
   return new Promise((resolve, reject) => {
     const request = db.transaction('projects').objectStore('projects').getAll();
-    request.onsuccess = () => resolve((request.result as ProjectSnapshot[]).map((item) => ({
-      id: item.id, name: item.project.config.songTitle, updatedAt: item.updatedAt,
-      markerCount: item.project.markers.length, stemCount: item.stems.length,
-    })).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)));
+    request.onsuccess = () => resolve((request.result as ProjectSnapshot[]).map(summarizeProject)
+      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)));
     request.onerror = () => reject(request.error);
   });
+}
+
+/** Saves a project without making it the one that opens next time. */
+export async function putLibraryProject(snapshot: ProjectSnapshot): Promise<void> {
+  const db = await openDatabase();
+  await new Promise<void>((resolve, reject) => {
+    const tx = db.transaction('projects', 'readwrite');
+    tx.objectStore('projects').put(snapshot);
+    tx.oncomplete = () => resolve();
+    tx.onabort = () => reject(tx.error ?? new Error('Project could not be saved.'));
+    tx.onerror = () => reject(tx.error);
+  });
+}
+
+/** Deletes a project for good. If it was the one that opens on start, nothing opens on start. */
+export async function deleteLibraryProject(id: string): Promise<void> {
+  const db = await openDatabase();
+  await new Promise<void>((resolve, reject) => {
+    const tx = db.transaction(['projects', 'settings'], 'readwrite');
+    tx.objectStore('projects').delete(id);
+    const active = tx.objectStore('settings').get('active');
+    active.onsuccess = () => { if (active.result === id) tx.objectStore('settings').delete('active'); };
+    tx.oncomplete = () => resolve();
+    tx.onabort = () => reject(tx.error ?? new Error('Project could not be deleted.'));
+    tx.onerror = () => reject(tx.error);
+  });
+}
+
+/** Renames a saved project (its song title) without opening it. */
+export async function renameLibraryProject(id: string, name: string): Promise<void> {
+  const saved = await readLibraryProject(id);
+  if (!saved) throw new Error('Project not found.');
+  await putLibraryProject({ ...saved, updatedAt: new Date().toISOString(),
+    project: { ...saved.project, config: { ...saved.project.config, songTitle: name } } });
+}
+
+/** Copies a saved project under a new id and name; returns the copy's id. */
+export async function duplicateLibraryProject(id: string, name?: string): Promise<string> {
+  const saved = await readLibraryProject(id);
+  if (!saved) throw new Error('Project not found.');
+  const copy: ProjectSnapshot = { ...saved, id: crypto.randomUUID(), updatedAt: new Date().toISOString(),
+    project: { ...saved.project, config: { ...saved.project.config, songTitle: name ?? `${saved.project.config.songTitle} copy` } } };
+  await putLibraryProject(copy);
+  return copy.id;
 }
 
 /** A portable project contains settings, pending review and original-channel PCM stems. */

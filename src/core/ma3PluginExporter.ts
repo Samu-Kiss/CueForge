@@ -15,12 +15,15 @@ import {
   resolveMa3SequenceName,
   resolveMa3TimecodeName,
 } from './ma3Exporter';
+import { sectionAt, sectionColor, type SongSection } from './sectionColors';
 import { MA3_PLUGIN_TEMPLATE } from './ma3PluginTemplate.lua';
 import { validateCompiledShow } from './validator';
 
 export interface Ma3PluginOptions {
   includeCueAppearances?: boolean;
   baseAppearancePoolId?: number;
+  /** Song sections: each cue gets the Appearance of the section it falls in (else its category's). */
+  sections?: readonly SongSection[];
 }
 
 export interface Ma3PluginBundle {
@@ -94,6 +97,9 @@ export function buildMa3BuildPlugin(
   const fileBase = `CueForge_${cleanExportTitle(config) || 'Show'}`;
   const pluginName = `CueForge ${title}`.slice(0, 60);
 
+  const sections = options.sections ?? [];
+  const cueSection = cues.map((_, i) => sectionAt(sections, events[i].timing.rawAudioSeconds)?.label);
+  const sectionLabels = [...new Set(cueSection.filter((l): l is string => !!l))];
   const data: LuaValue = {
     title,
     dataPool: resolveMa3DataPoolName(config),
@@ -111,23 +117,24 @@ export function buildMa3BuildPlugin(
     },
     includeAppearances,
     appearanceBaseNo: baseAppearancePoolId,
-    appearances: ALL_MARKER_CATEGORIES.map((category) => {
-      const s = specs[category];
-      return {
-        category,
-        name: s.name,
-        color: s.ma3ColorRgba,
-        r: s.rgb.r,
-        g: s.rgb.g,
-        b: s.rgb.b,
-      };
-    }),
+    appearances: [
+      ...ALL_MARKER_CATEGORIES.map((category) => {
+        const s = specs[category];
+        return { key: category, name: s.name, color: s.ma3ColorRgba, r: s.rgb.r, g: s.rgb.g, b: s.rgb.b };
+      }),
+      ...sectionLabels.map((label) => {
+        const { r, g, b } = hexToRgb(sectionColor(label));
+        return { key: `section:${label}`, name: `CF_${label}`, color: `${(r / 255).toFixed(3)},${(g / 255).toFixed(3)},${(b / 255).toFixed(3)},1.000`, r, g, b };
+      }),
+    ],
     cues: cues.map((cue, i) => ({
       no: cue.cueNumber,
       name: cue.name,
       category: cue.category,
       fade: cue.cueFadeOut !== undefined ? `${cue.cueFadeIn}/${cue.cueFadeOut}` : `${cue.cueFadeIn}`,
       delay: `${cue.cueDelay}`,
+      note: cue.note ?? '',
+      appearance: cueSection[i] ? `section:${cueSection[i]}` : cue.category,
       time: formatMa3Seconds(events[i].timing.absoluteSeconds),
     })),
   };
@@ -144,4 +151,9 @@ export function buildMa3BuildPlugin(
   ].join('\n');
 
   return { pluginName, pluginXml, pluginLua, fileBase };
+}
+
+function hexToRgb(hex: string): { r: number; g: number; b: number } {
+  const n = parseInt(hex.replace('#', ''), 16);
+  return { r: (n >> 16) & 255, g: (n >> 8) & 255, b: n & 255 };
 }

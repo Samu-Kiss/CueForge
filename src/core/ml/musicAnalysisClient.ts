@@ -6,12 +6,15 @@ import { TransientCandidate } from '../multiBandAnalysis';
 import { BEAT_THIS_SR } from './beatThisFrontend';
 import type { AnalysisProgress, PartialSongAnalysis, SongAnalysis } from './musicAnalysis';
 import type { DownloadProgress } from './modelStore';
+import { LOCAL_ANALYSIS_URL, probeLocalServer } from './localAnalysisServer';
 import type { WorkerRequest, WorkerResponse } from './musicAnalysis.worker';
 import type { SongEvent, SongSection } from './songStructure';
+import { momentsForSensitivity, type SongMoment } from './moments/detectMoments';
 
 export type { PartialSongAnalysis, SongAnalysis } from './musicAnalysis';
 export type { SongSection } from './songStructure';
 export { MODEL_ATTRIBUTION, withSensitivity } from './musicAnalysis';
+export { LOCAL_ANALYSIS_URL, probeLocalServer } from './localAnalysisServer';
 export { mixStems, refineWithStems, type StemInput } from './stemFusion';
 
 export type MusicAnalysisStatus =
@@ -50,9 +53,9 @@ function rememberNoWebGpu() {
 }
 
 /** Mono 22050 Hz copy of the buffer. OfflineAudioContext downmixes stereo as (L + R) / 2, like beat_this. */
-export async function resampleForAnalysis(buffer: AudioBuffer): Promise<Float32Array> {
-  const frames = Math.max(1, Math.ceil(buffer.duration * BEAT_THIS_SR));
-  const context = new OfflineAudioContext(1, frames, BEAT_THIS_SR);
+export async function resampleForAnalysis(buffer: AudioBuffer, sampleRate = BEAT_THIS_SR): Promise<Float32Array> {
+  const frames = Math.max(1, Math.ceil(buffer.duration * sampleRate));
+  const context = new OfflineAudioContext(1, frames, sampleRate);
   const source = context.createBufferSource();
   source.buffer = buffer;
   source.connect(context.destination);
@@ -86,13 +89,18 @@ export async function analyzeSongWithModels(
   const status = (next: MusicAnalysisStatus) => options.onStatus?.(next);
   status({ phase: 'preparing' });
   log(`start: ${buffer.duration.toFixed(1)} s of audio, ${buffer.numberOfChannels} ch @ ${buffer.sampleRate} Hz`);
-  const wave = await resampleForAnalysis(buffer);
+  const [wave, server] = await Promise.all([resampleForAnalysis(buffer), probeLocalServer()]);
   log(`resampled to 22050 Hz mono in ${elapsed()}`);
+  log(server
+    ? `local analysis server found (${server.device}${server.gpu ? `, ${server.gpu}` : ''}): sections from All-In-One`
+    : 'no local analysis server on port 8765: sections from LinkSeg (see tools/analysis-server)');
+  // All-In-One separates the mix into stems first; that needs the full 44.1 kHz band.
+  const localServer = server ? { url: LOCAL_ANALYSIS_URL, wave: await resampleForAnalysis(buffer, 44100) } : undefined;
   let allowWebGpu = webGpuAllowed();
   for (;;) {
     try {
       // Keep a copy while WebGPU is on trial: a stall there retries on WebAssembly.
-      return await runInWorker(allowWebGpu ? wave.slice() : wave, allowWebGpu, options, status, elapsed);
+      return await runInWorker(allowWebGpu ? wave.slice() : wave, allowWebGpu, { ...options, localServer }, status, elapsed);
     } catch (error) {
       if (!(error instanceof GpuStall)) throw error;
       log(`WebGPU made no progress for ${GPU_STALL_MS / 1000} s, switching to WebAssembly (${elapsed()})`);
@@ -108,7 +116,7 @@ class GpuStall extends Error {}
 function runInWorker(
   wave: Float32Array,
   allowWebGpu: boolean,
-  options: { sensitivity?: number; onPartial?: (partial: PartialSongAnalysis) => void },
+  options: { sensitivity?: number; onPartial?: (partial: PartialSongAnalysis) => void; localServer?: { url: string; wave: Float32Array } },
   status: (next: MusicAnalysisStatus) => void,
   elapsed: () => string,
 ): Promise<SongAnalysis & { backend: string }> {
@@ -198,7 +206,7 @@ function runInWorker(
       reject(new AnalysisSuperseded('Analysis cancelled.'));
     };
     arm();
-    const request: WorkerRequest = { type: 'analyze', id, wave, sensitivity: options.sensitivity ?? 0.5, allowWebGpu };
+    const request: WorkerRequest = { type: 'analyze', id, wave, sensitivity: options.sensitivity ?? 0.5, allowWebGpu, localServer: options.localServer };
     w.postMessage(request, [wave.buffer]);
   });
 }
@@ -231,9 +239,9 @@ function sectionCandidate(section: SongSection): TransientCandidate {
     timestampSeconds: Number(section.start.toFixed(3)),
     band: 'full', eventKind: 'section',
     sectionKind: section.label === 'Instrumental' ? 'instrumental' : 'section',
-    explanation: `${section.label} (${character}, energy ${Math.round(section.energy * 100)}%), until ${section.end.toFixed(1)} s. Section and label from LinkSeg.`,
+    explanation: `${section.label} (${character}, energy ${Math.round(section.energy * 100)}%), until ${section.end.toFixed(1)} s. Section from the song analysis.`,
     energyScore: section.energy,
-    suggestedLabel: `${section.label} · ${character} (suggested)`,
+    suggestedLabel: `${section.label} (suggested)`,
     suggestedCategory: 'Structure',
     suggestedFadeIn: section.character === 'melodic' || section.character === 'quiet' ? 1.5 : 0.5,
     suggestedDelay: 0,
@@ -262,23 +270,71 @@ function eventCandidate(event: SongEvent): TransientCandidate {
   };
 }
 
-/** Review-shelf suggestions: LinkSeg sections plus drops, builds and breakdowns. */
-export function toStructureCandidates(analysis: SongAnalysis): TransientCandidate[] {
+const MOMENT_CATEGORY: Record<SongMoment['kind'], TransientCandidate['suggestedCategory']> = {
+  entry: 'Effect', stop: 'Effect', return: 'Hit', 'double-time': 'Effect', 'half-time': 'Effect', fill: 'Hit', pattern: 'Effect', 'key-change': 'Effect',
+};
+
+function momentCandidate(moment: SongMoment): TransientCandidate {
+  return {
+    id: `ml:moment:${moment.kind}:${Math.round(moment.time * 1000)}`,
+    timestampSeconds: Number(moment.time.toFixed(3)),
+    band: moment.source === 'bass' ? 'low' : 'full', eventKind: 'section', sectionKind: 'section',
+    explanation: moment.reason,
+    energyScore: Number(moment.strength.toFixed(2)),
+    suggestedLabel: `${moment.label} (suggested)`,
+    suggestedCategory: MOMENT_CATEGORY[moment.kind],
+    suggestedFadeIn: moment.kind === 'stop' || moment.kind === 'return' || moment.kind === 'fill' ? 0 : 0.3,
+    suggestedDelay: 0,
+  };
+}
+
+/**
+ * Every section becomes a cue. A drop or build on a section's first bar is folded into that cue
+ * ("Chorus · Drop") instead of being a second suggestion; elsewhere it stays a suggestion to review.
+ */
+export function toStructureCandidates(analysis: SongAnalysis, sensitivity = 0.5): TransientCandidate[] {
   const sections = analysis.sections.filter((s) => s.label !== 'Silence' && s.end - s.start >= 2);
-  const events = analysis.events.map((event) => {
-    const candidate = eventCandidate(event);
-    // A drop or build usually starts a new section: keep the section name in the label.
-    const section = sections.find((s) => Math.abs(s.start - event.start) < 1);
-    if (section && event.kind !== 'breakdown') {
-      candidate.suggestedLabel = `${EVENT_TEXT[event.kind].label} · ${section.label} (suggested)`;
-      candidate.explanation += ` Section: ${section.label}, ${describeSection(section)}.`;
+  const folded = new Set<SongEvent>();
+  const moments = momentsForSensitivity(analysis.moments ?? [], sensitivity);
+  const foldedMoments = new Set<SongMoment>();
+  const sectionCues = sections.map((section) => {
+    const candidate = sectionCandidate(section);
+    // Moments on the section's first beat belong to its cue: a big one names it ("Chorus · Back in"),
+    // a finer one (the groove changing as the section starts) only explains it.
+    for (const moment of moments.filter((m) => Math.abs(m.time - section.start) < 0.6)) {
+      foldedMoments.add(moment);
+      if (moment.level === 1 && !/ · /.test(candidate.suggestedLabel.replace(/ \(suggested\)$/, ''))) {
+        candidate.suggestedLabel = `${section.label} · ${moment.label} (suggested)`;
+      }
+      candidate.explanation += ` ${moment.reason}`;
+    }
+    const event = analysis.events.find((e) => e.kind !== 'breakdown' && Math.abs(e.start - section.start) < 1);
+    if (event) {
+      folded.add(event);
+      const text = EVENT_TEXT[event.kind];
+      candidate.suggestedLabel = `${section.label} · ${text.label} (suggested)`;
+      candidate.suggestedCategory = text.category;
+      candidate.suggestedFadeIn = text.fade;
+      candidate.explanation += ` ${event.reason}`;
     }
     return candidate;
   });
-  const kept = sections
-    .filter((s) => !events.some((e) => Math.abs(e.timestampSeconds - s.start) < 1))
-    .map(sectionCandidate);
-  return [...kept, ...events].sort((a, b) => a.timestampSeconds - b.timestampSeconds);
+  const events = analysis.events
+    .filter((event) => !folded.has(event))
+    .filter((event) => event.kind !== 'breakdown' || !sections.some((s) => Math.abs(s.start - event.start) < 1))
+    .map(eventCandidate);
+  const extra = moments
+    .filter((m) => !foldedMoments.has(m))
+    .filter((m) => {
+      // A moment on a drop or build already suggested adds to that suggestion.
+      const event = events.find((e) => Math.abs(e.timestampSeconds - m.time) < 0.5);
+      if (!event) return true;
+      event.suggestedLabel = event.suggestedLabel.replace(/ \(suggested\)$/, ` · ${m.label} (suggested)`);
+      event.explanation += ` ${m.reason}`;
+      return false;
+    })
+    .map(momentCandidate);
+  return [...sectionCues, ...events, ...extra].sort((a, b) => a.timestampSeconds - b.timestampSeconds);
 }
 
 /** Short status line for the analysis panel. */

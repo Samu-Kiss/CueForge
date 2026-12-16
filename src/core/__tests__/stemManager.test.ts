@@ -108,3 +108,12 @@ describe('Multi-Stem Audio Manager', () => {
     expect(wave).toBe('WAVE');
   });
 });
+
+import { defaultStemName } from '../stemManager';
+describe('defaultStemName', () => {
+  it('names stems by type, numbers repeats, and keeps custom file names', () => {
+    expect(defaultStemName('drums', 'Goliat-drums-E major-120bpm.wav', [])).toBe('Drums');
+    expect(defaultStemName('drums', 'kick.wav', ['Drums'])).toBe('Drums 2');
+    expect(defaultStemName('custom', 'Choir FX.wav', [])).toBe('Choir FX');
+  });
+});

@@ -31,6 +31,24 @@ describe('meter decoding', () => {
     positions.forEach((p, i) => expect(p).toBe((i + 3) % 4));
   });
 
+  it('keeps every bar at four beats when the downbeat evidence wobbles for a bar or two', () => {
+    const n = 64;
+    // Downbeats on 0, 4, 8...; around beat 18 the network briefly hears the downbeat two beats late.
+    const evidence = Array.from({ length: n }, (_, i) => {
+      if (i >= 16 && i < 24) return i % 4 === 2 ? 0.95 : 0.05;
+      return i % 4 === 0 ? 0.85 : 0.15;
+    });
+    const { positions } = decodeMeter(evidence, evidence.map(() => true), 4);
+    positions.forEach((p, i) => expect(p).toBe(i % 4));
+  });
+
+  it('still follows a real phase change that lasts many bars', () => {
+    const n = 96;
+    const evidence = Array.from({ length: n }, (_, i) => (i < 32 ? i % 4 === 0 : i % 4 === 2) ? 0.9 : 0.1);
+    const { positions } = decodeMeter(evidence, evidence.map(() => true), 4);
+    expect(positions[n - 2]).toBe(0);
+  });
+
   it('numbers bars from the decoded downbeats', () => {
     const beats = quantised(64, 0.5);
     const logits = new Float32Array(Math.ceil(40 * 50)).fill(-6);

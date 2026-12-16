@@ -1,0 +1,154 @@
+// Loudness, onsets and pitch classes over time for each part of the band (drums, bass, melody),
+// the raw material for the musical moments. Works on separated stems when there are any, or on
+// frequency bands of the mix as a rough stand-in.
+
+import { fftRadix2InPlace } from '../../../vendor/linkseg-web/fft-radix2';
+
+export const ENVELOPE_SR = 11025;
+const N_FFT = 512;
+const HOP = 220; // ~50 frames per second
+export const ENVELOPE_FPS = ENVELOPE_SR / HOP;
+/** Frame f describes the sound around f / fps + this (the middle of its window). */
+export const ENVELOPE_LATENCY = N_FFT / 2 / ENVELOPE_SR;
+
+export type SourceName = 'drums' | 'bass' | 'melody' | 'mix';
+
+export interface SourceEnvelope {
+  /** RMS-like band energy per frame. */
+  rms: Float32Array;
+  /** Rectified spectral flux of the log magnitude per frame: how much new sound starts there. */
+  flux: Float32Array;
+  /** 12 pitch classes per frame (row-major), melody only. */
+  chroma?: Float32Array;
+}
+
+export interface SourceEnvelopes {
+  fps: number;
+  frames: number;
+  /** True when the parts come from real stems rather than mix bands. */
+  separated: boolean;
+  sources: Partial<Record<SourceName, SourceEnvelope>>;
+}
+
+/** Average-and-decimate to 11025 Hz (input rates that are multiples of it: 22050, 44100, 88200). */
+export function toEnvelopeRate(samples: Float32Array, sampleRate: number): Float32Array {
+  const factor = Math.max(1, Math.round(sampleRate / ENVELOPE_SR));
+  if (factor === 1) return samples;
+  const out = new Float32Array(Math.floor(samples.length / factor));
+  for (let i = 0; i < out.length; i++) {
+    let sum = 0;
+    for (let k = 0; k < factor; k++) sum += samples[i * factor + k];
+    out[i] = sum / factor;
+  }
+  return out;
+}
+
+const binOf = (hz: number) => Math.max(1, Math.min(N_FFT / 2, Math.round((hz * N_FFT) / ENVELOPE_SR)));
+
+interface Band { lo: number; hi: number }
+
+/**
+ * One STFT pass, several band envelopes. Each requested band gets its energy and flux; `chromaBand`
+ * adds pitch classes from that range.
+ */
+export function bandEnvelopes(wave: Float32Array, bands: Record<string, Band[]>, chromaBand?: Band): { frames: number; out: Record<string, SourceEnvelope> } {
+  const frames = Math.max(0, Math.floor((wave.length - N_FFT) / HOP) + 1);
+  const half = N_FFT / 2;
+  const hann = new Float32Array(N_FFT);
+  for (let n = 0; n < N_FFT; n++) hann[n] = 0.5 * (1 - Math.cos((2 * Math.PI * n) / N_FFT));
+  const names = Object.keys(bands);
+  const ranges = names.map((name) => bands[name].map((b) => [binOf(b.lo), binOf(b.hi)] as const));
+  const out: Record<string, SourceEnvelope> = {};
+  for (const name of names) out[name] = { rms: new Float32Array(frames), flux: new Float32Array(frames) };
+  // Flux per sub-band, so a kick (a few low bins) counts as much as a hi-hat (hundreds of bins).
+  const subFlux = names.map((_, i) => ranges[i].map(() => new Float32Array(frames)));
+  const chroma = chromaBand ? new Float32Array(frames * 12) : undefined;
+  const pitchClass = new Int8Array(half + 1).fill(-1);
+  if (chromaBand) {
+    for (let b = binOf(chromaBand.lo); b <= binOf(chromaBand.hi); b++) {
+      const hz = (b * ENVELOPE_SR) / N_FFT;
+      pitchClass[b] = ((Math.round(12 * Math.log2(hz / 440)) % 12) + 12 + 9) % 12; // 0 = C
+    }
+  }
+  const buf = new Float32Array(2 * N_FFT);
+  let prev = new Float32Array(half + 1);
+  let cur = new Float32Array(half + 1);
+  for (let t = 0; t < frames; t++) {
+    const start = t * HOP;
+    for (let n = 0; n < N_FFT; n++) { buf[n << 1] = wave[start + n] * hann[n]; buf[(n << 1) + 1] = 0; }
+    fftRadix2InPlace(buf, N_FFT);
+    for (let b = 0; b <= half; b++) {
+      const re = buf[b << 1], im = buf[(b << 1) + 1];
+      cur[b] = re * re + im * im;
+    }
+    names.forEach((name, i) => {
+      let energy = 0;
+      ranges[i].forEach(([lo, hi], r) => {
+        let flux = 0;
+        for (let b = lo; b <= hi; b++) {
+          energy += cur[b];
+          const rise = Math.log1p(100 * cur[b]) - Math.log1p(100 * prev[b]);
+          if (rise > 0 && t > 0) flux += rise;
+        }
+        subFlux[i][r][t] = flux;
+      });
+      out[name].rms[t] = Math.sqrt(energy / N_FFT);
+    });
+    if (chroma) for (let b = 0; b <= half; b++) if (pitchClass[b] >= 0) chroma[t * 12 + pitchClass[b]] += Math.sqrt(cur[b]);
+    [prev, cur] = [cur, prev];
+  }
+  names.forEach((name, i) => {
+    const scaled = subFlux[i].map((flux) => {
+      const sorted = Array.from(flux).filter((v) => v > 0).sort((a, b) => a - b);
+      const ref = sorted.length ? sorted[Math.floor(sorted.length * 0.95)] : 1;
+      return { flux, ref: ref || 1 };
+    });
+    for (let t = 0; t < frames; t++) {
+      let best = 0;
+      for (const { flux, ref } of scaled) best = Math.max(best, flux[t] / ref);
+      out[name].flux[t] = best;
+    }
+  });
+  if (chroma && chromaBand) {
+    const name = names.find((n) => n === 'melody') ?? names[0];
+    out[name].chroma = chroma;
+  }
+  return { frames, out };
+}
+
+const FULL: Band = { lo: 30, hi: 5500 };
+
+/** From real stems (any subset), already at 11025 Hz. */
+export function envelopesFromStems(stems: Partial<Record<'drums' | 'bass' | 'other' | 'vocals', Float32Array>>): SourceEnvelopes {
+  const sources: SourceEnvelopes['sources'] = {};
+  let frames = 0;
+  if (stems.drums) { const r = bandEnvelopes(stems.drums, { drums: [{ lo: 30, hi: 200 }, { lo: 200, hi: 2500 }, { lo: 2500, hi: 5500 }] }); sources.drums = r.out.drums; frames = Math.max(frames, r.frames); }
+  if (stems.bass) { const r = bandEnvelopes(stems.bass, { bass: [{ lo: 30, hi: 400 }] }); sources.bass = r.out.bass; frames = Math.max(frames, r.frames); }
+  const melodic = stems.other && stems.vocals ? sum(stems.other, stems.vocals) : stems.other ?? stems.vocals;
+  if (melodic) {
+    const r = bandEnvelopes(melodic, { melody: [{ lo: 150, hi: 5000 }] }, { lo: 130, hi: 2000 });
+    sources.melody = r.out.melody;
+    frames = Math.max(frames, r.frames);
+  }
+  const all = [stems.drums, stems.bass, stems.other, stems.vocals].filter((x): x is Float32Array => Boolean(x));
+  if (all.length) { const r = bandEnvelopes(all.reduce(sum), { mix: [FULL] }); sources.mix = r.out.mix; frames = Math.max(frames, r.frames); }
+  return { fps: ENVELOPE_FPS, frames, separated: true, sources };
+}
+
+/** Rough parts from one mix: highs and the kick region for drums, lows for bass, mids for melody. */
+export function envelopesFromMix(mix: Float32Array): SourceEnvelopes {
+  const { frames, out } = bandEnvelopes(mix, {
+    drums: [{ lo: 30, hi: 90 }, { lo: 3000, hi: 5500 }],
+    bass: [{ lo: 40, hi: 250 }],
+    melody: [{ lo: 250, hi: 3000 }],
+    mix: [FULL],
+  }, { lo: 250, hi: 2000 });
+  return { fps: ENVELOPE_FPS, frames, separated: false, sources: out };
+}
+
+function sum(a: Float32Array, b: Float32Array): Float32Array {
+  const out = new Float32Array(Math.max(a.length, b.length));
+  for (let i = 0; i < a.length; i++) out[i] += a[i];
+  for (let i = 0; i < b.length; i++) out[i] += b[i];
+  return out;
+}

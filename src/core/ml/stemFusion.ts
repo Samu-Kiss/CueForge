@@ -6,6 +6,9 @@ import type { BarFeatures, StemPresence } from './songFeatures';
 import type { SongAnalysis } from './musicAnalysis';
 import { describeSections, detectEvents } from './songStructure';
 import { applyBiquadFilter } from '../multiBandAnalysis';
+import { alignSectionsToVocals, rmsEnvelope, vocalEntries } from './vocalPickups';
+import { songMoments, type PartStems } from './musicAnalysis';
+import { envelopesFromStems, toEnvelopeRate } from './moments/sourceEnvelopes';
 
 export type StemRole = 'drums' | 'bass' | 'vocals' | 'other' | 'custom';
 
@@ -77,12 +80,30 @@ export function refineWithStems(analysis: SongAnalysis, stems: StemInput[], sens
   if (!stems.length || !analysis.bars.length) return analysis;
   const bars = fuseStems(analysis.bars.map(({ stems: _unused, ...bar }) => bar), stemPresence(stems, analysis.bars));
   const plain = analysis.sections.map(({ start, end, label }) => ({ start, end, label }));
+  // The user's own vocal stem beats the server's separated one for finding where the singer comes in.
+  const vocals = stems.filter((s) => s.type === 'vocals' && s.channels.length);
+  const entries = vocals.length ? vocalEntries(rmsEnvelope(mixStems(vocals)!.channels[0], vocals[0].sampleRate)) : analysis.vocalEntries;
+  const aligned = entries ? alignSectionsToVocals(plain, entries, analysis.grid.map((g) => g.time), analysis.beatsPerBar) : plain;
+  const parts = partStems(stems);
   return {
     ...analysis,
     bars,
-    sections: describeSections(plain, bars),
+    sections: describeSections(aligned, bars),
     events: detectEvents(bars, { sensitivity, boundaries: plain.slice(1).map((s) => s.start) }),
+    ...(entries ? { vocalEntries: entries } : {}),
+    ...(parts ? { moments: songMoments(envelopesFromStems(parts), analysis.grid, analysis.beatsPerBar) } : {}),
   };
+}
+
+/** The user's stems by part, at the envelope rate; null without drums, bass or melody stems. */
+function partStems(stems: StemInput[]): PartStems | null {
+  const parts: PartStems = {};
+  for (const part of ['drums', 'bass', 'vocals', 'other'] as const) {
+    const mine = stems.filter((s) => (part === 'other' ? s.type === 'other' || s.type === 'custom' : s.type === part) && s.channels.length);
+    const mixed = mine.length ? mixStems(mine) : null;
+    if (mixed) parts[part] = toEnvelopeRate(mixed.channels[0], mixed.sampleRate);
+  }
+  return parts.drums || parts.bass || parts.other || parts.vocals ? parts : null;
 }
 
 /** Equal-weight mix of the stems, for when there is no full-mix file. */

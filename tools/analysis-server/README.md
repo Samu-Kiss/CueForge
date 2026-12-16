@@ -1,0 +1,37 @@
+# CueForge local analysis server
+
+Optional. When it runs, CueForge takes song sections (intro, verse, chorus, bridge, break, outro…)
+from [All-In-One](https://github.com/mir-aidj/all-in-one) (Kim & Nam, MIT, trained on the
+Harmonix Set) instead of the in-browser LinkSeg model. It separates the song into stems with
+htdemucs and runs on your NVIDIA GPU when PyTorch sees one. Beats still come from Beat This! in
+the browser. When the server is not running, CueForge works as before.
+
+## Windows (NVIDIA GPU)
+
+1. Install Python 3.12 from python.org (tick "Add python.exe to PATH") and update the NVIDIA driver.
+2. In this folder, in PowerShell:
+
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File .\setup.ps1   # once, downloads ~3 GB
+   powershell -ExecutionPolicy Bypass -File .\start.ps1   # each time you use CueForge
+   ```
+
+   Setup prints `CUDA: True | NVIDIA T500` (or similar) when the GPU is usable. The first start
+   downloads the models (about 300 MB) from Hugging Face.
+3. Open CueForge (`npm run dev`) and analyse a song. The browser console shows
+   `local analysis server found (cuda, …)` and the result says `+ All-In-One (cuda)`.
+
+Linux/macOS: `./setup.sh`, then `.venv/bin/python server.py`.
+
+## Notes
+
+- Listens on `127.0.0.1:8765` only, and answers only pages served from `localhost`/`127.0.0.1`.
+  For CueForge hosted elsewhere set `CUEFORGE_ALLOWED_ORIGINS=https://your.host`.
+- `CUEFORGE_PORT` changes the port (the app looks at 8765).
+- 4 GB GPUs are enough: separation runs in overlapping chunks.
+- API: `GET /health`; `POST /analyze` with `[u32 header length][JSON {sampleRate, sources:[{name,length}]}][float32 samples]`.
+  Send one `mix` source, or the four stems `bass`, `drums`, `other`, `vocals` to skip separation.
+- `cueforge_analysis/allin1/` is vendored from allin1 1.1.0 (MIT, see its LICENSE) with NATTEN
+  replaced by a pure-PyTorch version (`natten_shim.py`) and madmom by `spectrogram.py`, so it
+  installs on current Python and PyTorch without a compiler.
+- Tests: `pip install pytest madmom` then `python -m pytest tests` (madmom only for the spectrogram check).

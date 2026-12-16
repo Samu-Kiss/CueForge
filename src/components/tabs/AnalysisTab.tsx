@@ -1,5 +1,5 @@
 import type { MutableRefObject, Dispatch, SetStateAction } from 'react';
-import { CheckCircle2, Play, Sparkles, Trash2 } from 'lucide-react';
+import { CheckCircle2, FileText, Play, Sparkles, Trash2, X } from 'lucide-react';
 import { Marker } from '../../types/cueforge';
 import { AnalysisMode } from '../../core/structureAnalysis';
 import { AudioStem } from '../../core/stemManager';
@@ -7,8 +7,12 @@ import { promoteCandidateToMarker, TransientCandidate, FrequencyBand } from '../
 import { TimeSignature } from '../../core/metronome';
 import type { ActiveTab } from '../activeTab';
 import { MODEL_ATTRIBUTION } from '../../core/ml/musicAnalysis';
+import type { ParsedChart } from '../../core/chart/chartParser';
 
 export interface AnalysisTabProps {
+  /** Optional chord chart (Planning Center PDF) that helps name the sections. */
+  songChart?: ParsedChart | null;
+  onSongChart?: (file: File | null) => void;
   analysisMessage: string;
   analysisMode: AnalysisMode;
   analysisSensitivity: number;
@@ -31,7 +35,7 @@ export interface AnalysisTabProps {
   timeSignature: TimeSignature;
 }
 
-export function AnalysisTab({ analysisMessage, analysisMode, analysisSensitivity, bandFilter, bpm, handleReanalyzeStems, isAnalyzingStems, playbackBlob, removeCandidates, seekPlayheadTo, setActiveTab, setAnalysisMode, setAnalysisSensitivity, setBandFilter, setMarkers, setSourceFilter, sourceFilter, stagedCandidates, stems, timeSignature }: AnalysisTabProps) {
+export function AnalysisTab({ songChart, onSongChart, analysisMessage, analysisMode, analysisSensitivity, bandFilter, bpm, handleReanalyzeStems, isAnalyzingStems, playbackBlob, removeCandidates, seekPlayheadTo, setActiveTab, setAnalysisMode, setAnalysisSensitivity, setBandFilter, setMarkers, setSourceFilter, sourceFilter, stagedCandidates, stems, timeSignature }: AnalysisTabProps) {
   return (
                 <div>
                   <section className="analyze-panel" aria-label="Analyze the song">
@@ -64,9 +68,36 @@ export function AnalysisTab({ analysisMessage, analysisMode, analysisSensitivity
                       </button>
                       <span role="status" className="analyze-status">{analysisMessage || (analysisMode === 'structure' && stagedCandidates.some((candidate) => candidate.eventKind !== 'section') ? 'These are earlier accent results. Analyze again for section suggestions.' : '')}</span>
                     </div>
+                    {analysisMode === 'structure' && onSongChart && (
+                      <div className="analyze-chart" aria-label="Song chart">
+                        {songChart ? (
+                          <>
+                            <FileText size={14} aria-hidden />
+                            <span className="analyze-chart-title">
+                              {songChart.title ?? 'Chart'}
+                              {songChart.key || songChart.bpm ? <span className="mono"> · {[songChart.key, songChart.bpm && `${songChart.bpm} BPM`, songChart.beatsPerBar && `${songChart.beatsPerBar}/4`].filter(Boolean).join(' · ')}</span> : null}
+                            </span>
+                            <ol className="analyze-chart-form" aria-label="Song form from the chart">
+                              {songChart.sections.map((section, i) => (
+                                <li key={i} title={section.name}>{section.label}{section.repeats > 1 ? ` ×${section.repeats}` : ''}</li>
+                              ))}
+                            </ol>
+                            <button type="button" className="btn btn-sm" onClick={() => onSongChart(null)} aria-label="Remove the chart">
+                              <X size={13} /> Remove
+                            </button>
+                          </>
+                        ) : (
+                          <label className="btn btn-sm analyze-chart-add" title="Optional. Section names and repeats from a Planning Center PDF chart help name what the audio shows; the audio still decides where sections start.">
+                            <FileText size={13} aria-hidden /> Add chart (PDF, optional)
+                            <input type="file" accept="application/pdf,.pdf" className="visually-hidden"
+                              onChange={(e) => { const file = e.target.files?.[0]; e.target.value = ''; if (file) onSongChart(file); }} />
+                          </label>
+                        )}
+                      </div>
+                    )}
                     <div className="analyze-meta">
-                      {analysisMode === 'structure' && <span>{bpm} BPM · {timeSignature.beats}/{timeSignature.unit} · adjust in Timeline tools</span>}
-                      {analysisMode === 'structure' && <span title={MODEL_ATTRIBUTION}>Models: Beat This! · LinkSeg (CC-BY 4.0)</span>}
+                      {analysisMode === 'structure' && <span>{bpm} BPM · {timeSignature.beats}/{timeSignature.unit} · change it from the tempo button above the timeline</span>}
+                      {analysisMode === 'structure' && <span title={MODEL_ATTRIBUTION}>Models: Beat This! · All-In-One (local server) or LinkSeg (CC-BY 4.0)</span>}
                       {stems.length > 0 && <span>{stems.length} stem{stems.length === 1 ? '' : 's'} sharpen the result</span>}
                     </div>
                   </section>

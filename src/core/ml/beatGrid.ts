@@ -1,7 +1,8 @@
 // Turns raw Beat This peaks into a continuous, bar-numbered grid for lighting cues:
 //  - fills gaps where the network found no beats (beatless breakdowns, intros), holding tempo
 //  - picks one meter (3 or 4) for the song and the bar phase with a small Viterbi decoder over
-//    the network's downbeat activations, allowing a phase reset where the evidence demands it.
+//    the network's downbeat activations. A phase reset (a short or long bar) is expensive: it only
+//    happens when several bars in a row agree, so one ambiguous entrance cannot cut a bar short.
 
 import { BEAT_THIS_FPS } from './beatThisFrontend';
 import { estimateBeatPeriod } from './songFeatures';
@@ -57,7 +58,7 @@ export function downbeatEvidence(times: number[], downbeatLogits: Float32Array, 
  * one; a reset to any position costs `resetPenalty` (log domain). Interpolated beats carry no
  * evidence. Returns the best positions (0 = downbeat) and the path score.
  */
-export function decodeMeter(evidence: number[], informative: boolean[], meter: number, resetPenalty = 6): { positions: number[]; score: number } {
+export function decodeMeter(evidence: number[], informative: boolean[], meter: number, resetPenalty = 20): { positions: number[]; score: number } {
   const n = evidence.length;
   if (!n) return { positions: [], score: 0 };
   const eps = 1e-4;

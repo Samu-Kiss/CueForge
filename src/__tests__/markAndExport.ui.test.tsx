@@ -79,6 +79,12 @@ afterEach(() => {
 async function renderApp() {
   render(<App />);
   await waitFor(() => expect(document.querySelector('.app-shell')).toHaveAttribute('aria-busy', 'false'));
+  // With no saved project the start screen comes first; open the demo from there.
+  const demo = screen.queryByRole('button', { name: 'Open the demo' });
+  if (demo) {
+    fireEvent.click(demo);
+    await waitFor(() => expect(document.querySelector('.app-shell.daw-shell')).toHaveAttribute('aria-busy', 'false'));
+  }
 }
 
 function invariantCounts() {
@@ -175,6 +181,7 @@ describe('Mark and export flow', () => {
     await user.click(screen.getByRole('button', { name: 'Add cue' }));
     await user.click(screen.getByRole('tab', { name: /^Export/ }));
 
+    if (!screen.queryByRole('button', { name: 'Macro XML' })) await user.click(screen.getByRole('checkbox', { name: /Debug tools/ }));
     await user.click(screen.getByRole('button', { name: 'Macro XML' }));
     await user.click(screen.getByRole('button', { name: 'Timecode XML' }));
 
@@ -200,7 +207,7 @@ describe('Mark and export flow', () => {
 
     await user.click(screen.getByRole('button', { name: 'Add cue' }));
     await user.click(screen.getByRole('tab', { name: /^Export/ }));
-    await user.click(screen.getByRole('button', { name: /Download grandMA3 USB ZIP/ }));
+    await user.click(screen.getByRole('button', { name: /^Download ZIP/ }));
 
     await waitFor(() => expect(downloads).toHaveLength(1));
     expect(downloads[0].filename).toMatch(/_MA3_USB_Structure\.zip$/);
@@ -210,7 +217,7 @@ describe('Mark and export flow', () => {
     expect(xmlFiles.length).toBeGreaterThan(0);
     const contents = await Promise.all(xmlFiles.map((name) => zip.file(name)!.async('string')));
     expect(contents.some((xml) => xml.includes(newLabel))).toBe(true);
-    expect(screen.getByRole('button', { name: /Download grandMA3 USB ZIP/ })).toBeEnabled();
+    expect(screen.getByRole('button', { name: /^Download ZIP/ })).toBeEnabled();
   });
 
   it('drops a marker from the cue list and the exported macro when its export is disabled', async () => {
@@ -229,6 +236,7 @@ describe('Mark and export flow', () => {
     expect(invariantCounts()).toEqual(before);
 
     await user.click(screen.getByRole('tab', { name: /^Export/ }));
+    if (!screen.queryByRole('button', { name: 'Macro XML' })) await user.click(screen.getByRole('checkbox', { name: /Debug tools/ }));
     await user.click(screen.getByRole('button', { name: 'Macro XML' }));
     const macro = await blobText(downloads[0].blob);
     expect(macro).not.toContain(newLabel);

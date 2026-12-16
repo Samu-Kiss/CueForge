@@ -67,9 +67,9 @@ export function CueInspector({ marker, cueNumber, absoluteSmpte, config, updateM
         Export to grandMA3
       </label>
       <label className="cue-field">
-        <span>Notes</span>
-        <textarea rows={2} value={marker.notes ?? ''} placeholder="Only for you; not exported"
-          onChange={(e) => updateMarker(id, { notes: e.target.value || undefined })} />
+        <span>Comment</span>
+        <textarea rows={2} value={marker.comment ?? ''} placeholder="Shows as the cue Note in MA3"
+          onChange={(e) => updateMarker(id, { comment: e.target.value || undefined })} />
       </label>
       <div className="cue-inspector-actions">
         <button type="button" className="btn btn-sm" onClick={() => seekPlayheadTo(marker.timestampSeconds, true)}>

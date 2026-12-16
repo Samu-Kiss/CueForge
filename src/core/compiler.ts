@@ -65,6 +65,7 @@ export function compileShow(
           ? Math.max(0, marker.fadeOutSeconds)
           : undefined,
       cueDelay: Math.max(0, marker.delaySeconds),
+      ...(marker.comment?.trim() ? { note: marker.comment.trim() } : {}),
     };
 
     const timing = computeTimecodeTimestamp(

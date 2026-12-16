@@ -46,8 +46,10 @@ export interface Marker {
   delaySeconds: number;
   /** Optional per-event fade override when supported */
   eventFadeOverrideSeconds?: number;
-  /** Optional programmer note/comment */
+  /** Optional programmer note/comment (private: never exported) */
   notes?: string;
+  /** Comment written by the user that is exported as the MA3 cue Note */
+  comment?: string;
 }
 
 /**
@@ -135,6 +137,8 @@ export interface CompiledCue {
   cueFadeOut?: number;
   /** Cue delay time in seconds */
   cueDelay: number;
+  /** User comment, written to the MA3 cue's Note property */
+  note?: string;
 }
 
 /**

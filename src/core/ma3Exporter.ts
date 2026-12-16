@@ -300,6 +300,12 @@ export function generateMa3ExportBundle(show: CompiledShow): Ma3ExportBundle {
       `Sequence ${seqId} Cue ${cue.cueNumber} CueFade ${fadeCmdValue} CueDelay ${cue.cueDelay}`,
       `Preserve Cue ${cue.cueNumber} timing (Fade: ${fadeCmdValue}s, Delay: ${cue.cueDelay}s)`
     );
+    if (cue.note) {
+      pushLine(
+        `Set Sequence ${seqId} Cue ${cue.cueNumber} Property "Note" "${escapeMa3CommandString(cue.note)}"`,
+        `Write the cue comment to the MA3 cue Note`
+      );
+    }
   }
 
   // 4. Import the Timecode show (track + one Go event per cue) from the Timecode XML.

@@ -80,3 +80,34 @@ describe('Stem-aware candidate detection', () => {
     expect(a.candidates).toHaveLength(1);
   });
 });
+
+describe('Stem entries', () => {
+  const r = 12000;
+  function ramp(seconds: number, parts: [number, number, number, number][]) {
+    // [start, duration, gainFrom, gainTo]
+    const out = new Float32Array(r * seconds);
+    for (const [start, duration, from, to] of parts) {
+      const n = Math.round(duration * r);
+      for (let i = 0; i < n; i++) out[Math.round(start * r) + i] = Math.sin(2 * Math.PI * 300 * i / r) * (from + (to - from) * (i / n));
+    }
+    return out;
+  }
+  const vocals = (samples: Float32Array) => ({ id: 'v', name: 'Vocals', stemType: 'vocals' as StemType, waveformPeaks: [], durationSeconds: samples.length / r,
+    volume: 1, muted: false, solo: false, color: '#fff', candidates: [],
+    audioBuffer: { sampleRate: r, numberOfChannels: 1, getChannelData: () => samples } as unknown as AudioBuffer });
+
+  it('places a vocal entry where a soft first line starts, not where it gets loud', () => {
+    // Quiet verse line from 4 s, loud chorus from 12 s.
+    const audio = ramp(20, [[4, 6, 0.03, 0.08], [12, 6, 1, 1]]);
+    const entries = analyzeStem(vocals(audio));
+    expect(entries[0].timestampSeconds).toBeGreaterThanOrEqual(3.9);
+    expect(entries[0].timestampSeconds).toBeLessThanOrEqual(4.1);
+  });
+
+  it('ignores steady bleed under the threshold', () => {
+    const audio = ramp(10, [[0, 10, 0.004, 0.004], [6, 2, 0.6, 0.6]]);
+    const entries = analyzeStem(vocals(audio));
+    expect(entries).toHaveLength(1);
+    expect(entries[0].timestampSeconds).toBeCloseTo(6, 1);
+  });
+});

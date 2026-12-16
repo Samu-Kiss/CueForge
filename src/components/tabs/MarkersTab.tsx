@@ -225,80 +225,27 @@ export function MarkersTab({ addManualMarkerAtPlayhead, bulkCustomDelay, bulkCus
                     </div>
                   )}
 
-    <details className="disclosure marker-tools"><summary>Selection & marker tools</summary>              <div
-                    style={{
-                      display: 'flex',
-                      justifyContent: 'space-between',
-                      alignItems: 'center',
-                      marginBottom: '0.75rem',
-                      flexWrap: 'wrap',
-                      gap: '0.5rem',
-                    }}
-                  >
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', flexWrap: 'wrap' }}>
-                      <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>Select:</span>
-                      <button
-                        type="button"
-                        className="btn btn-sm"
-                        onClick={handleSelectAllMarkers}
-                        title="Select all markers"
-                      >
-                        All ({markers.length})
-                      </button>
-                      <button
-                        type="button"
-                        className="btn btn-sm"
-                        onClick={handleInvertMarkerSelection}
-                        title="Invert current selection"
-                      >
-                        Invert
-                      </button>
-                      {selectedMarkerIds.size > 0 && (
-                        <button
-                          type="button"
-                          className="btn btn-sm"
-                          onClick={handleClearMarkerSelection}
-                          title="Deselect all"
-                        >
-                          Clear
-                        </button>
-                      )}
-                      <select
-                        className="tempo-select"
-                        style={{ fontSize: '0.72rem', padding: '0.15rem 0.4rem' }}
-                        onChange={(e) => {
-                          if (e.target.value) {
-                            handleSelectByCategory(e.target.value as MarkerCategory);
-                            e.target.value = '';
-                          }
-                        }}
-                        defaultValue=""
-                        title="Select all markers in category"
-                      >
-                        <option value="" disabled>By Category...</option>
-                        <option value="Structure">Structure</option>
-                        <option value="Hit">Hit</option>
-                        <option value="Effect">Effect</option>
-                        <option value="Note">Note</option>
-                        <option value="Custom">Custom</option>
-                      </select>
-                    </div>
-
-                    <div style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap' }}>
+    <div className="marker-tools" role="toolbar" aria-label="Select and add cues">
+                    <div className="marker-tools-group">
+                      <span className="marker-tools-label">Select</span>
+                      <button type="button" className="btn btn-sm" onClick={handleSelectAllMarkers} title="Select every cue">All ({markers.length})</button>
+                      <button type="button" className="btn btn-sm" onClick={handleInvertMarkerSelection} title="Invert the selection">Invert</button>
                       {(['Structure', 'Hit', 'Effect', 'Note'] as MarkerCategory[]).map((cat) => (
-                        <button
-                          key={cat}
-                          type="button"
-                          className="btn btn-sm"
-                          onClick={() => addManualMarkerAtPlayhead(cat)}
-                        >
-                          <Plus size={13} />+ {cat}
+                        <button key={cat} type="button" className="btn btn-sm" onClick={() => handleSelectByCategory(cat)} title={`Select every ${cat} cue`}>{cat}</button>
+                      ))}
+                      {selectedMarkerIds.size > 0 && (
+                        <button type="button" className="btn btn-sm" onClick={handleClearMarkerSelection} title="Deselect all">Clear</button>
+                      )}
+                    </div>
+                    <div className="marker-tools-group">
+                      <span className="marker-tools-label">Add at playhead</span>
+                      {(['Structure', 'Hit', 'Effect', 'Note'] as MarkerCategory[]).map((cat) => (
+                        <button key={cat} type="button" className="btn btn-sm" onClick={() => addManualMarkerAtPlayhead(cat)} title={`Add a ${cat} cue at the playhead`}>
+                          <Plus size={13} aria-hidden="true" />{cat}
                         </button>
                       ))}
                     </div>
-                  </div>
-
-    </details>
+                      </div>
                   <button type="button" className="detail-toggle" aria-pressed={showMarkerDetails} onClick={() => setShowMarkerDetails((value) => !value)}>{showMarkerDetails ? "Hide technical columns" : "Show technical columns"}</button>
                   <div className="cue-workspace">
                   <div

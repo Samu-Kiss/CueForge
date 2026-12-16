@@ -24,13 +24,13 @@ describe('model analysis conversion', () => {
     expect(points[2].bpm).toBeCloseTo(128, 0);
   });
 
-  it('lists sections and events, merging a drop with the section it starts', () => {
+  it('gives every section a cue, folding a drop into the section it starts', () => {
     const labels = toStructureCandidates(analysis).map((c) => [c.timestampSeconds, c.suggestedLabel]);
     expect(labels).toEqual([
-      [0.5, 'Intro · melodic (suggested)'],
-      [30, 'Verse · rhythmic (suggested)'],
+      [0.5, 'Intro (suggested)'],
+      [30, 'Verse (suggested)'],
       [45, 'Build (suggested)'],
-      [60.02, 'Drop · Chorus (suggested)'],
+      [60, 'Chorus · Drop (suggested)'],
     ]);
   });
 });
