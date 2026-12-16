@@ -83,7 +83,22 @@ flowchart LR
 
 ## 🚀 Getting Started
 
-### Prerequisites
+### Windows: one double-click
+
+1. Install [Python 3.12](https://www.python.org/downloads/) (tick "Add python.exe to PATH") and [Node.js](https://nodejs.org/) 20+, and keep the NVIDIA driver up to date.
+2. Double-click **`CueForge.bat`** in the repository folder.
+   - The first run installs the analysis server (about 3 GB, once) and builds the app.
+   - CueForge then opens in its own window at `http://127.0.0.1:8765`, with All-In-One on your GPU.
+   - The black window is the server: leave it open while you work, close it to stop CueForge.
+3. Optional: `CueForge.bat -Shortcut` puts a CueForge shortcut on the desktop.
+
+After a `git pull`, the launcher rebuilds the app by itself when the code changed (`CueForge.bat -Rebuild` forces it).
+
+> Projects live in the browser per address. Projects you made in `npm run dev` (`localhost:5173`) do not show up at `127.0.0.1:8765`: download them as backups there (project menu → Download backup) and open them with **Open file**.
+
+### Development
+
+**Prerequisites**
 - [Node.js](https://nodejs.org/) (version 18 or higher recommended; v20+ preferred)
 - [npm](https://www.npmjs.com/)
 
@@ -168,11 +183,11 @@ This is free and unencumbered software released into the public domain under **[
 
 Run the local analysis server in `tools/analysis-server` (see its README; Windows setup script included). While it runs, CueForge takes song sections from All-In-One on your GPU instead of the in-browser model.
 
-## Deploying
+## Hosting (optional, not used yet)
 
 CueForge is a static site: `npm run build` writes everything to `dist/`, and projects stay in each user's browser.
 
-- **Vercel:** `vercel.json` builds the Vite app and sends the headers below. Import the repository in Vercel and every push to `main` deploys; pull requests get preview URLs.
+- **Vercel:** `vercel.json` builds the Vite app and sends the headers below. Import the repository in Vercel and every push to `main` deploys. The Python analysis server needs a GPU and several GB of RAM, so it cannot run on Vercel; a hosted copy uses the in-browser models.
 - **Other hosts** must send the two headers below and serve files of about 30 MB (the ONNX Runtime `.wasm`). GitHub Pages cannot send custom headers.
 - The models (about 190 MB) download from Hugging Face on first use, so users need internet access the first time.
 - **Local analysis server on a hosted CueForge:** the app only looks for it on `localhost`. To use it from a hosted copy, run `localStorage.setItem('cueforge.localAnalysisServer', 'on')` in the browser console, and start the server with `CUEFORGE_ALLOWED_ORIGINS=https://your.host`. Chrome then asks once for local network access.
