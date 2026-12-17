@@ -1,3 +1,4 @@
+import { partLevel, spotlights } from './spotlights';
 // Full song analysis on mono 22050 Hz audio:
 //   1. Beat This! log-mel spectrogram -> beats and downbeats (ONNX)
 //   2. LinkSeg per-beat windows -> labelled sections (ONNX)
@@ -109,6 +110,14 @@ export async function analyzeSong(
   const events = detectEvents(bars, { sensitivity: options.sensitivity, boundaries: refined.slice(1).map((s) => s.start) });
   const moments = songMoments(external?.stems && Object.keys(external.stems).length ? envelopesFromStems(external.stems) : envelopesFromMix(toEnvelopeRate(wave22k, BEAT_THIS_SR)), grid, beatsPerBar, external?.drumHits ?? undefined);
   progress({ stage: 'events', fraction: 1 });
+  if (external?.stems) {
+    const parts = external.stems;
+    moments.push(...spotlights((['vocals','drums','bass','other'] as const).flatMap(key => {
+      const samples = parts[key];
+      return samples ? [partLevel(key === 'other' ? 'Instrument' : key[0].toUpperCase()+key.slice(1),
+        key === 'other' ? 'melody' : key, [samples], 22050)] : [];
+    })));
+  }
   const drumHits = external?.drumHits ?? undefined;
   return { durationSeconds, bpm, beats, grid, downbeats, beatsPerBar, sections, events, bars, moments, ...(entries ? { vocalEntries: entries } : {}), ...(drumHits ? { drumHits } : {}) };
 }

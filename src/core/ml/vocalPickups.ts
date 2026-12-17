@@ -32,7 +32,9 @@ export function rmsEnvelope(samples: Float32Array, sampleRate: number, fps = 50)
 export function vocalEntries({ fps, values }: VocalEnvelope): number[] {
   const env = Array.from(values);
   if (env.length < fps * 2) return [];
-  const loud = percentile(env, 95);
+  // Keep brief phrases even when the 95th percentile is just stem bleed.
+  const sustained = [...env].sort((a, b) => b - a)[Math.ceil(ENTRY_ACTIVE_S * fps) - 1] ?? 0;
+  const loud = Math.max(percentile(env, 95), sustained * 0.5);
   if (loud <= 1e-4) return [];
   const noise = percentile(env, 10);
   const threshold = Math.max(1e-4, noise * 4, loud * 0.1);

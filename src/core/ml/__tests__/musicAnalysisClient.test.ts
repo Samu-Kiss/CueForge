@@ -77,3 +77,11 @@ describe('describeStatus', () => {
     expect(describeStatus({ phase: 'analyzing', stage: 'beats', fraction: 0.5, backend: 'wasm' })).toMatch(/in the browser without WebGPU/);
   });
 });
+
+it('passes the instrument through to the review list',()=>{
+  const result = toStructureCandidates({...analysis, moments:[
+    {time:12,kind:'solo',source:'melody',sourceName:'Guitar',label:'Guitar lead',reason:'Lead',level:1,strength:0.8},
+    {time:22,kind:'roll',source:'drums',label:'Roll',reason:'Roll',level:1,strength:0.8},
+  ]});
+  expect(result.filter(c=>c.id.startsWith('ml:moment:')).map(c=>c.sourceStemName)).toEqual(['Guitar','Drums']);
+});

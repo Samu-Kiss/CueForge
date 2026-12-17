@@ -1,3 +1,5 @@
+import { detailedMoments } from './detail';
+import { cueMoments } from './cueMoments';
 // Main-thread side of the ML song analysis: resampling, the worker, and conversion of the
 // result into the app's beat grid and review-shelf candidates.
 
@@ -9,7 +11,7 @@ import type { DownloadProgress } from './modelStore';
 import { LOCAL_ANALYSIS_URL, localServerEnabled, probeLocalServer } from './localAnalysisServer';
 import type { WorkerRequest, WorkerResponse } from './musicAnalysis.worker';
 import type { SongEvent, SongSection } from './songStructure';
-import { momentsForSensitivity, type SongMoment } from './moments/detectMoments';
+import type { SongMoment } from './moments/detectMoments';
 
 export type { PartialSongAnalysis, SongAnalysis } from './musicAnalysis';
 export type { SongSection } from './songStructure';
@@ -263,6 +265,7 @@ function eventCandidate(event: SongEvent): TransientCandidate {
   const text = EVENT_TEXT[event.kind];
   return {
     id: `ml:${event.kind}:${Math.round(event.start * 1000)}`,
+    sourceStemName: 'Mix',
     timestampSeconds: Number(event.start.toFixed(3)),
     band: event.kind === 'drop' ? 'low' : 'full', eventKind: 'section',
     sectionKind: event.kind === 'breakdown' ? 'section' : event.kind,
@@ -276,19 +279,20 @@ function eventCandidate(event: SongEvent): TransientCandidate {
 }
 
 const MOMENT_CATEGORY: Record<SongMoment['kind'], TransientCandidate['suggestedCategory']> = {
-  entry: 'Effect', stop: 'Effect', return: 'Hit', 'double-time': 'Effect', 'half-time': 'Effect', drop: 'Hit', fill: 'Hit', pattern: 'Effect', 'key-change': 'Effect', crash: 'Hit', roll: 'Effect',
+  accent: 'Hit', crescendo: 'Effect', solo: 'Effect', entry: 'Effect', stop: 'Effect', return: 'Hit', 'double-time': 'Effect', 'half-time': 'Effect', drop: 'Hit', fill: 'Hit', pattern: 'Effect', 'key-change': 'Effect', crash: 'Hit', roll: 'Effect',
 };
 
 function momentCandidate(moment: SongMoment): TransientCandidate {
   return {
     id: `ml:moment:${moment.kind}:${Math.round(moment.time * 1000)}`,
+    sourceStemName: moment.sourceName ?? ({ drums:'Drums', bass:'Bass', vocals:'Vocals', melody:'Other', band:'Mix' })[moment.source],
     timestampSeconds: Number(moment.time.toFixed(3)),
     band: moment.source === 'bass' ? 'low' : 'full', eventKind: 'section', sectionKind: 'section',
     explanation: moment.reason,
     energyScore: Number(moment.strength.toFixed(2)),
     suggestedLabel: `${moment.label} (suggested)`,
     suggestedCategory: MOMENT_CATEGORY[moment.kind],
-    suggestedFadeIn: moment.kind === 'stop' || moment.kind === 'return' || moment.kind === 'fill' ? 0 : 0.3,
+    suggestedFadeIn: moment.kind === 'accent' || moment.kind === 'stop' || moment.kind === 'return' || moment.kind === 'fill' ? 0 : 0.3,
     suggestedDelay: 0,
   };
 }
@@ -326,18 +330,22 @@ export function placeKeyChanges(moments: SongMoment[], sections: SongAnalysis['s
  * ("Chorus · Drop") instead of being a second suggestion; elsewhere it stays a suggestion to review.
  */
 export function toStructureCandidates(analysis: SongAnalysis, sensitivity = 0.5): TransientCandidate[] {
-  const sections = analysis.sections.filter((s) => s.label !== 'Silence' && s.end - s.start >= 2);
+  const sections = analysis.sections.filter((s) => s.label !== 'Silence' && s.end - s.start >= (s.label === 'Outro' ? 0.5 : 2));
   const folded = new Set<SongEvent>();
-  const moments = placeKeyChanges(momentsForSensitivity(analysis.moments ?? [], sensitivity), sections, analysis);
+  const moments = placeKeyChanges(detailedMoments(analysis, cueMoments(analysis, analysis.moments ?? []), sensitivity), sections, analysis);
   const foldedMoments = new Set<SongMoment>();
   const sectionCues = sections.map((section) => {
     const candidate = sectionCandidate(section);
     // Moments on the section's first beat belong to its cue: a big one names it ("Chorus · Back in"),
     // a finer one (the groove changing as the section starts) only explains it.
-    for (const moment of moments.filter((m) => Math.abs(m.time - section.start) < 0.6)) {
+    for (const moment of moments.filter((m) => Math.abs(m.time - section.start) < (m.kind === 'accent' ? 0.2 : 0.6))) {
       foldedMoments.add(moment);
-      if (moment.level === 1 && !/ · /.test(candidate.suggestedLabel.replace(/ \(suggested\)$/, ''))) {
-        candidate.suggestedLabel = `${section.label} · ${moment.label} (suggested)`;
+      if (moment.openingKick && Math.abs(moment.time-section.start)<0.1) {
+        candidate.openingKick = true;
+        candidate.timestampSeconds = moment.time;
+      }
+      if (moment.level === 1 || ['solo', 'roll', 'pattern'].includes(moment.kind)) {
+        candidate.suggestedLabel = candidate.suggestedLabel.replace(' (suggested)', ` · ${moment.label} (suggested)`);
       }
       candidate.explanation += ` ${moment.reason}`;
     }
@@ -345,7 +353,7 @@ export function toStructureCandidates(analysis: SongAnalysis, sensitivity = 0.5)
     if (event) {
       folded.add(event);
       const text = EVENT_TEXT[event.kind];
-      candidate.suggestedLabel = `${section.label} · ${text.label} (suggested)`;
+      candidate.suggestedLabel = candidate.suggestedLabel.replace(' (suggested)', ` · ${text.label} (suggested)`);
       candidate.suggestedCategory = text.category;
       candidate.suggestedFadeIn = text.fade;
       candidate.explanation += ` ${event.reason}`;
@@ -360,9 +368,11 @@ export function toStructureCandidates(analysis: SongAnalysis, sensitivity = 0.5)
     .filter((m) => !foldedMoments.has(m))
     .filter((m) => {
       // A moment on a drop or build already suggested adds to that suggestion.
-      const event = events.find((e) => Math.abs(e.timestampSeconds - m.time) < 0.5);
+      const event = events.find((e) => Math.abs(e.timestampSeconds - m.time) < (m.kind === 'accent' ? 0.2 : 0.5));
       if (!event) return true;
       event.suggestedLabel = event.suggestedLabel.replace(/ \(suggested\)$/, ` · ${m.label} (suggested)`);
+      const source = momentCandidate(m).sourceStemName;
+      if (source && source !== 'Mix') event.sourceStemName = [...new Set([event.sourceStemName, source])].join(' + ');
       event.explanation += ` ${m.reason}`;
       return false;
     })

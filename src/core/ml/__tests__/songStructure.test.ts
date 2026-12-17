@@ -51,3 +51,8 @@ describe('section character', () => {
     expect(characterOf(song([breakdown]))).toBe('melodic');
   });
 });
+
+it('keeps two close drops separated by a fresh build', () => {
+  const bars = song([build, { ...drop, n: 4 }, { ...build, n: 2 }, drop]);
+  expect(detectEvents(bars).filter(e => e.kind === 'drop').map(e => Math.round(e.start / bar))).toEqual([8, 14]);
+});

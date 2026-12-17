@@ -9,6 +9,7 @@ export interface TransientCandidate {
   eventKind?: 'attack' | 'entry' | 'section';
   sectionKind?: 'build' | 'drop' | 'instrumental' | 'section';
   explanation?: string;
+  openingKick?: boolean;
   timestampSeconds: number;
   band: FrequencyBand;
   energyScore: number;

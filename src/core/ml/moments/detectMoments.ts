@@ -8,10 +8,13 @@
 
 import { ENVELOPE_LATENCY, type DrumHits, type SourceEnvelope, type SourceEnvelopes, type SourceName } from './sourceEnvelopes';
 
-export type MomentKind = 'entry' | 'stop' | 'return' | 'double-time' | 'half-time' | 'drop' | 'fill' | 'pattern' | 'key-change' | 'crash' | 'roll';
+export type MomentKind = 'accent' | 'crescendo' | 'solo' | 'entry' | 'stop' | 'return' | 'double-time' | 'half-time' | 'drop' | 'fill' | 'pattern' | 'key-change' | 'crash' | 'roll';
 export type MomentSource = 'drums' | 'bass' | 'melody' | 'vocals' | 'band';
 
 export interface SongMoment {
+  end?: number;
+  openingKick?: boolean;
+  sourceName?: string;
   time: number;
   kind: MomentKind;
   source: MomentSource;
@@ -71,7 +74,10 @@ function partOnGrid(env: SourceEnvelopes, name: SourceName, beats: number[]): Pa
       slots.push(peak);
     }
   }
-  const loud = percentile(activity, 95);
+  // A short phrase can occupy less than 5% of the song. Require several
+  // active beats so an isolated transient cannot set the reference alone.
+  const sustained = [...activity].sort((a, b) => b - a)[2] ?? 0;
+  const loud = Math.max(percentile(activity, 95), sustained * 0.25);
   if (loud <= 1e-6) return { activity: activity.map(() => 0), slots: slots.map(() => 0), hits: slots.map(() => false), present: false };
   const normActivity = activity.map((v) => Math.min(1, v / loud));
   // Onsets are compared with the strong ones while the part plays.
@@ -153,14 +159,21 @@ function drumPieceAt(env: SourceEnvelopes, t: number, beat = 0.5): string | null
     if (hit) return hit.kind === 'cymbal' ? (isCrashHit(env, hit.time, beat) ? 'crash' : 'cymbal') : HIT_NAME[hit.kind];
   }
   let best: string | null = null;
-  let bestFlux = 0.4;
+  let bestScore = 0;
   for (const name of ['kick', 'snare', 'cymbals'] as const) {
     const src = env.sources[name];
     if (!src) continue;
     const f0 = Math.round((t - ENVELOPE_LATENCY) * env.fps);
     let peak = 0;
-    for (let f = Math.max(0, f0 - 2); f <= Math.min(src.flux.length - 1, f0 + 3); f++) peak = Math.max(peak, src.flux[f]);
-    if (peak > bestFlux) { bestFlux = peak; best = name; }
+    let energy = 0;
+    for (let f = Math.max(0, f0 - 2); f <= Math.min(src.flux.length - 1, f0 + 3); f++) {
+      peak = Math.max(peak, src.flux[f]);
+      energy = Math.max(energy, src.rms[f]);
+    }
+    // Flux is normalized independently per band. Tiny leakage can have
+    // huge normalized peaks, so cap the onset weight and compare levels.
+    const score = Math.min(peak, 2) * energy;
+    if (peak > 0.4 && score > bestScore) { bestScore = score; best = name; }
   }
   if (best === 'cymbals') return env.sources.cymbals && isCrashAt(env.sources.cymbals, env.fps, t) ? 'crash' : 'hi-hat';
   return best;
@@ -607,6 +620,7 @@ export function detectMoments(env: SourceEnvelopes, beats: number[], beatsPerBar
     const together = merged.find((x) => x.kind === 'entry' && m.kind === 'entry' && Math.abs(x.time - m.time) < 0.15);
     if (together) {
       together.label = `${together.label.replace(/ in$/, '')} + ${m.label}`;
+      together.sourceName = [together.sourceName ?? PART_NAME[together.source], m.sourceName ?? PART_NAME[m.source]].join(' + ');
       together.level = Math.min(together.level, m.level) as 1 | 2;
       together.reason += ` ${m.reason}`;
       continue;
@@ -626,9 +640,4 @@ export function detectMoments(env: SourceEnvelopes, beats: number[], beatsPerBar
     merged.push(m);
   }
   return merged;
-}
-
-/** Moments to show at a sensitivity (0..1): level 1 always, level 2 from 0.4. */
-export function momentsForSensitivity(moments: SongMoment[], sensitivity: number): SongMoment[] {
-  return moments.filter((m) => m.level === 1 || (sensitivity >= 0.4 && m.strength >= 0.5 - sensitivity * 0.4));
 }

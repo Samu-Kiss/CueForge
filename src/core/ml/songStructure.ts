@@ -73,10 +73,20 @@ export function detectDrops(bars: BarFeatures[], sensitivity = 0.5): { bar: numb
       found.push({ bar: i, score: dLow + Math.max(0, dEnergy) + (energyAfter - highEnergy) });
     }
   }
-  // One drop per change: keep the strongest bar within 8 bars.
+  // Nearby peaks share a drop unless the bass receded for a new build.
   const chosen: { bar: number; score: number }[] = [];
   for (const cand of [...found].sort((a, b) => b.score - a.score)) {
-    if (!chosen.some((c) => Math.abs(c.bar - cand.bar) < 8)) chosen.push(cand);
+    const duplicate = chosen.some((c) => {
+      const first = Math.min(c.bar, cand.bar);
+      const last = Math.max(c.bar, cand.bar);
+      if (last - first >= 8) return false;
+      const reset = Math.min(bars[first].low, bars[last].low) - lowJump;
+      for (let i = first + 2; i < last - 1; i++) {
+        if (bars[i].low <= reset && bars[i + 1].low <= reset) return false;
+      }
+      return true;
+    });
+    if (!duplicate) chosen.push(cand);
   }
   return chosen.sort((a, b) => a.bar - b.bar);
 }

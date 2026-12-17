@@ -1,3 +1,5 @@
+import { partLevel, spotlights } from './spotlights';
+import { soloMoments } from './cueMoments';
 // Uses separated stems, when the user has them, to sharpen what the full-mix analysis guesses:
 // whether drums and bass are playing, whether a voice is present. The models still run on the
 // full mix (they are trained on mixes), and the bar grid comes from them.
@@ -14,6 +16,7 @@ export type StemRole = 'drums' | 'bass' | 'vocals' | 'other' | 'custom';
 
 export interface StemInput {
   type: StemRole;
+  name?: string;
   channels: Float32Array[];
   sampleRate: number;
 }
@@ -85,13 +88,24 @@ export function refineWithStems(analysis: SongAnalysis, stems: StemInput[], sens
   const entries = vocals.length ? vocalEntries(rmsEnvelope(mixStems(vocals)!.channels[0], vocals[0].sampleRate)) : analysis.vocalEntries;
   const aligned = entries ? alignSectionsToVocals(plain, entries, analysis.grid.map((g) => g.time), analysis.beatsPerBar) : plain;
   const parts = partStems(stems);
+  const levels = stems.filter(s=>s.channels.length).map(stem => {
+    const source = stem.type === 'other' || stem.type === 'custom' ? 'melody' : stem.type;
+    const raw = source === 'melody' ? stem.name?.replace(/\.[^.]+$/, '').split(/\s+-\s+/).at(-1) || 'Instrument' : source;
+    return partLevel(raw[0].toUpperCase()+raw.slice(1),source,stem.channels,stem.sampleRate);
+  });
+  const leads = spotlights(levels, analysis.beatsPerBar * 60 / (analysis.bpm || 120));
+  const instruments = stems.flatMap(stem => {
+    const match = stem.name?.match(/(?:^|[ _-])(guitar|guitarra|piano|sax|violin|synth|keys|trumpet)(?:[ _.-]|$)/i);
+    if (!match || !['other','custom'].includes(stem.type)) return [];
+    return [{ name: match[1][0].toUpperCase() + match[1].slice(1).toLowerCase(), levels: stemBarLevels(stem, bars) }];
+  });
   return {
     ...analysis,
     bars,
     sections: describeSections(aligned, bars),
     events: detectEvents(bars, { sensitivity, boundaries: plain.slice(1).map((s) => s.start) }),
     ...(entries ? { vocalEntries: entries } : {}),
-    ...(parts ? { moments: songMoments(envelopesFromStems(parts), analysis.grid, analysis.beatsPerBar, analysis.drumHits) } : {}),
+    ...(parts ? { moments: [...songMoments(envelopesFromStems(parts), analysis.grid, analysis.beatsPerBar, analysis.drumHits), ...leads, ...soloMoments(bars, instruments).filter(m=>!leads.some(l=>Math.abs(m.time-l.time)<2))] } : {}),
   };
 }
 

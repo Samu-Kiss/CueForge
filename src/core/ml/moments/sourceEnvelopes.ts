@@ -160,7 +160,8 @@ export function envelopesFromStems(stems: Partial<Record<'drums' | 'bass' | 'oth
   // The voice on its own too, so "Vocals in" shows even while the band plays.
   if (stems.vocals) { const r = bandEnvelopes(stems.vocals, { vocals: [{ lo: 150, hi: 5000 }] }); sources.vocals = r.out.vocals; frames = Math.max(frames, r.frames); }
   if (stems.bass) { const r = bandEnvelopes(stems.bass, { bass: [{ lo: 30, hi: 400 }] }); sources.bass = r.out.bass; frames = Math.max(frames, r.frames); }
-  const melodic = stems.other && stems.vocals ? sum(stems.other, stems.vocals) : stems.other ?? stems.vocals;
+  // Vocal attacks have their own lane and must not trigger instrumental entries.
+  const melodic = stems.other;
   if (melodic) {
     const r = bandEnvelopes(melodic, { melody: [{ lo: 150, hi: 5000 }] }, { lo: 130, hi: 2000 });
     sources.melody = r.out.melody;
