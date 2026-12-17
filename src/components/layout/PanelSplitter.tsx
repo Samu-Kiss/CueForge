@@ -1,4 +1,4 @@
-import { useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 const STORAGE_KEY = 'cueforge.timelineHeight';
 export const MIN_TIMELINE_HEIGHT = 220;
@@ -14,12 +14,23 @@ export function readTimelineHeight(): number {
   return defaultHeight();
 }
 
-const maxHeight = () => Math.max(MIN_TIMELINE_HEIGHT, window.innerHeight - 220);
+const maxHeight = () => Math.max(MIN_TIMELINE_HEIGHT, window.innerHeight - 300);
 
 /**
  * The bar between the timeline and the step panel. Drag it (or use the arrow keys) to give the
  * tracks more or less height; double-click to go back to the default. The height is remembered.
  */
+export function useTimelineHeight() {
+  const [preferred, setPreferred] = useState(readTimelineHeight);
+  const [limit, setLimit] = useState(maxHeight);
+  useEffect(() => {
+    const resize = () => setLimit(maxHeight());
+    window.addEventListener('resize', resize);
+    return () => window.removeEventListener('resize', resize);
+  }, []);
+  return [Math.min(preferred, limit), setPreferred] as const;
+}
+
 export function PanelSplitter({ height, onChange }: { height: number; onChange: (height: number) => void }) {
   const drag = useRef<{ y: number; height: number } | null>(null);
   const set = (next: number) => {
@@ -29,7 +40,7 @@ export function PanelSplitter({ height, onChange }: { height: number; onChange: 
   };
   return (
     <div className="panel-splitter" role="separator" aria-orientation="horizontal" aria-label="Resize timeline"
-      aria-valuemin={MIN_TIMELINE_HEIGHT} aria-valuenow={height} tabIndex={0}
+      aria-valuemin={MIN_TIMELINE_HEIGHT} aria-valuemax={maxHeight()} aria-valuenow={height} tabIndex={0}
       title="Drag to resize the timeline · double-click to reset"
       onPointerDown={(e) => {
         if (e.button !== 0) return;

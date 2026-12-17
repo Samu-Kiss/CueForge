@@ -118,7 +118,7 @@ import { StepBar, StepViewTabs, type StepSummary } from './components/layout/Ste
 import type { WorkflowStepId } from './components/layout/workflowSteps';
 import { TempoBar } from './components/timeline/TempoBar';
 import { AppHeader } from './components/layout/AppHeader';
-import { PanelSplitter, readTimelineHeight } from './components/layout/PanelSplitter';
+import { PanelSplitter, useTimelineHeight } from './components/layout/PanelSplitter';
 import { ShortcutsPanel } from './components/layout/ShortcutsPanel';
 import { DawTimeline } from './components/timeline/DawTimeline';
 import { DawToolbar, type SnapMode } from './components/timeline/DawToolbar';
@@ -144,7 +144,7 @@ export function App() {
   const [showHome, setShowHome] = useState(false);
   /** Open the start screen with the New project form already showing. */
   const [createOnHome, setCreateOnHome] = useState(false);
-  const [timelineHeight, setTimelineHeight] = useState(() => readTimelineHeight());
+  const [timelineHeight, setTimelineHeight] = useTimelineHeight();
   const [projectList, setProjectList] = useState<ProjectSummary[]>([]);
   const [projectStatus, setProjectStatus] = useState('Opening project…');
   const [projectError, setProjectError] = useState('');
