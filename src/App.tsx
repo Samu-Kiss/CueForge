@@ -1902,6 +1902,8 @@ export function App() {
       isPlaying,
       canUndo: history.past.length > 0,
       canRedo: history.future.length > 0,
+      undoSteps: history.past.length,
+      redoSteps: history.future.length,
       mix: masterBuffer,
       tracks: stems.map((stem) => ({
         id: stem.id, name: stem.name, type: stem.stemType, muted: stem.muted, solo: stem.solo, volume: stem.volume,

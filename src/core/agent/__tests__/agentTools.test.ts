@@ -143,6 +143,8 @@ describe('agent tools', () => {
     expect(host.play).toHaveBeenCalledWith(30);
     await runAgentTool(host, 'undo_cues', { steps: 2 });
     expect(host.stepHistory).toHaveBeenCalledTimes(2);
+    const capped = await runAgentTool(makeHost({ undoSteps: 2 }), 'undo_cues', { steps: 3 });
+    expect(capped).toMatchObject({ undone: 2, undoLeft: 0 });
     await expect(runAgentTool(host, 'undo_cues', { redo: true })).rejects.toThrow(/Nothing to redo/);
   });
 

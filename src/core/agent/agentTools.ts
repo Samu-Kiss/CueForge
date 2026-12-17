@@ -46,6 +46,9 @@ export interface AgentState {
   isPlaying: boolean;
   canUndo: boolean;
   canRedo: boolean;
+  /** How many cue changes Ctrl+Z / Ctrl+Y can step through. */
+  undoSteps?: number;
+  redoSteps?: number;
   /** The full mix as loaded (not the stems' sum). */
   mix: AgentAudio | null;
   tracks: AgentTrack[];
@@ -450,7 +453,7 @@ export async function runAgentTool(host: AgentHost, tool: string, args: Args = {
 
     case 'list_moments': {
       const moments = s.analysis?.moments;
-      if (!moments) throw new AgentToolError('No musical moments yet: run the analysis (Analyze step) first.');
+      if (!moments) throw new AgentToolError('No musical moments in memory: the analysis results are not saved with the project, only its suggestions (list_suggestions). Run Analyze again in the app to get them.');
       const keep = inRange(args);
       const min = num(args, 'minStrength') ?? 0;
       return {
@@ -465,7 +468,7 @@ export async function runAgentTool(host: AgentHost, tool: string, args: Args = {
 
     case 'list_drum_hits': {
       const hits = s.analysis?.drumHits;
-      if (!hits) throw new AgentToolError('No drum transcription: it needs the local analysis server with ADTOF and a drums track (or the mix it separates).');
+      if (!hits) throw new AgentToolError('No drum hits in memory: they come from the local server\'s drum transcription (ADTOF) during Analyze and are not saved with the project. Run Analyze again with the local server running; if it still fails, ADTOF is not installed.');
       const keep = inRange(args);
       const pieces = list<string>(args, 'pieces', false);
       const out: Record<string, { time: number; barBeat: string | null }[]> = {};
@@ -684,11 +687,17 @@ export async function runAgentTool(host: AgentHost, tool: string, args: Args = {
 
     case 'undo_cues': {
       const redo = args.redo === true;
-      const steps = Math.max(1, Math.min(50, Math.floor(num(args, 'steps') ?? 1)));
+      const asked = Math.max(1, Math.min(50, Math.floor(num(args, 'steps') ?? 1)));
       if (redo ? !s.canRedo : !s.canUndo) throw new AgentToolError(redo ? 'Nothing to redo.' : 'Nothing to undo.');
+      const available = (redo ? s.redoSteps : s.undoSteps) ?? asked;
+      const steps = Math.min(asked, available);
       for (let i = 0; i < steps; i++) host.stepHistory(redo);
       host.notify(redo ? 'Agent redid cue changes' : 'Agent undid cue changes');
-      return { [redo ? 'redone' : 'undone']: steps, note: 'Stops early when the history runs out; list_cues shows the result.' };
+      return {
+        [redo ? 'redone' : 'undone']: steps,
+        [redo ? 'redoLeft' : 'undoLeft']: available - steps,
+        note: 'One step per change that moved, added, edited or deleted cues (a tool that changed nothing adds no step). The history is shared with the user\'s own edits.',
+      };
     }
 
     case 'list_projects':
