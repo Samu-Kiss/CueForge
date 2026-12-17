@@ -220,7 +220,7 @@ export function ShowSettingsPanel({ baseAppearancePoolId, config, includeCueAppe
                 <div
                   style={{
                     padding: '0.65rem',
-                    borderRadius: '8px',
+                    borderRadius: 'var(--radius-panel)',
                     background: 'var(--bg-panel-elevated)',
                     border: '1px solid var(--border-subtle)',
                     display: 'flex',
@@ -272,7 +272,7 @@ export function ShowSettingsPanel({ baseAppearancePoolId, config, includeCueAppe
                 <div
                   style={{
                     padding: '0.65rem',
-                    borderRadius: '8px',
+                    borderRadius: 'var(--radius-panel)',
                     background: config.allowOverwriteExistingObjects
                       ? 'rgba(245, 158, 11, 0.12)'
                       : 'rgba(16, 185, 129, 0.1)',
