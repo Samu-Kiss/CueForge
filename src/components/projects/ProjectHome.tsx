@@ -1,7 +1,7 @@
 import type React from 'react';
 import { BrandMark } from '../layout/BrandMark';
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
-import { ArrowLeft, AudioLines, Copy, Download, FileText, FolderOpen, Layers, Pencil, Plus, Search, Sparkles, Trash2, X } from 'lucide-react';
+import { ArrowLeft, AudioLines, Copy, Download, FileText, FolderOpen, Layers, Pencil, Plus, Search, Sparkles, Trash2 } from 'lucide-react';
 import type { ProjectSummary } from '../../core/projectLibrary';
 
 export interface NewProjectRequest {
@@ -79,7 +79,7 @@ export function ProjectHome(props: ProjectHomeProps) {
           <span className="home-brand-name">CueForge</span>
           <span className="version-pill">grandMA3 2.5</span>
         </div>
-        <div className="home-top-actions">
+        {!creating && <div className="home-top-actions">
           {props.onBack && currentId && (
             <button type="button" className="btn" onClick={props.onBack} disabled={busy}>
               <ArrowLeft size={14} aria-hidden="true" /> Back to project
@@ -97,16 +97,16 @@ export function ProjectHome(props: ProjectHomeProps) {
           <button type="button" className="btn btn-primary" onClick={() => setCreating(true)} disabled={busy}>
             <Plus size={14} aria-hidden="true" /> New project
           </button>
-        </div>
+        </div>}
       </header>
 
-      <main className="home-main">
+      <main className={projects.length && !creating ? "home-main" : "home-main home-single"}>
         {creating && (
           <NewProjectForm busy={busy} onCancel={() => setCreating(false)}
             onCreate={(request) => { setCreating(false); props.onCreate(request); }} />
         )}
 
-        {projects.length > 0 && (
+        {!creating && projects.length > 0 && (
           <nav className="home-library" aria-label="Library">
             {([['all', 'All shows', projects.length], ['analyzed', 'Analyzed', projects.filter((p) => p.analyzed).length], ['noaudio', 'No audio yet', projects.filter((p) => !p.hasAudio).length]] as const).map(([key, label, count]) => (
               <button key={key} type="button" className={`home-library-item ${filter === key ? 'is-on' : ''}`} aria-pressed={filter === key} onClick={() => setFilter(key)}>
@@ -120,10 +120,10 @@ export function ProjectHome(props: ProjectHomeProps) {
           </nav>
         )}
 
-        <section className="home-list" aria-labelledby="home-projects-title">
+        {!creating && <section className="home-list" aria-labelledby="home-projects-title">
           <div className="home-list-head">
             <h1 id="home-projects-title">Projects</h1>
-            <span className="home-count">{projects.length}</span>
+            <span className="home-count">{shown.length}</span>
             {projects.length > 0 && (
               <div className="home-filters">
                 <label className="home-search">
@@ -157,7 +157,7 @@ export function ProjectHome(props: ProjectHomeProps) {
               </div>
             </div>
           ) : shown.length === 0 ? (
-            <p className="home-note">No project matches “{query}”.</p>
+            <p className="home-note">{query.trim() ? `No projects match "${query.trim()}".` : "No projects in this category."} <button type="button" className="btn btn-sm" onClick={() => { setQuery(""); setFilter("all"); }}>Show all</button></p>
           ) : (
             <ul className="home-rows" aria-label="Saved projects">
               {shown.map((project) => (
@@ -175,9 +175,9 @@ export function ProjectHome(props: ProjectHomeProps) {
               ))}
             </ul>
           )}
-        </section>
+        </section>}
 
-        <p className="home-status" role="status">{props.status}</p>
+        {!creating && <p className="home-status" role="status">{props.status}</p>}
       </main>
     </div>
   );
@@ -202,10 +202,9 @@ function NewProjectForm({ busy, onCreate, onCancel }: { busy: boolean; onCreate:
     onCreate({ name: trimmed, audio, stems, chart });
   };
   return (
-    <form className="home-new" onSubmit={submit} aria-label="New project">
+    <form className="home-new" onSubmit={submit} aria-label="New project" onKeyDown={e => { if (e.key === "Escape" && !busy) onCancel(); }}>
       <div className="home-new-head">
         <h2>New project</h2>
-        <button type="button" className="icon-btn" onClick={onCancel} aria-label="Cancel new project"><X size={16} /></button>
       </div>
       <label className="field-label">Name
         <input ref={nameRef} type="text" value={name} maxLength={120} placeholder={audio ? audio.name.replace(/\.[^.]+$/, '') : 'Song or show name'}
@@ -224,10 +223,10 @@ function NewProjectForm({ busy, onCreate, onCancel }: { busy: boolean; onCreate:
           }}>
           <AudioLines size={18} aria-hidden="true" />
           <span>
-            <strong>{audio ? audio.name : 'Choose the full mix'}</strong>
-            <small>{audio ? 'Click to choose another file' : 'Or drop it here. You can add stems later.'}</small>
+            <strong title={audio?.name}>{audio ? audio.name : 'Choose the full mix'}</strong>
+            <small>{audio ? 'Click to choose another file' : 'Drop a single audio file'}</small>
           </span>
-          <input type="file" className="visually-hidden" accept="audio/*" onChange={(e) => setAudio(e.target.files?.[0] ?? undefined)} />
+          <input type="file" className="visually-hidden" accept="audio/*" aria-label="Song audio" onChange={(e) => setAudio(e.target.files?.[0] ?? undefined)} />
         </label>
       </div>
       <div className="home-audio-field home-stems-field">
@@ -244,7 +243,7 @@ function NewProjectForm({ busy, onCreate, onCancel }: { busy: boolean; onCreate:
           <Layers size={18} aria-hidden="true" />
           <span>
             <strong>{stems.length ? `${stems.length} stem${stems.length === 1 ? '' : 's'}` : 'Choose the stems'}</strong>
-            <small title={stems.map((f) => f.name).join(', ')}>{stems.length ? stems.map((f) => f.name).join(', ') : 'Drums, bass, vocals… Analyzed once, with the parts apart.'}</small>
+            <small title={stems.map((f) => f.name).join(', ')}>{stems.length ? stems.map((f) => f.name).join(', ') : 'Drop multiple audio files'}</small>
           </span>
           <input type="file" className="visually-hidden" accept="audio/*" multiple aria-label="Stems"
             onChange={(e) => setStems(Array.from(e.target.files ?? []))} />
@@ -263,8 +262,8 @@ function NewProjectForm({ busy, onCreate, onCancel }: { busy: boolean; onCreate:
           }}>
           <FileText size={18} aria-hidden="true" />
           <span>
-            <strong>{chart ? chart.name : 'Choose the chart PDF'}</strong>
-            <small>{chart ? 'Click to choose another file' : 'From Planning Center. Names the sections; you can correct it later.'}</small>
+            <strong title={chart?.name}>{chart ? chart.name : 'Choose the chart PDF'}</strong>
+            <small>{chart ? 'Click to choose another file' : 'Drop a Planning Center PDF'}</small>
           </span>
           <input type="file" className="visually-hidden" accept="application/pdf,.pdf" aria-label="Chord chart PDF"
             onChange={(e) => setChart(e.target.files?.[0] ?? undefined)} />

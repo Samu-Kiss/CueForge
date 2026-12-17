@@ -1,6 +1,6 @@
 import type { ChangeEvent, Dispatch, SetStateAction } from 'react';
 import { ImportDropZone } from '../layout/ImportDropZone';
-import { FileAudio, FileCode, FileText, Layers, Plus, Scissors, Sparkles, Trash2 } from 'lucide-react';
+import { FileAudio, FileCode, FileText, Layers, Scissors, Sparkles, Trash2 } from 'lucide-react';
 import { ExportConfiguration } from '../../types/cueforge';
 import { AudioStem, StemType } from '../../core/stemManager';
 import { TransientCandidate } from '../../core/multiBandAnalysis';
@@ -97,59 +97,7 @@ export function MixerTab({ config, handleRemoveStem, handleStemTypeChange, handl
       )}
 
       {/* Stem Tracks List */}
-      {stems.length === 0 ? (
-        <div
-          style={{
-            padding: '3rem 1.5rem',
-            textAlign: 'center',
-            background: 'var(--bg-panel)',
-            border: '1px dashed var(--border-subtle)',
-            borderRadius: '10px',
-          }}
-        >
-          <Layers
-            size={42}
-            color="var(--text-muted)"
-            style={{ margin: '0 auto 1rem', display: 'block' }}
-          />
-          <h4
-            style={{
-              fontSize: '1rem',
-              fontWeight: 600,
-              color: 'var(--text-primary)',
-              marginBottom: '0.5rem',
-            }}
-          >
-            No Multi-Track Stems Loaded Yet
-          </h4>
-          <p
-            style={{
-              fontSize: '0.82rem',
-              color: 'var(--text-secondary)',
-              maxWidth: '560px',
-              margin: '0 auto 1.5rem',
-              lineHeight: 1.5,
-            }}
-          >
-            Load individual audio stems (e.g. <code>Drums.wav</code>, <code>Bass.wav</code>, <code>Vocals.wav</code>, <code>Synths.wav</code>).
-            CueForge will automatically infer their instrument type, isolate kick/snare transients from vocal sibilance, and let you preview and mix them in real-time.
-          </p>
-          <label
-            className="btn btn-accent"
-            style={{ cursor: 'pointer', display: 'inline-flex', padding: '0.65rem 1.25rem' }}
-          >
-            <Plus size={16} />
-            Upload Multi-Stem Files (WAV / MP3 / FLAC)
-            <input
-              type="file"
-              multiple
-              accept="audio/*"
-              onChange={handleStemUpload}
-              style={{ display: 'none' }}
-            />
-          </label>
-        </div>
-      ) : (
+      {stems.length > 0 && (
         <div className="stem-mixer-container">
           {stems.map((stem) => (
             <div key={stem.id} className="stem-card">
@@ -169,7 +117,7 @@ export function MixerTab({ config, handleRemoveStem, handleStemTypeChange, handl
                         style={{
                           fontSize: '0.72rem',
                           padding: '0.15rem 0.4rem',
-                          borderRadius: '4px',
+                          borderRadius: 'var(--radius-control)',
                           background: 'var(--bg-input)',
                           color: stem.color,
                           border: `1px solid ${stem.color}66`,

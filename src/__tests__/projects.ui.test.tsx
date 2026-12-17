@@ -31,6 +31,10 @@ describe('Projects', () => {
 
     expect(screen.getByRole('heading', { name: 'Start your first show' })).toBeInTheDocument();
     await user.click(screen.getAllByRole('button', { name: 'New project' })[0]);
+    expect(screen.queryByRole('button', { name: 'New project' })).toBeNull();
+    expect(screen.getByLabelText('Song audio')).toBeInTheDocument();
+    await user.keyboard('{Escape}');
+    await user.click(screen.getAllByRole('button', { name: 'New project' })[0]);
     await user.type(screen.getByRole('textbox', { name: 'Name' }), 'Arena opener');
     await user.click(screen.getByRole('button', { name: 'Create project' }));
     await waitFor(() => expect(document.querySelector('.daw-shell')).toBeInTheDocument());
