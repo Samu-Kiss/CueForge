@@ -17,6 +17,8 @@ export interface SongSection {
   energy: number;
   /** Whether a voice is present, known only when a vocal stem is loaded. */
   vocals?: boolean;
+  /** A chord chart announces a key change where this section starts: the new key, or "" when not written. */
+  keyChange?: string;
 }
 
 export type SongEventKind = 'drop' | 'build' | 'breakdown';

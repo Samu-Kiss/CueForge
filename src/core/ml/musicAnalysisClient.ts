@@ -22,7 +22,7 @@ export type MusicAnalysisStatus =
   | { phase: 'connecting' }
   | { phase: 'downloading'; loaded: number; total: number }
   | { phase: 'loading-models' }
-  | { phase: 'analyzing'; stage: AnalysisProgress['stage']; fraction: number; backend?: string };
+  | { phase: 'analyzing'; stage: AnalysisProgress['stage']; fraction: number; backend?: string; server?: string };
 
 /** Thrown when a newer analysis replaced this one; callers can ignore it. */
 export class AnalysisSuperseded extends Error {}
@@ -86,11 +86,14 @@ export async function analyzeSongWithModels(
 ): Promise<SongAnalysis & { backend: string }> {
   const started = performance.now();
   const elapsed = () => `${((performance.now() - started) / 1000).toFixed(1)} s`;
-  const status = (next: MusicAnalysisStatus) => options.onStatus?.(next);
+  // Once the local server answers, every 'analyzing' status says where the sections come from.
+  let serverDevice: string | undefined;
+  const status = (next: MusicAnalysisStatus) => options.onStatus?.(next.phase === 'analyzing' && serverDevice ? { ...next, server: serverDevice } : next);
   status({ phase: 'preparing' });
   log(`start: ${buffer.duration.toFixed(1)} s of audio, ${buffer.numberOfChannels} ch @ ${buffer.sampleRate} Hz`);
   const [wave, server] = await Promise.all([resampleForAnalysis(buffer), localServerEnabled() ? probeLocalServer() : Promise.resolve(null)]);
   log(`resampled to 22050 Hz mono in ${elapsed()}`);
+  if (server) serverDevice = server.gpu ? `${server.device}, ${server.gpu}` : server.device;
   log(server
     ? `local analysis server found (${server.device}${server.gpu ? `, ${server.gpu}` : ''}): sections from All-In-One`
     : localServerEnabled()
@@ -273,7 +276,7 @@ function eventCandidate(event: SongEvent): TransientCandidate {
 }
 
 const MOMENT_CATEGORY: Record<SongMoment['kind'], TransientCandidate['suggestedCategory']> = {
-  entry: 'Effect', stop: 'Effect', return: 'Hit', 'double-time': 'Effect', 'half-time': 'Effect', fill: 'Hit', pattern: 'Effect', 'key-change': 'Effect',
+  entry: 'Effect', stop: 'Effect', return: 'Hit', 'double-time': 'Effect', 'half-time': 'Effect', fill: 'Hit', pattern: 'Effect', 'key-change': 'Effect', crash: 'Hit', roll: 'Effect',
 };
 
 function momentCandidate(moment: SongMoment): TransientCandidate {
@@ -291,13 +294,41 @@ function momentCandidate(moment: SongMoment): TransientCandidate {
 }
 
 /**
+ * Key changes land where a section starts: a chart that announces one puts it exactly there, and a
+ * key change heard within two bars of a section start moves to it (the harmony is measured over
+ * whole bars, so the heard one can be a bar or two early or late).
+ */
+export function placeKeyChanges(moments: SongMoment[], sections: SongAnalysis['sections'], analysis: Pick<SongAnalysis, 'bpm' | 'beatsPerBar'>): SongMoment[] {
+  const bar = analysis.bpm > 0 ? (60 / analysis.bpm) * (analysis.beatsPerBar || 4) : 2;
+  const out = moments.map((m) => ({ ...m }));
+  const heard = out.filter((m) => m.kind === 'key-change');
+  for (const section of sections.filter((s) => s.keyChange !== undefined)) {
+    const near = heard.filter((m) => Math.abs(m.time - section.start) <= 4 * bar).sort((a, b) => Math.abs(a.time - section.start) - Math.abs(b.time - section.start))[0];
+    const to = section.keyChange ? ` → ${section.keyChange}` : '';
+    if (near) {
+      near.time = section.start;
+      if (to && !near.label.includes('→')) near.label = `Key change${to}`;
+      near.reason = `The chart announces a key change at ${section.label}. ${near.reason}`;
+    } else {
+      out.push({ time: section.start, kind: 'key-change', source: 'melody', level: 1, label: `Key change${to}`, strength: 1,
+        reason: `The chart announces a key change at ${section.label}.` });
+    }
+  }
+  for (const m of heard) {
+    const start = sections.map((s) => s.start).filter((t) => Math.abs(t - m.time) <= 2 * bar).sort((a, b) => Math.abs(a - m.time) - Math.abs(b - m.time))[0];
+    if (start !== undefined) m.time = start;
+  }
+  return out.sort((a, b) => a.time - b.time);
+}
+
+/**
  * Every section becomes a cue. A drop or build on a section's first bar is folded into that cue
  * ("Chorus · Drop") instead of being a second suggestion; elsewhere it stays a suggestion to review.
  */
 export function toStructureCandidates(analysis: SongAnalysis, sensitivity = 0.5): TransientCandidate[] {
   const sections = analysis.sections.filter((s) => s.label !== 'Silence' && s.end - s.start >= 2);
   const folded = new Set<SongEvent>();
-  const moments = momentsForSensitivity(analysis.moments ?? [], sensitivity);
+  const moments = placeKeyChanges(momentsForSensitivity(analysis.moments ?? [], sensitivity), sections, analysis);
   const foldedMoments = new Set<SongMoment>();
   const sectionCues = sections.map((section) => {
     const candidate = sectionCandidate(section);
@@ -351,8 +382,12 @@ export function describeStatus(status: MusicAnalysisStatus): string {
     case 'loading-models': return 'Starting the analysis engine…';
     case 'analyzing': {
       const stage = { spectrogram: 'Reading the audio', beats: 'Tracking beats and downbeats', sections: 'Finding song sections', events: 'Finding drops and builds' }[status.stage];
-      const engine = status.backend === 'wasm' ? ' (no GPU: slower)' : '';
-      return `${stage}…${status.stage === 'beats' ? ` ${Math.round(status.fraction * 100)}%` : ''}${engine}`;
+      const percent = status.stage === 'beats' ? ` ${Math.round(status.fraction * 100)}%` : '';
+      // Sections come from the local server when it runs; only the beat model runs in the browser.
+      if (status.stage === 'sections' && status.server) return `Finding song sections with All-In-One (${status.server})…`;
+      const engine = status.backend === 'wasm' ? ' (in the browser without WebGPU: slower)' : '';
+      const where = status.server && status.stage === 'beats' ? `; All-In-One works on ${status.server} meanwhile` : '';
+      return `${stage}…${percent}${engine}${where}`;
     }
   }
 }

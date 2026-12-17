@@ -8,12 +8,14 @@ const near = (moments: { time: number; kind: string }[], kind: string, time: num
   moments.some((m) => m.kind === kind && Math.abs(m.time - time) <= tolerance);
 
 describe('musical moments from stems', () => {
-  const env = envelopesFromStems({ drums: song.drums, bass: song.bass, other: song.other });
+  const env = envelopesFromStems({ drums: song.drums, bass: song.bass, other: song.other, vocals: song.vocals });
   const moments = detectMoments(env, song.beats, 4);
 
-  it('finds the drums and the bass coming in', () => {
+  it('finds the drums, the bass and the vocals coming in', () => {
     expect(near(moments, 'entry', 4 * BAR)).toBe(true);
     expect(near(moments, 'entry', 6 * BAR)).toBe(true);
+    // The voice comes in while the band plays.
+    expect(near(moments, 'entry', 8 * BAR + 0.04, 0.05)).toBe(true);
   });
   it('finds the stop and the return into the drop', () => {
     expect(near(moments, 'stop', 15 * BAR + 2 * BEAT)).toBe(true);
@@ -23,11 +25,21 @@ describe('musical moments from stems', () => {
     expect(near(moments, 'double-time', 14 * BAR, BAR / 2)).toBe(true);
     expect(near(moments, 'double-time', 15 * BAR, BAR / 2)).toBe(true);
   });
-  it('finds the fill', () => {
-    expect(near(moments, 'fill', 11 * BAR, BAR)).toBe(true);
+  it('finds the snare roll into bar 12, where it starts', () => {
+    expect(near(moments, 'roll', 11 * BAR + BEAT, 0.05)).toBe(true);
+  });
+  it('places entries on the attack, not on the grid', () => {
+    // The singer comes in 40 ms after the beat.
+    const vocals = moments.find((m) => m.kind === 'entry' && /Vocals/.test(m.label));
+    expect(vocals && Math.abs(vocals.time - (8 * BAR + 0.04))).toBeLessThan(0.03);
+  });
+  it('names the kick on the drum entry and the crash on the drop', () => {
+    expect(moments.find((m) => m.kind === 'entry' && Math.abs(m.time - 4 * BAR) < 0.05)?.label).toBe('Drums in · Kick');
+    expect(moments.find((m) => Math.abs(m.time - 16 * BAR) < 0.05)?.label).toBe('Back in · Crash');
+    expect(moments.filter((m) => m.kind === 'crash')).toHaveLength(0);
   });
   it('finds the key change', () => {
-    expect(moments.some((m) => m.kind === 'key-change' && Math.abs(m.time - 24 * BAR) <= BAR && /C → D/.test(m.label))).toBe(true);
+    expect(moments.some((m) => m.kind === 'key-change' && Math.abs(m.time - 24 * BAR) < 0.05 && /C → D/.test(m.label))).toBe(true);
   });
   it('does not flood the song', () => {
     expect(moments.length).toBeLessThanOrEqual(10);

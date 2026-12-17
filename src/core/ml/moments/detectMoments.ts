@@ -6,10 +6,10 @@
 // Level 1 moments are the big ones and always shown; level 2 ones are finer and shown from a
 // medium sensitivity up.
 
-import { ENVELOPE_LATENCY, type SourceEnvelopes, type SourceName } from './sourceEnvelopes';
+import { ENVELOPE_LATENCY, type SourceEnvelope, type SourceEnvelopes, type SourceName } from './sourceEnvelopes';
 
-export type MomentKind = 'entry' | 'stop' | 'return' | 'double-time' | 'half-time' | 'fill' | 'pattern' | 'key-change';
-export type MomentSource = 'drums' | 'bass' | 'melody' | 'band';
+export type MomentKind = 'entry' | 'stop' | 'return' | 'double-time' | 'half-time' | 'fill' | 'pattern' | 'key-change' | 'crash' | 'roll';
+export type MomentSource = 'drums' | 'bass' | 'melody' | 'vocals' | 'band';
 
 export interface SongMoment {
   time: number;
@@ -23,7 +23,7 @@ export interface SongMoment {
 }
 
 const SLOTS = 4; // sixteenth notes per beat
-const PART_NAME: Record<MomentSource, string> = { drums: 'Drums', bass: 'Bass', melody: 'Melody', band: 'Band' };
+const PART_NAME: Record<MomentSource, string> = { drums: 'Drums', bass: 'Bass', melody: 'Melody', vocals: 'Vocals', band: 'Band' };
 
 function percentile(values: ArrayLike<number>, p: number): number {
   const sorted = Array.from(values).filter((v) => Number.isFinite(v)).sort((a, b) => a - b);
@@ -85,7 +85,114 @@ const SILENT = 0.06;
 const ACTIVE = 0.15;
 
 /** A part comes in after at least two bars of silence (or at the start) and keeps playing. */
-function entries(part: PartGrid, source: MomentSource, beats: number[], bpb: number, level: 1 | 2): SongMoment[] {
+/**
+ * Where a sound really starts near `t`: the grid puts it on the nearest sixteenth, but the attack in
+ * the part's own onsets can sit a little before or after (a pickup, a laid-back entry, a grid a few
+ * milliseconds off). Picks the first frame that reaches half of the strongest onset in the window.
+ */
+export function exactOnset(source: SourceEnvelope | undefined, fps: number, t: number, before: number, after: number): number {
+  if (!source) return t;
+  const frames = source.flux.length;
+  const lo = Math.max(1, Math.floor((t - before - ENVELOPE_LATENCY) * fps));
+  const hi = Math.min(frames - 1, Math.ceil((t + after - ENVELOPE_LATENCY) * fps));
+  if (hi <= lo) return t;
+  let peak = 0;
+  for (let f = lo; f <= hi; f++) peak = Math.max(peak, source.flux[f]);
+  if (peak <= 1e-6) return t;
+  for (let f = lo; f <= hi; f++) if (source.flux[f] >= 0.5 * peak) return Math.max(0, f / fps + ENVELOPE_LATENCY);
+  return t;
+}
+
+/** A crash: a loud cymbal hit that keeps ringing (a hi-hat dies away within a tenth of a second). */
+export function isCrashAt(cymbals: SourceEnvelope, fps: number, t: number): boolean {
+  const f0 = Math.max(0, Math.round((t - ENVELOPE_LATENCY) * fps));
+  const n = cymbals.rms.length;
+  let hit = 0;
+  for (let f = f0; f <= Math.min(n - 1, f0 + 4); f++) hit = Math.max(hit, cymbals.rms[f]);
+  if (hit <= 1e-6) return false;
+  // 0.3 to 0.8 s after the hit.
+  const a = Math.min(n, f0 + Math.round(0.3 * fps));
+  const b = Math.min(n, f0 + Math.round(0.8 * fps));
+  if (b - a < 3) return false;
+  // It rings without dipping: quick hits (a roll, hats) leave gaps between them.
+  const ring = Array.from(cymbals.rms.subarray(a, b)).sort((x, y) => x - y);
+  return ring[Math.floor(ring.length * 0.2)] >= 0.3 * hit;
+}
+
+/** Which piece of the kit plays at `t`: the band with the strongest onset there. */
+function drumPieceAt(env: SourceEnvelopes, t: number): string | null {
+  let best: string | null = null;
+  let bestFlux = 0.4;
+  for (const name of ['kick', 'snare', 'cymbals'] as const) {
+    const src = env.sources[name];
+    if (!src) continue;
+    const f0 = Math.round((t - ENVELOPE_LATENCY) * env.fps);
+    let peak = 0;
+    for (let f = Math.max(0, f0 - 2); f <= Math.min(src.flux.length - 1, f0 + 3); f++) peak = Math.max(peak, src.flux[f]);
+    if (peak > bestFlux) { bestFlux = peak; best = name; }
+  }
+  if (best === 'cymbals') return env.sources.cymbals && isCrashAt(env.sources.cymbals, env.fps, t) ? 'crash' : 'hi-hat';
+  return best;
+}
+
+/** Crashes: loud, ringing cymbal hits. One that opens a phrase (no crash in the two bars before) is a level 1 moment. */
+function crashes(env: SourceEnvelopes, beats: number[], bpb: number, firstBar: number): SongMoment[] {
+  const cym = env.sources.cymbals;
+  if (!cym || !env.separated) return [];
+  const loud = percentile(cym.rms, 97);
+  if (loud <= 1e-6) return [];
+  const out: SongMoment[] = [];
+  const bar = beats.length > bpb ? (beats[beats.length - 1] - beats[0]) / ((beats.length - 1) / bpb) : 2;
+  const downbeats = beats.filter((_, i) => i >= firstBar && (i - firstBar) % bpb === 0);
+  let last = -Infinity;
+  for (let f = 1; f < cym.flux.length - 1; f++) {
+    if (cym.flux[f] < 0.7 || cym.flux[f] < cym.flux[f - 1] || cym.flux[f] < cym.flux[f + 1]) continue;
+    const t = f / env.fps + ENVELOPE_LATENCY;
+    if (t - last < 0.5) continue;
+    let hit = 0;
+    for (let k = f; k <= Math.min(cym.rms.length - 1, f + 4); k++) hit = Math.max(hit, cym.rms[k]);
+    if (hit < 0.6 * loud || !isCrashAt(cym, env.fps, t)) continue;
+    const onDownbeat = downbeats.some((d) => Math.abs(d - t) < 0.12);
+    const opens = t - last > 2 * bar;
+    last = t;
+    out.push({ time: t, kind: 'crash', source: 'drums', level: onDownbeat && opens ? 1 : 2, label: 'Crash', strength: Math.min(1, hit / loud),
+      reason: onDownbeat ? 'A crash cymbal on the downbeat.' : 'A crash cymbal.' });
+  }
+  return out;
+}
+
+/**
+ * Snare rolls: snare hits on almost every sixteenth (or faster) for at least two beats, leading into
+ * a downbeat. A roll of a bar or more, or one getting louder, is a level 1 moment ("Snare roll").
+ */
+function rolls(env: SourceEnvelopes, beats: number[], bpb: number, firstBar: number): SongMoment[] {
+  const snare = partOnGrid(env, 'snare', beats);
+  if (!snare?.present || !env.separated) return [];
+  const out: SongMoment[] = [];
+  const busy = (i: number) => snare.hits.slice(i * SLOTS, (i + 1) * SLOTS).filter(Boolean).length >= SLOTS - 1 && snare.activity[i] > 0.2;
+  let i = 0;
+  while (i < beats.length) {
+    if (!busy(i)) { i++; continue; }
+    let j = i;
+    while (j + 1 < beats.length && busy(j + 1)) j++;
+    const length = j - i + 1;
+    const end = j + 1; // the beat the roll leads into
+    const intoDownbeat = end < beats.length && (end - firstBar) % bpb === 0;
+    if (length >= 2 && intoDownbeat) {
+      const levels = snare.activity.slice(i, j + 1);
+      const rising = levels.length >= 2 && levels[levels.length - 1] > levels[0] * 1.25;
+      const big = length >= bpb || rising;
+      const time = exactOnset(env.sources.snare, env.fps, beats[i], period(beats, i) / SLOTS, period(beats, i) / SLOTS);
+      out.push({ time, kind: 'roll', source: 'drums', level: big ? 1 : 2, label: 'Snare roll', strength: Math.min(1, 0.5 + length / (2 * bpb)),
+        reason: `The snare rolls for ${length} beats${rising ? ', getting louder,' : ''} into the next bar.` });
+    }
+    i = j + 1;
+  }
+  return out;
+}
+
+function entries(part: PartGrid, source: MomentSource, beats: number[], bpb: number, level: 1 | 2, env?: SourceEnvelopes, name?: SourceName): SongMoment[] {
+
   const out: SongMoment[] = [];
   let quiet = 2 * bpb; // the song start counts as silence
   for (let i = 0; i < beats.length; i++) {
@@ -102,7 +209,11 @@ function entries(part: PartGrid, source: MomentSource, beats: number[], bpb: num
         for (let s = Math.max(0, first * SLOTS - 2); s < first * SLOTS + SLOTS; s++) {
           if (part.hits[s]) { time = slotTime(beats, s); break; }
         }
-        out.push({ time, kind: 'entry', source, level, label: `${PART_NAME[source]} in`, strength: Math.min(1, mean(next)),
+        // From the sixteenth on the grid to the attack itself.
+        const slot = period(beats, first) / SLOTS;
+        if (env && name) time = exactOnset(env.sources[name], env.fps, time, slot * 0.75, slot * 0.75);
+        const piece = source === 'drums' && env ? drumPieceAt(env, time) : null;
+        out.push({ time, kind: 'entry', source, level, label: `${PART_NAME[source]} in${piece ? ` · ${titleCase(piece)}` : ''}`, strength: Math.min(1, mean(next)),
           reason: `${PART_NAME[source]} start${source === 'drums' ? '' : 's'} playing after ${Math.round(quiet / bpb)} bars of silence.` });
       }
     }
@@ -110,6 +221,9 @@ function entries(part: PartGrid, source: MomentSource, beats: number[], bpb: num
   }
   return out;
 }
+
+const titleCase = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
+const period = (beats: number[], i: number) => (i + 1 < beats.length ? beats[i + 1] - beats[i] : beats[i] - beats[Math.max(0, i - 1)]);
 
 function slotTime(beats: number[], slot: number): number {
   const i = Math.floor(slot / SLOTS);
@@ -313,9 +427,11 @@ export function detectMoments(env: SourceEnvelopes, beats: number[], beatsPerBar
   const mix = partOnGrid(env, 'mix', beats);
   const parts = [drums, bass, melody].filter((p): p is PartGrid => Boolean(p));
   const out: SongMoment[] = [];
-  if (drums?.present) out.push(...entries(drums, 'drums', beats, bpb, 1));
-  if (bass?.present) out.push(...entries(bass, 'bass', beats, bpb, env.separated ? 1 : 2));
-  if (melody?.present && env.separated) out.push(...entries(melody, 'melody', beats, bpb, 2));
+  const vocals = partOnGrid(env, 'vocals', beats);
+  if (drums?.present) out.push(...entries(drums, 'drums', beats, bpb, 1, env, 'drums'));
+  if (bass?.present) out.push(...entries(bass, 'bass', beats, bpb, env.separated ? 1 : 2, env, 'bass'));
+  if (melody?.present && env.separated) out.push(...entries(melody, 'melody', beats, bpb, 2, env, 'melody'));
+  if (vocals?.present) out.push(...entries(vocals, 'vocals', beats, bpb, 1, env, 'vocals'));
   const stopped = mix ? stops(mix, parts, beats, bpb, env.separated) : [];
   out.push(...stopped);
   const stopTimes = stopped.filter((m) => m.kind === 'stop').map((m) => m.time);
@@ -331,6 +447,15 @@ export function detectMoments(env: SourceEnvelopes, beats: number[], beatsPerBar
     if (melody?.present) out.push(...patternChanges(melody, 'melody', beats, bpb, firstDownbeat, []));
   }
   out.push(...keyChanges(env, beats, bpb, firstDownbeat));
+  out.push(...crashes(env, beats, bpb, firstDownbeat));
+  // A roll is a kind of fill: the roll replaces a fill found at the same place.
+  const rolled = rolls(env, beats, bpb, firstDownbeat);
+  for (const roll of rolled) {
+    const fill = out.findIndex((m) => m.kind === 'fill' && Math.abs(m.time - roll.time) < 2 * period(beats, 0) * bpb);
+    if (fill >= 0) out.splice(fill, 1);
+  }
+  out.push(...rolled);
+
   // A return right where a part enters is one moment: keep the return, mention the part.
   // Parts coming in together are one entry ("Drums + Bass in"). The song's first bar is its start, not a moment.
   const merged: SongMoment[] = [];
@@ -344,6 +469,11 @@ export function detectMoments(env: SourceEnvelopes, beats: number[], beatsPerBar
       together.reason += ` ${m.reason}`;
       continue;
     }
+    // A crash on a bigger moment names the cymbal on it ("Back in · Crash").
+    const crashed = m.kind === 'crash' ? merged.find((x) => x.kind !== 'crash' && Math.abs(x.time - m.time) < 0.15) : undefined;
+    if (crashed) { if (!/Crash/.test(crashed.label)) crashed.label += ' · Crash'; continue; }
+    const onCrash = merged.find((x) => x.kind === 'crash' && Math.abs(x.time - m.time) < 0.15);
+    if (onCrash) { Object.assign(onCrash, { ...m, label: `${m.label} · Crash`, reason: `${m.reason} ${onCrash.reason}` }); continue; }
     const twin = merged.find((x) => Math.abs(x.time - m.time) < 0.15 && x.source !== m.source && (x.kind === 'return' || m.kind === 'return'));
     if (twin && (m.kind === 'entry' || twin.kind === 'entry')) {
       if (twin.kind === 'entry') Object.assign(twin, { ...m, reason: `${m.reason} ${twin.reason}` });

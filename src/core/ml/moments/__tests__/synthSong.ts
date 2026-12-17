@@ -18,6 +18,7 @@ export class Track {
   }
   kick(t: number) { this.add(t, (i) => Math.sin(2 * Math.PI * (55 + 90 * Math.exp(-i / 300)) * i / ENVELOPE_SR) * Math.exp(-i / 1300), 0.3, 0.9); }
   snare(t: number, g = 0.5) { this.add(t, (i) => (noise() * 0.7 + Math.sin(2 * Math.PI * 190 * i / ENVELOPE_SR) * 0.3) * Math.exp(-i / 500), 0.15, g); }
+  crash(t: number) { this.add(t, (i) => noise() * Math.exp(-i / 9000), 1.5, 0.6); }
   hat(t: number) { this.add(t, (i) => noise() * Math.exp(-i / 120), 0.04, 0.35); }
   tone(t: number, hz: number, length: number, g = 0.2) {
     this.add(t, (i) => Math.sin(2 * Math.PI * hz * i / ENVELOPE_SR) * Math.min(1, i / 60, (length * ENVELOPE_SR - i) / 200), length, g);
@@ -29,12 +30,12 @@ const C_MAJOR = [[261.6, 329.6, 392], [220, 261.6, 329.6], [174.6, 220, 261.6], 
 /**
  * Bars: 0-3 pads only; 4 drums come in; 6 bass comes in; 8-10 groove; 11 drum fill; 12-13 build
  * snare in quarters, 14 eighths, 15 sixteenths for two beats then a two-beat stop; 16-23 drop
- * (groove); 24-35 same groove a whole tone up (key change).
+ * (groove, a crash on its first beat); 24-35 same groove a whole tone up (key change).
  */
 export function synthSong() {
   const bars = 36;
   const seconds = bars * BAR + 1;
-  const drums = new Track(seconds), bass = new Track(seconds), other = new Track(seconds);
+  const drums = new Track(seconds), bass = new Track(seconds), other = new Track(seconds), vocals = new Track(seconds);
   for (let b = 0; b < bars; b++) {
     const t0 = b * BAR;
     const up = b >= 24 ? Math.pow(2, 2 / 12) : 1;
@@ -63,9 +64,16 @@ export function synthSong() {
         drums.snare(t, 0.35 + 0.1 * (b - 12));
       }
     }
+    // A crash opens the drop.
+    if (b === 16) drums.crash(t0);
     const bassOn = (b >= 6 && b <= 14) || b >= 16 || (stopBar);
     if (bassOn) for (let k = 0; k < 4 && !(stopBar && k >= 2); k++) bass.tone(t0 + k * BEAT, chord[0] / 4, BEAT * 0.8, 0.4);
   }
+  // The singer comes in at bar 8, while the band plays, and again after a break at bar 16.
+  for (let b = 8; b < 24; b++) {
+    if (b >= 12 && b < 16) continue;
+    for (let k = 0; k < 4; k++) vocals.tone(b * BAR + k * BEAT + 0.04, C_MAJOR[b % 4][k % 3] * 2, BEAT * 0.9, 0.1);
+  }
   const beats = Array.from({ length: bars * 4 }, (_, i) => i * BEAT);
-  return { drums: drums.data, bass: bass.data, other: other.data, beats, seconds };
+  return { drums: drums.data, bass: bass.data, other: other.data, vocals: vocals.data, beats, seconds };
 }

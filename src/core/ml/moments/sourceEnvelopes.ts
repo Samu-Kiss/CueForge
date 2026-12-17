@@ -11,7 +11,8 @@ export const ENVELOPE_FPS = ENVELOPE_SR / HOP;
 /** Frame f describes the sound around f / fps + this (the middle of its window). */
 export const ENVELOPE_LATENCY = N_FFT / 2 / ENVELOPE_SR;
 
-export type SourceName = 'drums' | 'bass' | 'melody' | 'mix';
+/** kick, snare and cymbals are bands of the drum stem; vocals is the vocal stem on its own. */
+export type SourceName = 'drums' | 'bass' | 'melody' | 'vocals' | 'kick' | 'snare' | 'cymbals' | 'mix';
 
 export interface SourceEnvelope {
   /** RMS-like band energy per frame. */
@@ -122,7 +123,19 @@ const FULL: Band = { lo: 30, hi: 5500 };
 export function envelopesFromStems(stems: Partial<Record<'drums' | 'bass' | 'other' | 'vocals', Float32Array>>): SourceEnvelopes {
   const sources: SourceEnvelopes['sources'] = {};
   let frames = 0;
-  if (stems.drums) { const r = bandEnvelopes(stems.drums, { drums: [{ lo: 30, hi: 200 }, { lo: 200, hi: 2500 }, { lo: 2500, hi: 5500 }] }); sources.drums = r.out.drums; frames = Math.max(frames, r.frames); }
+  if (stems.drums) {
+    // The whole kit, and its pieces by band: kick (lows), snare and toms (mids), cymbals and hats (highs).
+    const r = bandEnvelopes(stems.drums, {
+      drums: [{ lo: 30, hi: 200 }, { lo: 200, hi: 2500 }, { lo: 2500, hi: 5500 }],
+      kick: [{ lo: 30, hi: 120 }],
+      snare: [{ lo: 180, hi: 2400 }],
+      cymbals: [{ lo: 2600, hi: 5500 }],
+    });
+    Object.assign(sources, { drums: r.out.drums, kick: r.out.kick, snare: r.out.snare, cymbals: r.out.cymbals });
+    frames = Math.max(frames, r.frames);
+  }
+  // The voice on its own too, so "Vocals in" shows even while the band plays.
+  if (stems.vocals) { const r = bandEnvelopes(stems.vocals, { vocals: [{ lo: 150, hi: 5000 }] }); sources.vocals = r.out.vocals; frames = Math.max(frames, r.frames); }
   if (stems.bass) { const r = bandEnvelopes(stems.bass, { bass: [{ lo: 30, hi: 400 }] }); sources.bass = r.out.bass; frames = Math.max(frames, r.frames); }
   const melodic = stems.other && stems.vocals ? sum(stems.other, stems.vocals) : stems.other ?? stems.vocals;
   if (melodic) {

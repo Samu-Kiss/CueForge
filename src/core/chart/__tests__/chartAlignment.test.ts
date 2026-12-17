@@ -58,3 +58,19 @@ describe('aligning the Goliat chart with detected sections', () => {
     expect(alignToSequence(edm, other, bar)).toBeNull();
   });
 });
+
+describe('key changes from the chart', () => {
+  it('marks the first pass of the section the chart announces the change for', () => {
+    const sequence = [
+      { name: 'Verse', kind: 'Verse', repeats: 1 },
+      { name: 'Chorus', kind: 'Chorus', repeats: 2, keyChange: 'F#' },
+      { name: 'Bridge', kind: 'Bridge', repeats: 1, keyChange: 'Ab' },
+    ];
+    const detected = [['Verse', 0, 8], ['Chorus', 8, 16], ['Chorus', 16, 24], ['Bridge', 24, 32]]
+      .map(([label, a, b]) => ({ label: label as string, start: at(a as number), end: at(b as number) }));
+    const out = alignToSequence(detected, sequence, bar)!;
+    expect(out.map((s) => [s.label, (s as { keyChange?: string }).keyChange ?? null])).toEqual([
+      ['Verse', null], ['Chorus', 'F#'], ['Chorus', null], ['Bridge', 'Ab'],
+    ]);
+  });
+});
