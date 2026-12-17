@@ -40,6 +40,8 @@ describe('trim times', () => {
     expect(parseTime('1:05.25')).toBe(65.25);
     expect(parseTime('12,5')).toBe(12.5);
     expect(parseTime('abc')).toBeNull();
+    expect(formatTime(65.253)).toBe('1:05.253');
+    expect(formatTime(59.9999)).toBe('1:00.00');
     expect(formatTime(65.25)).toBe('1:05.25');
   });
 });

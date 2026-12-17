@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Grid3x3, Magnet, Maximize2, Minus, Pause, Play, Plus, SkipBack, Timer, ZoomIn } from 'lucide-react';
+import { Keyboard, Scissors, Grid3x3, Magnet, Maximize2, Minus, Pause, Play, Plus, SkipBack, Timer, ZoomIn } from 'lucide-react';
 import type { BeatGridPoint } from '../../types/cueforge';
 import type { TimeSignature } from '../../core/metronome';
 import type { TimelineViewport } from '../../core/timelineNavigation';
@@ -50,6 +50,10 @@ export interface DawToolbarProps {
   isPlaying: boolean;
   metronomeEnabled: boolean;
   onAddCue: () => void;
+  onShortcuts: () => void;
+  onToggleTrim: () => void;
+  trimOpen: boolean;
+  canTrim: boolean;
   onFit: () => void;
   onReturn: () => void;
   onTogglePlay: () => void;
@@ -66,9 +70,9 @@ export interface DawToolbarProps {
 }
 
 const SNAP_OPTIONS: { value: SnapMode; label: string; hint: string }[] = [
-  { value: 'off', label: 'Off', hint: 'Cues move freely' },
-  { value: 'beat', label: 'Beat', hint: 'Dragged cues land on the nearest beat' },
-  { value: 'bar', label: 'Bar', hint: 'Dragged cues land on the nearest bar' },
+  { value: 'off', label: 'Off', hint: 'Playhead and cues move freely' },
+  { value: 'beat', label: 'Beat', hint: 'Playhead and dragged cues land on the nearest beat' },
+  { value: 'bar', label: 'Bar', hint: 'Playhead and dragged cues land on the nearest bar' },
 ];
 
 /** Everything that drives the timeline, in one row right above the ruler. */
@@ -90,6 +94,11 @@ export function DawToolbar(props: DawToolbarProps) {
       <div className="daw-group">
         <button type="button" className="daw-btn is-accent" onClick={props.onAddCue} title="Add a cue at the playhead (M)">
           <Plus size={14} aria-hidden="true" />Add cue
+        </button>
+        <button type="button" className="daw-btn" aria-expanded={props.trimOpen}
+          title={props.canTrim ? 'Trim the start and end of the song' : 'Import audio to trim the song'}
+          disabled={!props.canTrim} onClick={props.onToggleTrim}>
+          <Scissors size={14} aria-hidden="true" />Trim
         </button>
       </div>
 
@@ -135,6 +144,11 @@ export function DawToolbar(props: DawToolbarProps) {
         </button>
         <button type="button" className="daw-btn" onClick={props.onFit} title="Show the whole song (0)" disabled={viewport.zoomFactor <= 1.001}>
           <Maximize2 size={13} aria-hidden="true" />Fit
+        </button>
+      </div>
+      <div className="daw-group">
+        <button type="button" className="daw-btn" onClick={props.onShortcuts} title="Keyboard shortcuts (?)" aria-haspopup="dialog">
+          <Keyboard size={15} aria-hidden="true"/>Shortcuts
         </button>
       </div>
     </div>

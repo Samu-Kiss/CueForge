@@ -11,6 +11,7 @@ import {
   nudgeMarkerTimestamp,
   panViewport,
   shouldIgnoreGlobalShortcut,
+  snapPlayhead,
   snapTimeToBeatGrid,
   timeToViewportPercent,
   viewportRatioToTime,
@@ -267,6 +268,17 @@ describe('Interactive Timeline UX: Zoom/Pan, Marker Dragging, Snap-to-Beat-Grid 
     expect(viewportRatioToTime(0.5, vp, 120)).toBe(60);
     expect(viewportRatioToTime(-0.5, vp, 120)).toBe(45);
     expect(viewportRatioToTime(1.5, vp, 120)).toBe(75);
+  });
+
+  it('snaps the playhead to a beat or downbeat even between distant grid points', () => {
+    const grid = generateBeatGrid(30, 120, 0);
+    expect(snapPlayhead(10.23, grid, 'beat', 30)).toBeCloseTo(10);
+    expect(snapPlayhead(10.74, grid, 'beat', 30)).toBeCloseTo(10.5);
+    expect(snapPlayhead(10.74, grid, 'bar', 30)).toBeCloseTo(10);
+    expect(snapPlayhead(11.23, grid, 'bar', 30)).toBeCloseTo(12);
+    expect(snapPlayhead(10.74, grid, 'bar', 30, true)).toBeCloseTo(10.74);
+    expect(snapPlayhead(10.74, grid, 'off', 30)).toBeCloseTo(10.74);
+    expect(snapPlayhead(10.74, [], 'beat', 30)).toBeCloseTo(10.74);
   });
 
   it('snaps dragged marker timestamps to the nearest BeatGridPoint when enabled without auto-exporting grid points', () => {

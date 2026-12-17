@@ -1,5 +1,8 @@
+import { TrimPanel, useTrimRange } from './components/tabs/TrimPanel';
+import { instrumentalSections } from './core/ml/detail';
+import { cueHistory, editCues, stepCues, isSectionCue, sectionsFromCues } from './core/cueHistory';
 import { detailFromBuffer, WaveformDetail } from './core/waveformDetail';
-import { applyFeedback, clearFeedback, readFeedback, recordFeedback, type Verdict } from './core/ml/feedback';
+import { clearFeedback, type Verdict } from './core/ml/feedback';
 import { sliceAudioBuffer, trimBeatGrid, trimCandidates, trimMarkers, trimSections, wavFromChannels, type TrimRange } from './core/audioTrim';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -9,7 +12,7 @@ import {
   MarkerCategory,
 } from './types/cueforge';
 import { analyzeStructure, AnalysisMode } from './core/structureAnalysis';
-import { analyzeStem, removeReviewedCandidates } from './core/stemAnalysis';
+import { removeReviewedCandidates } from './core/stemAnalysis';
 import { ProjectSnapshot, ProjectSummary, packStem, unpackStem, saveLibraryProject, readLibraryProject, listLibraryProjects, exportProjectArchive, importProjectArchive, deleteLibraryProject, renameLibraryProject, duplicateLibraryProject } from './core/projectLibrary';
 import { compileShow } from './core/compiler';
 import { validateCompiledShow } from './core/validator';
@@ -47,10 +50,8 @@ import {
   StemType,
 } from './core/stemManager';
 import {
-  analyzeAudioMultiBand,
   promoteCandidateToMarker,
   TransientCandidate,
-  FrequencyBand,
 } from './core/multiBandAnalysis';
 import {
   getSecondsPerBeat,
@@ -87,7 +88,6 @@ import {
   withSensitivity,
 } from './core/ml/musicAnalysisClient';
 import { AnalysisProgressOverlay, AnalysisRunState } from './components/analysis/AnalysisProgressOverlay';
-import { curateAccents } from './core/accentCuration';
 import { sectionKey, SuggestionLayer, TimelineSection } from './components/timeline/SuggestionLayer';
 import {
   TimelineViewport,
@@ -150,9 +150,12 @@ export function App() {
   const latestProject = useRef<ProjectSnapshot>();
   const projectEpoch = useRef(0);
 
-  const [markers, setMarkers] = useState<Marker[]>(
-    () => initialSavedProject?.markers ?? defaultDemo.markers
-  );
+  useEffect(() => { clearFeedback(); }, []);
+  const [history, setHistory] = useState(() => cueHistory(initialSavedProject?.markers ?? defaultDemo.markers));
+  const markers = history.current;
+  const setMarkers = useCallback((update: React.SetStateAction<Marker[]>) => {
+    setHistory(h => editCues(h, update));
+  }, []);
   const [beatGrid, setBeatGrid] = useState<BeatGridPoint[]>(
     () => initialSavedProject?.beatGrid ?? defaultDemo.beatGrid
   );
@@ -178,16 +181,15 @@ export function App() {
   const [focusedMarkerId, setFocusedMarkerId] = useState<string | null>(null);
   const focusedMarkerIdRef = useRef<string | null>(null);
   focusedMarkerIdRef.current = focusedMarkerId;
+  const [trimOpen, setTrimOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
 
   // Multi-band analysis transient candidate review shelf
   const [stagedCandidates, setStagedCandidates] = useState<TransientCandidate[]>([]);
-  const [bandFilter, setBandFilter] = useState<FrequencyBand | 'all'>('all');
-  const [sourceFilter, setSourceFilter] = useState('all');
   const [isAnalyzingStems, setIsAnalyzingStems] = useState(false);
   const [analysisMessage, setAnalysisMessage] = useState('');
   const reviewedCandidateIds = useRef(new Set<string>());
-  const [analysisMode, setAnalysisMode] = useState<AnalysisMode>('structure');
+  const analysisMode: AnalysisMode = 'structure';
   const [analysisSensitivity, setAnalysisSensitivity] = useState<number>(0.5);
   // Latest beat/structure model result for the loaded song (not for stems).
   const songAnalysisRef = useRef<SongAnalysis | null>(null);
@@ -243,6 +245,7 @@ export function App() {
   // Audio playback / playhead transport. The live position lives in playheadStore (outside
   // React state) and the audio runs in PlaybackEngine on the AudioContext clock.
   const playheadStore = useMemo(() => createPlayheadStore(0), []);
+  const stopPreview = useRef<(() => void) | null>(null);
   const engine = useMemo(() => new PlaybackEngine(metronomeRef.current), []);
   useEffect(() => () => engine.dispose(), [engine]);
   const [masterBuffer, setMasterBuffer] = useState<AudioBuffer | null>(null);
@@ -525,6 +528,7 @@ export function App() {
   const seekPlayheadTo = useCallback(
     (targetSeconds: number, ensureVisible: boolean = false) => {
       cancelCountIn();
+      stopPreview.current?.();
       const clamped = clampMarkerTime(targetSeconds, config.songDurationSeconds);
       engine.seek(clamped);
       playheadStore.set(clamped);
@@ -581,6 +585,7 @@ export function App() {
 
   // Transport Play/Pause toggle with Pre-Roll Count-In support
   const handleTogglePlay = useCallback(() => {
+    if (stopPreview.current) { stopPreview.current(); return; }
     if (isPlaying || countInState?.active) {
       cancelCountIn();
       playheadStore.set(engine.pause());
@@ -632,11 +637,22 @@ export function App() {
   useEffect(() => {
     const handleGlobalKeyDown = (e: KeyboardEvent) => {
       const mod = e.ctrlKey || e.metaKey;
-      const modShortcut = mod && !e.altKey && !e.shiftKey && (e.key.toLowerCase() === 'z' || e.key.toLowerCase() === 'a');
+      const modShortcut = mod && !e.altKey && ['a', 'z', 'y'].includes(e.key.toLowerCase());
       if (showHome || !editorOpen || projectBusy || !projectReady || (mod && !modShortcut) || e.altKey) return;
       // The section menu on the timeline is a popover: Space still plays (and closes it) instead of pressing its first name.
       const popover = document.querySelector('dialog[open], [role="dialog"], [role="alertdialog"], [role="menu"]');
       if (popover && !(e.code === 'Space' && popover.classList.contains('section-menu'))) return;
+      const control = e.target as HTMLInputElement | null;
+      if (modShortcut && !e.repeat && !control?.isContentEditable &&
+          !control?.closest?.('textarea, select, input:not([type=range]):not([type=radio]):not([type=checkbox])')) {
+        e.preventDefault();
+        if (e.key.toLowerCase() === 'a') setSelectedMarkerIds(new Set(markers.map(m => m.id)));
+        else {
+          setHistory(h => stepCues(h, e.shiftKey || e.key.toLowerCase() === 'y'));
+          setLastDeleted(null);
+        }
+        return;
+      }
       if (
         shouldIgnoreGlobalShortcut(
           e.target as HTMLElement | null,
@@ -700,12 +716,6 @@ export function App() {
       } else if ((key === 'Delete' || key === 'Backspace') && focusedMarkerIdRef.current) {
         e.preventDefault();
         deleteMarkers(new Set([focusedMarkerIdRef.current]));
-      } else if ((e.ctrlKey || e.metaKey) && key.toLowerCase() === 'z' && !e.shiftKey) {
-        e.preventDefault();
-        undoDelete();
-      } else if ((e.ctrlKey || e.metaKey) && key.toLowerCase() === 'a') {
-        e.preventDefault();
-        setSelectedMarkerIds(new Set(markers.map((m) => m.id)));
       } else if (key === 'Escape' && selectedMarkerIds.size > 0) {
         setSelectedMarkerIds(new Set());
       } else if (key === '?') {
@@ -888,16 +898,9 @@ export function App() {
       setMasterDetail(detailFromBuffer(decoded));
       setBeatGrid(analysis.beatGrid);
       setBpm(analysis.estimatedBpm);
-      setMarkers([]);
+      setHistory(cueHistory([]));
 
-      // Perform multi-band transient extraction for the Candidate Review Shelf
-      const multiBand = analyzeAudioMultiBand(
-        decoded.getChannelData(0),
-        decoded.sampleRate,
-        { sensitivity: analysisSensitivity }
-      );
-      // Structure suggestions come from the models (with a basic fallback if they fail).
-      setStagedCandidates(analysisMode === 'structure' ? [] : curateAccents(multiBand.allCandidates, decoded.duration, analysisSensitivity));
+      setStagedCandidates([]);
       songAnalysisRef.current = null;
       appliedAnalysisRef.current = null;
       sectionNamesRef.current.clear();
@@ -969,7 +972,6 @@ export function App() {
 
         const stemId = crypto.randomUUID();
         const stemName = defaultStemName(stemType, file.name, [...current.stems, ...newStems].map((s) => s.name));
-        const stemCandidates = analysisMode === 'accents' ? analyzeStem({ id: stemId, name: stemName, stemType, audioBuffer: decoded }, analysisSensitivity) : [];
 
         newStems.push({
           id: stemId,
@@ -983,7 +985,7 @@ export function App() {
           muted: false,
           solo: false,
           color: STEM_COLORS[stemType],
-          candidates: stemCandidates,
+          candidates: [],
         });
       } catch (err) {
         console.error(`Failed to decode stem file ${file.name}:`, err);
@@ -1068,19 +1070,19 @@ export function App() {
   );
 
   /** Learned from what the user confirms and dismisses: kinds held back from this analysis. */
-  const [learnedHidden, setLearnedHidden] = useState<{ key: string; name: string; count: number }[]>([]);
 
   /** Take suggestions off the list; one confirmed or dismissed by hand also teaches CueForge. */
-  const removeCandidates = (ids: Set<string>, verdict?: Verdict) => {
-    if (verdict) recordFeedback(stagedCandidates.filter((c) => ids.has(c.id)), verdict);
+  const removeCandidates = (ids: Set<string>, _verdict?: Verdict) => {
     ids.forEach((id) => reviewedCandidateIds.current.add(id));
     setStagedCandidates((prev) => prev.filter((candidate) => !ids.has(candidate.id)));
     setStems((prev) => removeReviewedCandidates(prev, ids));
   };
 
   function stemInputs(list: AudioStem[]): StemInput[] {
-    return list.filter((stem) => stem.audioBuffer).map((stem) => ({
+    const hasParts = ['bass', 'drums'].every(role => list.some(s => s.audioBuffer && s.stemType === role));
+    return list.filter(stem => stem.audioBuffer && !(hasParts && /(?:^|[-_ ])instrumental\.\w+$/i.test(stem.fileName ?? ''))).map((stem) => ({
       type: stem.stemType,
+      name: stem.fileName ?? stem.name,
       sampleRate: stem.audioBuffer!.sampleRate,
       channels: Array.from({ length: stem.audioBuffer!.numberOfChannels }, (_, i) => stem.audioBuffer!.getChannelData(i)),
     }));
@@ -1199,44 +1201,59 @@ export function App() {
     else setAnalysisMessage(`Sections named from the chart (${chart.title ?? source}). The audio still sets where they start; rename any on the timeline.`);
   }
 
+  function changeDetail(value: React.SetStateAction<number>) {
+    const detail = typeof value === 'function' ? value(analysisSensitivity) : value;
+    setAnalysisSensitivity(detail);
+    if (analysisMode !== 'structure') return;
+    const cached = appliedAnalysisRef.current;
+    if (!cached) {
+      setAnalysisMessage('Analyze the song once to preview detail changes.');
+      return;
+    }
+    const next = toStructureCandidates(withSensitivity(cached, detail), detail)
+      .filter(c => !c.id.startsWith('ml:section:') && !reviewedCandidateIds.current.has(c.id)
+        && !markers.some(m => m.origin === 'analysis' && m.label === c.suggestedLabel && Math.abs(m.timestampSeconds - c.timestampSeconds) < 0.1));
+    setStagedCandidates(next);
+    setAnalysisMessage(next.length + ' suggestions at ' + (1 + Math.round(detail * 4)) + ' / 5 detail');
+  }
+
   /** Show the model result: real beat grid, tempo and meter; section suggestions in structure mode. */
   function applySongAnalysis(base: SongAnalysis, mode: AnalysisMode, stemList: AudioStem[] = []) {
     const tuned = withSensitivity(base, analysisSensitivity);
     const refined = stemList.length ? refineWithStems(tuned, stemInputs(stemList), analysisSensitivity) : tuned;
-    const analysis = withSectionNames(withChart(refined));
+    const analysis = withSectionNames(instrumentalSections(withChart(refined)));
     appliedAnalysisRef.current = analysis;
     setBeatGrid(toBeatGridPoints(analysis));
     if (analysis.bpm > 0) setBpm(Math.round(analysis.bpm * 10) / 10);
     setTimeSignature({ beats: analysis.beatsPerBar, unit: 4 });
     setSongSections(analysis.sections);
     if (mode !== 'structure') return;
-    const all = toStructureCandidates(analysis, analysisSensitivity).filter((candidate) => !reviewedCandidateIds.current.has(candidate.id));
+    const all = toStructureCandidates(analysis, analysisSensitivity);
     // Every section gets its cue straight away; drops, builds and the like stay as suggestions to review.
     const sectionCues = all.filter((c) => c.id.startsWith('ml:section:'));
-    // Kinds the user keeps dismissing are not suggested any more (see the Analyze tab to bring them back).
-    const learned = applyFeedback(all.filter((c) => !c.id.startsWith('ml:section:')), readFeedback());
-    const candidates = learned.kept;
-    setLearnedHidden(learned.hidden);
+    const pendingSections = sectionCues.filter(c => !reviewedCandidateIds.current.has(c.id));
+    const candidates = all.filter(c => !c.id.startsWith('ml:section:') && !reviewedCandidateIds.current.has(c.id)
+      && !markers.some(m => m.origin === 'analysis' && m.label === c.suggestedLabel && Math.abs(m.timestampSeconds - c.timestampSeconds) < 0.1));
     sectionCues.forEach((c) => reviewedCandidateIds.current.add(c.id));
     if (sectionCues.length) {
       setMarkers((prev) => {
         // Section cues made by an earlier analysis follow the section's current name (e.g. after adding a chart).
         prev = prev.map((m) => {
-          if (m.origin !== 'analysis') return m;
+          if (!isSectionCue(m)) return m;
           const cue = sectionCues.find((c) => Math.abs(m.timestampSeconds - c.timestampSeconds) < 0.1);
           const label = cue?.suggestedLabel.replace(/ \(suggested\)$/, '');
-          return label && label !== m.label ? { ...m, label } : m;
+          const timestampSeconds = cue?.openingKick ? cue.timestampSeconds : m.timestampSeconds;
+          return label && (label !== m.label || timestampSeconds !== m.timestampSeconds) ? { ...m, label, timestampSeconds } : m;
         });
-        const fresh = sectionCues
-          .filter((c) => !prev.some((m) => Math.abs(m.timestampSeconds - c.timestampSeconds) < 0.1))
+        const fresh = pendingSections
+          .filter((c) => !prev.some(m => Math.abs(m.timestampSeconds - c.timestampSeconds) < 0.1 || (isSectionCue(m) && m.label === c.suggestedLabel.replace(/ \(suggested\)$/, '') && Math.abs(m.timestampSeconds - c.timestampSeconds) < 0.35)))
           .map((c) => promoteCandidateToMarker(c, c.suggestedLabel.replace(/ \(suggested\)$/, '')));
         return fresh.length ? [...prev, ...fresh].sort((x, y) => x.timestampSeconds - y.timestampSeconds) : prev;
       });
     }
     setStagedCandidates(candidates);
-    setSourceFilter('all'); setBandFilter('all');
     const source = stemList.length ? ` · refined with ${stemList.length} stems` : '';
-    setAnalysisMessage(`${sectionCues.length} section cues added, ${candidates.length} suggestions · ${analysis.bpm.toFixed(1)} BPM, ${analysis.beatsPerBar}/4${source}. Confirm ✓ or dismiss ✕ each one here or on the timeline; only confirmed cues are exported.`);
+    setAnalysisMessage(`${sectionCues.length} section cues detected, ${candidates.length} suggestions · ${analysis.bpm.toFixed(1)} BPM, ${analysis.beatsPerBar}/4${source}. Confirm ✓ or dismiss ✕ each one here or on the timeline; only confirmed cues are exported.`);
   }
 
   async function runModelAnalysis(buffer: AudioBuffer, epoch: number, mode: AnalysisMode, stemList: AudioStem[], source: string) {
@@ -1325,17 +1342,14 @@ export function App() {
 
   function publishAnalysis(inputs: AudioStem[], mode: AnalysisMode, masterOnly = false) {
     const pending = (candidate: TransientCandidate) => !reviewedCandidateIds.current.has(candidate.id);
-    const updated = inputs.map((stem) => ({ ...stem, candidates: mode === 'accents' ? analyzeStem(stem, analysisSensitivity).filter(pending) : [] }));
+    const updated = inputs.map(stem => ({ ...stem, candidates: [] }));
     // With stems in structure mode the models produce the suggestions (see runStemModelAnalysis).
     const viaModels = mode === 'structure' && !masterOnly && inputs.length > 0 && typeof AudioBuffer !== 'undefined';
     const candidates = viaModels ? []
-      : mode === 'structure'
-      ? analyzeStructure(inputs, { bpm, beats: timeSignature.beats, unit: timeSignature.unit, sensitivity: analysisSensitivity }).filter(pending)
-      : curateAccents(updated.flatMap((stem) => stem.candidates), Math.max(config.songDurationSeconds, ...inputs.map((stem) => stem.durationSeconds)), analysisSensitivity, beatGrid.map((b) => b.timestampSeconds));
+      : analyzeStructure(inputs, { bpm, beats: timeSignature.beats, unit: timeSignature.unit, sensitivity: analysisSensitivity }).filter(pending);
     if (!masterOnly) setStems(updated);
     setStagedCandidates(candidates.sort((a, b) => a.timestampSeconds - b.timestampSeconds));
-    setSourceFilter('all'); setBandFilter('all');
-    setAnalysisMessage(candidates.length + (mode === 'structure' ? ' section suggestions · confirmed markers unchanged' : ' accent suggestions · confirmed markers unchanged'));
+    setAnalysisMessage(candidates.length + ' suggestions');
     // Quick stem-only suggestions show first; the model-based ones replace them when ready.
     if (viaModels) void runStemModelAnalysis(inputs);
   }
@@ -1374,7 +1388,6 @@ export function App() {
     (stemId: string) => {
       setStagedCandidates((prev) => prev.filter((c) => c.sourceStemId !== stemId && c.eventKind !== 'section'));
       setAnalysisMessage('Sources changed. Analyze again to update section suggestions.');
-      setSourceFilter((prev) => prev === stemId ? "all" : prev);
       setStems((prev) => {
         const next = prev.filter((s) => s.id !== stemId);
         if (next.length > 0) {
@@ -1385,18 +1398,6 @@ export function App() {
     },
     [rebuildCompositeFromStems]
   );
-
-  const handlePromoteStemCandidates = (stemId: string) => {
-    const candidates = stems.find((stem) => stem.id === stemId)?.candidates ?? [];
-    setMarkers((prev) => [...prev, ...candidates.map((candidate) => promoteCandidateToMarker(candidate))]);
-    removeCandidates(new Set(candidates.map((candidate) => candidate.id)));
-  };
-
-  const handlePromoteAllStemCandidates = () => {
-    const candidates = stems.flatMap((stem) => stem.candidates);
-    setMarkers((prev) => [...prev, ...candidates.map((candidate) => promoteCandidateToMarker(candidate))]);
-    removeCandidates(new Set(candidates.map((candidate) => candidate.id)));
-  };
 
   const handleDawFileImport = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -1476,7 +1477,10 @@ export function App() {
   const [trimMessage, setTrimMessage] = useState('');
 
   /** Cut the song (mix and stems) to `range`; cues, grid, sections and suggestions move with it. */
+  const trimEditor = useTrimRange(config.songDurationSeconds, projectId, trimOpen);
+  const hasTrimAudio = Boolean(masterBuffer || stems.some(s=>s.audioBuffer));
   function trimSong(range: TrimRange) {
+    stopPreview.current?.();
     const end = Math.min(range.end, config.songDurationSeconds);
     const start = Math.max(0, Math.min(range.start, end));
     if (end - start < 1) { setTrimMessage('The part to keep must be at least one second long.'); return; }
@@ -1518,6 +1522,7 @@ export function App() {
   }
 
   function undoTrim() {
+    stopPreview.current?.();
     const before = trimUndoRef.current;
     if (!before) return;
     setIsPlaying(false);
@@ -1540,16 +1545,6 @@ export function App() {
     trimUndoRef.current = null;
     setCanUndoTrim(false);
     setTrimMessage('Cut undone.');
-  }
-
-  /** Forget what was learned and show every kind of suggestion again. */
-  function forgetLearned() {
-    clearFeedback();
-    setLearnedHidden([]);
-    const analysis = songAnalysisRef.current;
-    if (!analysis) return;
-    if (songAnalysisSourceRef.current.startsWith('stems:')) publishAnalysis(stems, 'structure');
-    else applySongAnalysis(analysis, 'structure');
   }
 
   const handleOpenDemo = () => runProjectAction(() => switchToProject(demoProject()));
@@ -1829,7 +1824,7 @@ export function App() {
     setTrimMessage('');
     songChartRef.current = snapshot.songChart ?? null;
     setSongChart(snapshot.songChart ?? null);
-    setSongSections([]);
+    setSongSections(snapshot.sections ?? sectionsFromCues(snapshot.project.markers, snapshot.project.config.songDurationSeconds));
     setAnalysisRun(null);
     cancelCountIn();
     setIsPlaying(false);
@@ -1839,22 +1834,23 @@ export function App() {
     setMasterBuffer(restoredBuffer);
     setPlayStems(restoredStems.some((stem) => stem.audioBuffer));
     playbackBlob.current = snapshot.audio;
+    stopPreview.current?.();
+    setTrimOpen(false);
     setProjectId(snapshot.id);
     setConfig(snapshot.project.config);
     setSmpteOffsetInput(formatSecondsToSmpte(snapshot.project.config.timecodeOffsetSeconds, snapshot.project.config.frameRate));
-    setMarkers(snapshot.project.markers);
+    setHistory(cueHistory(snapshot.project.markers));
+    setLastDeleted(null);
     setBeatGrid(snapshot.project.beatGrid);
     setBpm(snapshot.project.bpm);
     setTimeSignature(snapshot.project.timeSignature ?? { beats: 4, unit: 4 });
     setWaveformPeaks(snapshot.project.waveformPeaks ?? []);
     // Older projects stored bright stem colours; use the current muted palette.
     setStems(restoredStems.map((stem) => ({ ...stem, color: STEM_COLORS[stem.stemType] ?? stem.color })));
-    setStagedCandidates(snapshot.candidates);
+    setStagedCandidates(snapshot.analysisMode === 'accents' ? [] : snapshot.candidates);
     reviewedCandidateIds.current = new Set(snapshot.reviewedIds);
-    setAnalysisSensitivity(snapshot.sensitivity);
-    setAnalysisMode(snapshot.analysisMode ?? 'structure');
+    setAnalysisSensitivity(Math.round(snapshot.sensitivity * 4) / 4);
     setAnalysisMessage('');
-    setSourceFilter('all'); setBandFilter('all');
     setSelectedMarkerIds(new Set());
     setMetronomeEnabled(false);
     setCountInMode('off');
@@ -1873,8 +1869,9 @@ export function App() {
     stems: stems.map(packStem), candidates: stagedCandidates, reviewedIds: [...reviewedCandidateIds.current],
     audio: playbackBlob.current, audioName: audioFileName, sensitivity: analysisSensitivity, analysisMode,
     options: { includeCueAppearances, baseAppearancePoolId, includeMarkerTrack },
+    sections: songSections,
     ...(songChart ? { songChart } : {}),
-  }), [projectId, config, markers, beatGrid, bpm, timeSignature, waveformPeaks, stems, stagedCandidates, songChart,
+  }), [projectId, config, markers, beatGrid, bpm, timeSignature, waveformPeaks, stems, stagedCandidates, songChart, songSections,
     audioFileName, analysisSensitivity, analysisMode, includeCueAppearances, baseAppearancePoolId, includeMarkerTrack]);
   latestProject.current = snapshot;
   const savedSnapshot = useRef<ProjectSnapshot>();
@@ -2052,6 +2049,10 @@ export function App() {
           hasBeatGrid={beatGrid.length > 1}
           isPlaying={isPlaying || !!countInState?.active}
           metronomeEnabled={metronomeEnabled}
+          onShortcuts={() => setShortcutsOpen(true)}
+          onToggleTrim={() => setTrimOpen(v => !v)}
+          trimOpen={trimOpen}
+          canTrim={Boolean(masterBuffer || stems.some(s=>s.audioBuffer))}
           onAddCue={() => addManualMarkerAtPlayhead()}
           onFit={() => handleZoom(1, 0)}
           onReturn={() => {
@@ -2086,7 +2087,11 @@ export function App() {
             />
           }
         />
+        {trimOpen && <TrimPanel key={projectId} duration={config.songDurationSeconds}
+          editor={trimEditor} hasAudio={hasTrimAudio}
+          playhead={currentPlayhead} onTrim={trimSong} canUndo={canUndoTrim} onUndo={undoTrim} message={trimMessage}/>}
         <DawTimeline
+          trim={trimOpen && hasTrimAudio ? trimEditor.handles : undefined}
           audioFileName={audioFileName}
           beatGrid={beatGrid}
           beginScrub={beginScrub}
@@ -2211,12 +2216,9 @@ export function App() {
               handleDawFileImport={handleDawFileImport}
               songChart={songChart}
               onSongChart={(file) => void loadSongChart(file)}
-              trim={{ duration: config.songDurationSeconds, hasAudio: Boolean(masterBuffer || stems.some((st) => st.audioBuffer)),
-                playhead: currentPlayhead, onTrim: trimSong, canUndo: canUndoTrim, onUndo: undoTrim, message: trimMessage }}
-              analysisMode={analysisMode}
+              onTrimOpen={() => setTrimOpen(true)}
+              canTrim={Boolean(masterBuffer || stems.some(s=>s.audioBuffer))}
               config={config}
-              handlePromoteAllStemCandidates={handlePromoteAllStemCandidates}
-              handlePromoteStemCandidates={handlePromoteStemCandidates}
               handleRemoveStem={handleRemoveStem}
               handleStemTypeChange={handleStemTypeChange}
               handleStemUpload={handleStemUpload}
@@ -2235,15 +2237,34 @@ export function App() {
           {/* TAB 1.5: MULTI-BAND TRANSIENT CANDIDATE SHELF */}
           {activeTab === 'candidate-shelf' && (
             <AnalysisTab
+              key={projectId}
+              mixTracks={() => engine.previewTracks}
+              playing={isPlaying || !!countInState?.active}
+              followPreview={(stop) => {
+                const saved = playheadStore.get();
+                stopPreview.current = stop;
+                return (seconds) => {
+                  if (stopPreview.current !== stop) return;
+                  if (seconds === null) stopPreview.current = null;
+                  const position = seconds ?? saved;
+                  playheadStore.set(position);
+                  const current = viewportRef.current;
+                  if (current.zoomFactor > 1 && (position < current.startSeconds || position > current.startSeconds + current.visibleDurationSeconds)) {
+                    setViewport(panViewport(current,position-current.startSeconds-current.visibleDurationSeconds/2,config.songDurationSeconds));
+                  }
+                };
+              }}
+              previewContext={() => {
+                if (isPlaying || countInState?.active) handleTogglePlay();
+                return engine.ensureContext();
+              }}
+              sections={songSections}
+              sectionCues={markers.filter(isSectionCue)}
               songChart={songChart}
               onSongChart={(file) => void loadSongChart(file)}
               onEditChart={(chart) => applySongChart(chart)}
-              learnedHidden={learnedHidden}
-              onForgetLearned={forgetLearned}
               analysisMessage={analysisMessage}
-              analysisMode={analysisMode}
               analysisSensitivity={analysisSensitivity}
-              bandFilter={bandFilter}
               bpm={bpm}
               handleReanalyzeStems={handleReanalyzeStems}
               isAnalyzingStems={isAnalyzingStems}
@@ -2251,12 +2272,8 @@ export function App() {
               removeCandidates={removeCandidates}
               seekPlayheadTo={seekPlayheadTo}
               setActiveTab={setActiveTab}
-              setAnalysisMode={setAnalysisMode}
-              setAnalysisSensitivity={setAnalysisSensitivity}
-              setBandFilter={setBandFilter}
+              setAnalysisSensitivity={changeDetail}
               setMarkers={setMarkers}
-              setSourceFilter={setSourceFilter}
-              sourceFilter={sourceFilter}
               stagedCandidates={stagedCandidates}
               stems={stems}
               timeSignature={timeSignature}
