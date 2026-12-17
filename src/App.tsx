@@ -1,4 +1,5 @@
 import { detailFromBuffer, WaveformDetail } from './core/waveformDetail';
+import { applyFeedback, clearFeedback, readFeedback, recordFeedback, type Verdict } from './core/ml/feedback';
 import { sliceAudioBuffer, trimBeatGrid, trimCandidates, trimMarkers, trimSections, wavFromChannels, type TrimRange } from './core/audioTrim';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -1066,7 +1067,12 @@ export function App() {
     [rebuildCompositeFromStems]
   );
 
-  const removeCandidates = (ids: Set<string>) => {
+  /** Learned from what the user confirms and dismisses: kinds held back from this analysis. */
+  const [learnedHidden, setLearnedHidden] = useState<{ key: string; name: string; count: number }[]>([]);
+
+  /** Take suggestions off the list; one confirmed or dismissed by hand also teaches CueForge. */
+  const removeCandidates = (ids: Set<string>, verdict?: Verdict) => {
+    if (verdict) recordFeedback(stagedCandidates.filter((c) => ids.has(c.id)), verdict);
     ids.forEach((id) => reviewedCandidateIds.current.add(id));
     setStagedCandidates((prev) => prev.filter((candidate) => !ids.has(candidate.id)));
     setStems((prev) => removeReviewedCandidates(prev, ids));
@@ -1207,7 +1213,10 @@ export function App() {
     const all = toStructureCandidates(analysis, analysisSensitivity).filter((candidate) => !reviewedCandidateIds.current.has(candidate.id));
     // Every section gets its cue straight away; drops, builds and the like stay as suggestions to review.
     const sectionCues = all.filter((c) => c.id.startsWith('ml:section:'));
-    const candidates = all.filter((c) => !c.id.startsWith('ml:section:'));
+    // Kinds the user keeps dismissing are not suggested any more (see the Analyze tab to bring them back).
+    const learned = applyFeedback(all.filter((c) => !c.id.startsWith('ml:section:')), readFeedback());
+    const candidates = learned.kept;
+    setLearnedHidden(learned.hidden);
     sectionCues.forEach((c) => reviewedCandidateIds.current.add(c.id));
     if (sectionCues.length) {
       setMarkers((prev) => {
@@ -1292,7 +1301,7 @@ export function App() {
     const candidate = stagedCandidates.find((c) => c.id === id);
     if (!candidate) return;
     setMarkers((prev) => [...prev, promoteCandidateToMarker(candidate)]);
-    removeCandidates(new Set([id]));
+    removeCandidates(new Set([id]), 'accepted');
   };
 
   /** Structure with stems: the models run on the plain sum of the stems, then the stems refine the result. */
@@ -1531,6 +1540,16 @@ export function App() {
     trimUndoRef.current = null;
     setCanUndoTrim(false);
     setTrimMessage('Cut undone.');
+  }
+
+  /** Forget what was learned and show every kind of suggestion again. */
+  function forgetLearned() {
+    clearFeedback();
+    setLearnedHidden([]);
+    const analysis = songAnalysisRef.current;
+    if (!analysis) return;
+    if (songAnalysisSourceRef.current.startsWith('stems:')) publishAnalysis(stems, 'structure');
+    else applySongAnalysis(analysis, 'structure');
   }
 
   const handleOpenDemo = () => runProjectAction(() => switchToProject(demoProject()));
@@ -2117,7 +2136,7 @@ export function App() {
               suggestions={analysisMode === 'structure' ? stagedCandidates : []}
               viewport={viewport}
               onConfirm={confirmSuggestion}
-              onDismiss={(id) => removeCandidates(new Set([id]))}
+              onDismiss={(id) => removeCandidates(new Set([id]), 'dismissed')}
               onSeek={(t) => seekPlayheadTo(t)}
               onRename={renameSection}
               onSelectCues={(start, end) => setSelectedMarkerIds(markersBetween(start, end))}
@@ -2219,6 +2238,8 @@ export function App() {
               songChart={songChart}
               onSongChart={(file) => void loadSongChart(file)}
               onEditChart={(chart) => applySongChart(chart)}
+              learnedHidden={learnedHidden}
+              onForgetLearned={forgetLearned}
               analysisMessage={analysisMessage}
               analysisMode={analysisMode}
               analysisSensitivity={analysisSensitivity}

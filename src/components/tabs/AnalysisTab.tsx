@@ -24,7 +24,10 @@ export interface AnalysisTabProps {
   handleReanalyzeStems: (mode?: AnalysisMode) => Promise<void>;
   isAnalyzingStems: boolean;
   playbackBlob: MutableRefObject<Blob | undefined>;
-  removeCandidates: (ids: Set<string>) => void;
+  removeCandidates: (ids: Set<string>, verdict?: 'accepted' | 'dismissed') => void;
+  /** Kinds of suggestion held back because the user keeps dismissing them. */
+  learnedHidden?: { key: string; name: string; count: number }[];
+  onForgetLearned?: () => void;
   seekPlayheadTo: (targetSeconds: number, ensureVisible?: boolean) => void;
   setActiveTab: Dispatch<SetStateAction<ActiveTab>>;
   setAnalysisMode: Dispatch<SetStateAction<AnalysisMode>>;
@@ -38,7 +41,7 @@ export interface AnalysisTabProps {
   timeSignature: TimeSignature;
 }
 
-export function AnalysisTab({ songChart, onSongChart, onEditChart, analysisMessage, analysisMode, analysisSensitivity, bandFilter, bpm, handleReanalyzeStems, isAnalyzingStems, playbackBlob, removeCandidates, seekPlayheadTo, setActiveTab, setAnalysisMode, setAnalysisSensitivity, setBandFilter, setMarkers, setSourceFilter, sourceFilter, stagedCandidates, stems, timeSignature }: AnalysisTabProps) {
+export function AnalysisTab({ songChart, onSongChart, onEditChart, learnedHidden = [], onForgetLearned, analysisMessage, analysisMode, analysisSensitivity, bandFilter, bpm, handleReanalyzeStems, isAnalyzingStems, playbackBlob, removeCandidates, seekPlayheadTo, setActiveTab, setAnalysisMode, setAnalysisSensitivity, setBandFilter, setMarkers, setSourceFilter, sourceFilter, stagedCandidates, stems, timeSignature }: AnalysisTabProps) {
   const [editingChart, setEditingChart] = useState(false);
   return (
                 <div>
@@ -106,6 +109,12 @@ export function AnalysisTab({ songChart, onSongChart, onEditChart, analysisMessa
                               onChange={(e) => { const file = e.target.files?.[0]; e.target.value = ''; if (file) onSongChart(file); }} />
                           </label>
                         )}
+                      </div>
+                    )}
+                    {analysisMode === 'structure' && learnedHidden.length > 0 && (
+                      <div className="analyze-learned" role="note">
+                        <span>Not suggested, because you usually dismiss them: {learnedHidden.map((h) => `${h.name} (${h.count})`).join(', ')}.</span>
+                        {onForgetLearned && <button type="button" className="btn btn-sm" onClick={onForgetLearned}>Suggest them again</button>}
                       </div>
                     )}
                     <div className="analyze-meta">
@@ -220,7 +229,7 @@ export function AnalysisTab({ songChart, onSongChart, onEditChart, analysisMessa
                                       onClick={() => {
                                         const promoted = promoteCandidateToMarker(candidate);
                                         setMarkers((prev) => [...prev, promoted]);
-                                        removeCandidates(new Set([candidate.id]));
+                                        removeCandidates(new Set([candidate.id]), 'accepted');
                                       }}
                                       disabled={isAnalyzingStems}
                                       title="Confirm candidate as marker"
@@ -240,7 +249,7 @@ export function AnalysisTab({ songChart, onSongChart, onEditChart, analysisMessa
                                       type="button"
                                       className="btn btn-sm btn-danger"
                                       onClick={() =>
-                                        removeCandidates(new Set([candidate.id]))
+                                        removeCandidates(new Set([candidate.id]), 'dismissed')
                                       }
                                       disabled={isAnalyzingStems}
                                       title="Dismiss candidate"
