@@ -1,9 +1,12 @@
-// A small synthetic band at 11025 Hz for moment tests: 120 BPM, 4/4, bars of 2 s.
+// A small synthetic band at the envelope rate for moment tests: 120 BPM, 4/4, bars of 2 s.
 import { ENVELOPE_SR } from '../sourceEnvelopes';
 
 export const BPM = 120;
 export const BEAT = 60 / BPM;
 export const BAR = 4 * BEAT;
+
+/** Decay lengths below are written in samples at 11025 Hz. */
+const K = ENVELOPE_SR / 11025;
 
 let seed = 7;
 const noise = () => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed / 0x3fffffff - 1; };
@@ -16,12 +19,12 @@ export class Track {
     const n = Math.round(length * ENVELOPE_SR);
     for (let i = 0; i < n && start + i < this.data.length; i++) this.data[start + i] += gain * wave(i);
   }
-  kick(t: number) { this.add(t, (i) => Math.sin(2 * Math.PI * (55 + 90 * Math.exp(-i / 300)) * i / ENVELOPE_SR) * Math.exp(-i / 1300), 0.3, 0.9); }
-  snare(t: number, g = 0.5) { this.add(t, (i) => (noise() * 0.7 + Math.sin(2 * Math.PI * 190 * i / ENVELOPE_SR) * 0.3) * Math.exp(-i / 500), 0.15, g); }
-  crash(t: number) { this.add(t, (i) => noise() * Math.exp(-i / 9000), 1.5, 0.6); }
-  hat(t: number) { this.add(t, (i) => noise() * Math.exp(-i / 120), 0.04, 0.35); }
+  kick(t: number) { this.add(t, (i) => Math.sin(2 * Math.PI * (55 + 90 * Math.exp(-i / (300 * K))) * i / ENVELOPE_SR) * Math.exp(-i / (1300 * K)), 0.3, 0.9); }
+  snare(t: number, g = 0.5) { this.add(t, (i) => (noise() * 0.7 + Math.sin(2 * Math.PI * 190 * i / ENVELOPE_SR) * 0.3) * Math.exp(-i / (500 * K)), 0.15, g); }
+  crash(t: number) { this.add(t, (i) => noise() * Math.exp(-i / (9000 * K)), 1.5, 0.6); }
+  hat(t: number) { this.add(t, (i) => noise() * Math.exp(-i / (120 * K)), 0.04, 0.35); }
   tone(t: number, hz: number, length: number, g = 0.2) {
-    this.add(t, (i) => Math.sin(2 * Math.PI * hz * i / ENVELOPE_SR) * Math.min(1, i / 60, (length * ENVELOPE_SR - i) / 200), length, g);
+    this.add(t, (i) => Math.sin(2 * Math.PI * hz * i / ENVELOPE_SR) * Math.min(1, i / (60 * K), (length * ENVELOPE_SR - i) / (200 * K)), length, g);
   }
 }
 

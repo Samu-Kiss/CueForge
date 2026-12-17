@@ -4,9 +4,11 @@
 
 import { fftRadix2InPlace } from '../../../vendor/linkseg-web/fft-radix2';
 
-export const ENVELOPE_SR = 11025;
-const N_FFT = 512;
-const HOP = 220; // ~50 frames per second
+// 22050 Hz keeps everything up to 11 kHz (cymbals ring up there); a 46 ms window as before, and
+// a frame every 11.6 ms so onsets are placed finely.
+export const ENVELOPE_SR = 22050;
+const N_FFT = 1024;
+const HOP = 256; // ~86 frames per second
 export const ENVELOPE_FPS = ENVELOPE_SR / HOP;
 /** Frame f describes the sound around f / fps + this (the middle of its window). */
 export const ENVELOPE_LATENCY = N_FFT / 2 / ENVELOPE_SR;
@@ -31,15 +33,31 @@ export interface SourceEnvelopes {
   sources: Partial<Record<SourceName, SourceEnvelope>>;
 }
 
-/** Average-and-decimate to 11025 Hz (input rates that are multiples of it: 22050, 44100, 88200). */
+/**
+ * Resample to the envelope rate from any rate. Each output sample averages the input samples it
+ * covers (a box filter against aliasing), so 48 kHz audio keeps its timing exactly: the old
+ * whole-number decimation treated 48 kHz as 44.1 kHz and stretched every time by 8.8 %.
+ */
 export function toEnvelopeRate(samples: Float32Array, sampleRate: number): Float32Array {
-  const factor = Math.max(1, Math.round(sampleRate / ENVELOPE_SR));
-  if (factor === 1) return samples;
-  const out = new Float32Array(Math.floor(samples.length / factor));
+  if (Math.abs(sampleRate - ENVELOPE_SR) < 1e-6) return samples;
+  const ratio = sampleRate / ENVELOPE_SR;
+  const out = new Float32Array(Math.floor(samples.length / ratio));
+  if (ratio < 1) {
+    // Upsampling (a low-rate file): linear interpolation.
+    for (let i = 0; i < out.length; i++) {
+      const x = i * ratio;
+      const a = Math.floor(x);
+      const b = Math.min(samples.length - 1, a + 1);
+      out[i] = samples[a] + (samples[b] - samples[a]) * (x - a);
+    }
+    return out;
+  }
   for (let i = 0; i < out.length; i++) {
+    const lo = Math.floor(i * ratio);
+    const hi = Math.min(samples.length, Math.max(lo + 1, Math.floor((i + 1) * ratio)));
     let sum = 0;
-    for (let k = 0; k < factor; k++) sum += samples[i * factor + k];
-    out[i] = sum / factor;
+    for (let k = lo; k < hi; k++) sum += samples[k];
+    out[i] = sum / (hi - lo);
   }
   return out;
 }
@@ -117,19 +135,19 @@ export function bandEnvelopes(wave: Float32Array, bands: Record<string, Band[]>,
   return { frames, out };
 }
 
-const FULL: Band = { lo: 30, hi: 5500 };
+const FULL: Band = { lo: 30, hi: 11000 };
 
-/** From real stems (any subset), already at 11025 Hz. */
+/** From real stems (any subset), already at the envelope rate (toEnvelopeRate). */
 export function envelopesFromStems(stems: Partial<Record<'drums' | 'bass' | 'other' | 'vocals', Float32Array>>): SourceEnvelopes {
   const sources: SourceEnvelopes['sources'] = {};
   let frames = 0;
   if (stems.drums) {
     // The whole kit, and its pieces by band: kick (lows), snare and toms (mids), cymbals and hats (highs).
     const r = bandEnvelopes(stems.drums, {
-      drums: [{ lo: 30, hi: 200 }, { lo: 200, hi: 2500 }, { lo: 2500, hi: 5500 }],
+      drums: [{ lo: 30, hi: 200 }, { lo: 200, hi: 2500 }, { lo: 2500, hi: 11000 }],
       kick: [{ lo: 30, hi: 120 }],
       snare: [{ lo: 180, hi: 2400 }],
-      cymbals: [{ lo: 2600, hi: 5500 }],
+      cymbals: [{ lo: 5000, hi: 11000 }],
     });
     Object.assign(sources, { drums: r.out.drums, kick: r.out.kick, snare: r.out.snare, cymbals: r.out.cymbals });
     frames = Math.max(frames, r.frames);
@@ -151,7 +169,7 @@ export function envelopesFromStems(stems: Partial<Record<'drums' | 'bass' | 'oth
 /** Rough parts from one mix: highs and the kick region for drums, lows for bass, mids for melody. */
 export function envelopesFromMix(mix: Float32Array): SourceEnvelopes {
   const { frames, out } = bandEnvelopes(mix, {
-    drums: [{ lo: 30, hi: 90 }, { lo: 3000, hi: 5500 }],
+    drums: [{ lo: 30, hi: 90 }, { lo: 3000, hi: 11000 }],
     bass: [{ lo: 40, hi: 250 }],
     melody: [{ lo: 250, hi: 3000 }],
     mix: [FULL],

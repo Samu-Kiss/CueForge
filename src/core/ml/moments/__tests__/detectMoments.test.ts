@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { detectMoments, estimateKey } from '../detectMoments';
-import { envelopesFromMix, envelopesFromStems } from '../sourceEnvelopes';
+import { ENVELOPE_SR, envelopesFromMix, envelopesFromStems, toEnvelopeRate } from '../sourceEnvelopes';
 import { BAR, BEAT, synthSong } from './synthSong';
 
 const song = synthSong();
@@ -61,5 +61,16 @@ describe('key estimate', () => {
     const chroma = [1, 0, 0.8, 0, 0.9, 0.6, 0, 1, 0, 0.6, 0, 0.5];
     const key = estimateKey(chroma);
     expect(key.scale).toBe(0);
+  });
+});
+
+describe('envelope rate', () => {
+  it('keeps the timing of 48 kHz audio (a click at 60 s stays at 60 s)', () => {
+    const rate = 48000;
+    const wave = new Float32Array(rate * 61);
+    wave[rate * 60] = 1;
+    const out = toEnvelopeRate(wave, rate);
+    expect(out.length).toBe(Math.floor((rate * 61) / (rate / ENVELOPE_SR)));
+    expect(Math.abs(out.findIndex((v) => v > 0) / ENVELOPE_SR - 60)).toBeLessThan(0.001);
   });
 });

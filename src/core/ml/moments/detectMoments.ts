@@ -56,7 +56,8 @@ function partOnGrid(env: SourceEnvelopes, name: SourceName, beats: number[]): Pa
   for (let i = 0; i < n; i++) {
     const p = period(i);
     const a = frame(beats[i]);
-    const b = Math.max(a + 1, frame(beats[i] + p));
+    // Frames whose window reaches into the next beat belong to it (a hit right on the next beat).
+    const b = Math.max(a + 1, frame(beats[i] + p - ENVELOPE_LATENCY));
     // Peak level in the beat: a short hit counts as playing.
     let peak = 0;
     for (let f = a; f < b; f++) peak = Math.max(peak, source.rms[f]);

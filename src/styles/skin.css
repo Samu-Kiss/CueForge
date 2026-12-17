@@ -285,3 +285,7 @@ table.cue-table td, table.cue-table th { padding-top: 7px; padding-bottom: 7px; 
 .help-tip-panel ol { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 8px; }
 .help-tip-panel ul { margin: 4px 0; padding-left: 16px; }
 .help-tip-panel code { font-size: 12px; color: var(--text-primary); }
+
+/* Track colour coding: a thin stripe on the header and a faint wash on the lane, by track type. */
+.daw-track-head::before { display: block; width: 2px; opacity: .85; }
+.daw-lane-track.is-tinted { background: linear-gradient(90deg, color-mix(in srgb, var(--track) 7%, transparent), color-mix(in srgb, var(--track) 3%, transparent)); }

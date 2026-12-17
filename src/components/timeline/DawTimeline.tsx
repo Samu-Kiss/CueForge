@@ -69,6 +69,18 @@ export interface DawTimelineProps {
 const MASTER_COLOR = { color: '#8c939b', played: '#dde1e5' };
 /** Stems share one neutral grey so section and cue colours stay the only colour on the timeline. */
 const STEM_COLOR = { color: '#8c939bcc', played: '#d3d8dd' };
+/**
+ * A quiet colour per kind of track, so drums, bass, vocals and the rest are told apart at a glance.
+ * Low saturation: cue and section colours stay the loud ones. By type, so older projects get it too.
+ */
+const TRACK_TINT: Record<string, { tint: string; wave: string; played: string }> = {
+  drums: { tint: '#c49a6c', wave: '#a8927bcc', played: '#e6d3be' },
+  bass: { tint: '#6f95c4', wave: '#8396adcc', played: '#cbd9ea' },
+  vocals: { tint: '#7fb08f', wave: '#8aa394cc', played: '#cfe3d5' },
+  other: { tint: '#a58cc4', wave: '#9a90a9cc', played: '#ddd3ea' },
+  custom: { tint: '#9aa3ae', wave: STEM_COLOR.color, played: STEM_COLOR.played },
+};
+const tintFor = (type: string) => TRACK_TINT[type] ?? TRACK_TINT.custom;
 
 /**
  * The DAW-style timeline: a ruler with bars and beats, a Structure lane, a Cues lane and one row
@@ -173,7 +185,7 @@ export function DawTimeline(props: DawTimelineProps) {
             </div>
           ) : stems.map((stem, idx) => (
             <div key={stem.id} className={`daw-head daw-track-head ${silent(stem) ? 'is-muted' : ''}`}
-              style={{ gridRow: 4 + idx, ['--track' as string]: stem.color }}>
+              style={{ gridRow: 4 + idx, ['--track' as string]: tintFor(stem.stemType).tint }}>
               <div className="daw-track-title">
                 <span className="daw-track-dot" aria-hidden="true" />
                 <StemName name={stem.name} fileName={stem.fileName} onRename={(name) => props.onRenameStem?.(stem.id, name)} />
@@ -205,8 +217,8 @@ export function DawTimeline(props: DawTimelineProps) {
                 showBeatGridOverlay={showBeatGridOverlay} snappedBeatId={snappedBeatId} />
             </div>
           ) : stems.map((stem, idx) => (
-            <div key={stem.id} className={`daw-lane daw-lane-track ${silent(stem) ? 'is-muted' : ''}`} style={{ gridRow: 4 + idx }}>
-              <WaveformLaneCanvas peaks={stem.waveformPeaks} detail={detailFor(stem)} color={STEM_COLOR.color} playedColor={STEM_COLOR.played}
+            <div key={stem.id} className={`daw-lane daw-lane-track is-tinted ${silent(stem) ? 'is-muted' : ''}`} style={{ gridRow: 4 + idx, ['--track' as string]: tintFor(stem.stemType).tint }}>
+              <WaveformLaneCanvas peaks={stem.waveformPeaks} detail={detailFor(stem)} color={tintFor(stem.stemType).wave} playedColor={tintFor(stem.stemType).played}
                 viewport={viewport} songDurationSeconds={config.songDurationSeconds} beatGrid={beatGrid}
                 showBeatGridOverlay={showBeatGridOverlay} snappedBeatId={snappedBeatId} />
             </div>

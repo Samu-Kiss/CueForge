@@ -16,7 +16,7 @@ import { alignSectionsToVocals, VocalEnvelope, vocalEntries } from './vocalPicku
 import { detectMoments, type SongMoment } from './moments/detectMoments';
 import { envelopesFromMix, envelopesFromStems, toEnvelopeRate } from './moments/sourceEnvelopes';
 
-/** Separated parts at 11025 Hz (from the local server), for the musical moments. */
+/** Separated parts at the envelope rate (22050 Hz, from the local server), for the musical moments. */
 export type PartStems = Partial<Record<'drums' | 'bass' | 'other' | 'vocals', Float32Array>>;
 import { describeSections, detectEvents, refineSections, SongEvent, SongSection } from './songStructure';
 
