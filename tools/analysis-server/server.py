@@ -20,6 +20,8 @@ from threading import Lock
 
 import numpy as np
 
+from cueforge_bridge import Bridge, McpServer
+
 HOST = os.environ.get('CUEFORGE_HOST', '127.0.0.1')
 PORT = int(os.environ.get('CUEFORGE_PORT', '8765'))
 EXTRA_ORIGINS = {o.strip() for o in os.environ.get('CUEFORGE_ALLOWED_ORIGINS', '').split(',') if o.strip()}
@@ -30,6 +32,10 @@ MAX_BODY = 1024 * 1024 * 1024  # 1 GiB: four 10-minute stems at 44.1 kHz fit eas
 VERSION = 1
 
 _lock = Lock()  # one analysis at a time: the GPU has little memory
+# Agents (MCP on /mcp) reach the app open in the browser through this bridge (/bridge/*).
+BRIDGE = Bridge()
+MCP = McpServer(BRIDGE)
+MAX_JSON_BODY = 4 * 1024 * 1024
 
 
 def origin_allowed(origin: str) -> bool:
@@ -120,7 +126,7 @@ class Handler(BaseHTTPRequestHandler):
       self.send_header('Access-Control-Allow-Private-Network', 'true')
       self.send_header('Access-Control-Max-Age', '600')
 
-  def _json(self, status: int, payload: dict):
+  def _json(self, status: int, payload):
     data = json.dumps(payload).encode('utf-8')
     self.send_response(status)
     self._cors()
@@ -167,7 +173,55 @@ class Handler(BaseHTTPRequestHandler):
     self.end_headers()
     self.wfile.write(data)
 
+  def _read_json(self):
+    length = int(self.headers.get('Content-Length') or 0)
+    if length > MAX_JSON_BODY:
+      return None
+    return self.rfile.read(length) if length else b''
+
+  def _mcp(self):
+    # Browsers send an Origin; refuse pages other than CueForge's (DNS rebinding). Agents send none.
+    if not origin_allowed(self.headers.get('Origin', '')):
+      return self._json(403, {'error': 'origin not allowed'})
+    body = self._read_json()
+    if body is None:
+      return self._json(413, {'error': 'body too large'})
+    answer = MCP.handle_body(body)
+    if answer is None:
+      self.send_response(202)
+      self._cors()
+      self.send_header('Content-Length', '0')
+      self.end_headers()
+      return
+    self._json(200, answer)
+
+  def _bridge(self, path: str):
+    if not origin_allowed(self.headers.get('Origin', '')):
+      return self._json(403, {'error': 'origin not allowed'})
+    body = self._read_json()
+    try:
+      data = json.loads(body or b'{}')
+    except ValueError:
+      return self._json(400, {'error': 'bad JSON'})
+    if path == '/bridge/poll':
+      client = str(data.get('client') or '')
+      if not client:
+        return self._json(400, {'error': 'client missing'})
+      wait = max(0.0, min(float(data.get('wait', 20)), 25.0))
+      return self._json(200, {'commands': BRIDGE.poll(client, data, wait)})
+    if path == '/bridge/result':
+      BRIDGE.respond(str(data.get('id')), {'ok': bool(data.get('ok')), 'result': data.get('result'), 'error': data.get('error')})
+      return self._json(200, {'ok': True})
+    return self._json(404, {'error': 'not found'})
+
   def do_GET(self):
+    if self.path.split('?')[0] == '/mcp':
+      # No server-to-client stream: every answer comes back on its POST.
+      self.send_response(405)
+      self.send_header('Allow', 'POST')
+      self.send_header('Content-Length', '0')
+      self.end_headers()
+      return
     if self.path.split('?')[0] != '/health':
       full = app_file(self.path)
       if full:
@@ -177,10 +231,15 @@ class Handler(BaseHTTPRequestHandler):
     import torch
     gpu = torch.cuda.get_device_name(0) if torch.cuda.is_available() else None
     from cueforge_analysis import drums as drum_model
-    self._json(200, {'ok': True, 'version': VERSION, 'device': device_name(), 'gpu': gpu, 'busy': _lock.locked(), 'drums': drum_model.available()})
+    self._json(200, {'ok': True, 'version': VERSION, 'device': device_name(), 'gpu': gpu, 'busy': _lock.locked(), 'drums': drum_model.available(), 'agents': True})
 
   def do_POST(self):
-    if self.path.split('?')[0] != '/analyze':
+    path = self.path.split('?')[0]
+    if path == '/mcp':
+      return self._mcp()
+    if path.startswith('/bridge/'):
+      return self._bridge(path)
+    if path != '/analyze':
       return self._json(404, {'error': 'not found'})
     if not origin_allowed(self.headers.get('Origin', '')):
       return self._json(403, {'error': 'origin not allowed'})
@@ -238,6 +297,8 @@ class Handler(BaseHTTPRequestHandler):
       self._json(500, {'error': str(error)})
 
   def log_message(self, fmt, *args):
+    if self.path.startswith('/bridge/'):
+      return  # the open app polls all the time
     sys.stderr.write('[cueforge-analysis] ' + (fmt % args) + '\n')
 
 
@@ -250,6 +311,7 @@ def main():
     print(f'[cueforge-analysis] CueForge app: http://{HOST}:{PORT}/', flush=True)
   else:
     print(f'[cueforge-analysis] no built app in {APP_DIR} (run npm run build to serve it here)', flush=True)
+  print(f'[cueforge-analysis] agents (MCP): http://{HOST}:{PORT}/mcp', flush=True)
   ThreadingHTTPServer((HOST, PORT), Handler).serve_forever()
 
 

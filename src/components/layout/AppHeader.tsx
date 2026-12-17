@@ -1,6 +1,6 @@
 import { BrandMark } from './BrandMark';
 import type { ReactNode } from 'react';
-import { AlertTriangle, CheckCircle2 } from 'lucide-react';
+import { AlertTriangle, Bot, CheckCircle2 } from 'lucide-react';
 import { CompiledShow, ExportValidationReport } from '../../types/cueforge';
 
 export interface AppHeaderProps {
@@ -10,9 +10,11 @@ export interface AppHeaderProps {
   projectMenu?: ReactNode;
   /** Workflow step bar, shown in the middle of the header. */
   children?: ReactNode;
+  /** An agent can reach this project (CueForge MCP server), and what it did last. */
+  agent?: { connected: boolean; lastAction?: string };
 }
 
-export function AppHeader({ compiledShow, validationReport, projectMenu, children }: AppHeaderProps) {
+export function AppHeader({ compiledShow, validationReport, projectMenu, children, agent }: AppHeaderProps) {
   return (
     <>
     {/* Top Header & Live 1:1:1 Invariant Telemetry */}
@@ -25,6 +27,13 @@ export function AppHeader({ compiledShow, validationReport, projectMenu, childre
       {children}
 
       <div className="invariant-ribbon" aria-label="Core Invariant Status">
+        {agent?.connected && (
+          <div className="invariant-stat agent-status" role="status"
+            title={'Agents can work on this project through the CueForge MCP server.' + (agent.lastAction ? '\nLast: ' + agent.lastAction : '')}>
+            <Bot size={16} aria-hidden="true" />
+            <span>{agent.lastAction ?? 'Agent ready'}</span>
+          </div>
+        )}
         <div className="invariant-stat">
           <span>Markers</span>
           <strong className="mono">{compiledShow.exportableMarkers.length}</strong>

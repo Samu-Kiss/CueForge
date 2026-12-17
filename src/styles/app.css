@@ -1272,3 +1272,10 @@ table.cue-table tbody tr.row-focused { background: var(--accent-soft); box-shado
 .playhead-track { position: absolute; inset: 0; pointer-events: none; z-index: 15; }
 .playhead-track > .playhead-line { left: 0; margin-left: -1px; will-change: transform; }
 .stem-waveform-box .playhead-track > .playhead-line { background: #ffffff; }
+
+/* An agent can reach this project (CueForge MCP server): a quiet pill with its last action. */
+.invariant-ribbon .invariant-stat.agent-status {
+  display: inline-flex; align-items: center; gap: 6px; max-width: 260px;
+  border: 1px solid var(--border-subtle); border-radius: 999px; background: transparent; color: var(--text-secondary);
+}
+.invariant-stat.agent-status span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
