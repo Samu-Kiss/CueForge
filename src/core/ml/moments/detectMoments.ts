@@ -8,7 +8,7 @@
 
 import { ENVELOPE_LATENCY, type DrumHits, type SourceEnvelope, type SourceEnvelopes, type SourceName } from './sourceEnvelopes';
 
-export type MomentKind = 'entry' | 'stop' | 'return' | 'double-time' | 'half-time' | 'fill' | 'pattern' | 'key-change' | 'crash' | 'roll';
+export type MomentKind = 'entry' | 'stop' | 'return' | 'double-time' | 'half-time' | 'drop' | 'fill' | 'pattern' | 'key-change' | 'crash' | 'roll';
 export type MomentSource = 'drums' | 'bass' | 'melody' | 'vocals' | 'band';
 
 export interface SongMoment {
@@ -357,30 +357,82 @@ const density = (part: PartGrid, a: number, b: number) => {
   return hits / Math.max(1, b - a);
 };
 
-/** The drums double (or halve) how many notes they play per beat, and keep it up. */
-function speedChanges(part: PartGrid, beats: number[], bpb: number): SongMoment[] {
+/**
+ * How many kick, snare and tom notes each beat has: what sets the feel. Hi-hats and cymbals are left
+ * out, because a crash ringing (or the hats opening up) is not the drummer doubling the groove.
+ * Transcribed hits first, then the kick and snare bands, then all of the drums.
+ */
+function grooveDensity(env: SourceEnvelopes, drums: PartGrid, beats: number[]): (a: number, b: number) => number {
+  const hits = env.drumHits;
+  const shells = hits ? [...(hits.kick ?? []), ...(hits.snare ?? []), ...(hits.tom ?? [])].sort((x, y) => x - y) : [];
+  if (shells.length >= 16) {
+    // Count each sixteenth slot once (a kick and a snare together are one note of the groove).
+    const slotted = new Set<number>();
+    let i = 0;
+    for (const t of shells) {
+      while (i + 1 < beats.length && beats[i + 1] <= t + 0.03) i++;
+      const p = period(beats, i);
+      slotted.add(i * SLOTS + Math.min(SLOTS - 1, Math.max(0, Math.round(((t - beats[i]) / p) * SLOTS))));
+    }
+    return (a, b) => { let n = 0; for (let s = a * SLOTS; s < b * SLOTS; s++) if (slotted.has(s)) n++; return n / Math.max(1, b - a); };
+  }
+  const kick = partOnGrid(env, 'kick', beats);
+  const snare = partOnGrid(env, 'snare', beats);
+  if (kick?.present && snare?.present) {
+    return (a, b) => { let n = 0; for (let s = a * SLOTS; s < b * SLOTS; s++) if (kick.hits[s] || snare.hits[s]) n++; return n / Math.max(1, b - a); };
+  }
+  return (a, b) => density(drums, a, b);
+}
+
+/**
+ * The drums double (or halve) their groove and keep it up for at least a bar and a half, or until they
+ * stop. A half-time where the band gets louder is a drop.
+ */
+function speedChanges(part: PartGrid, env: SourceEnvelopes, band: PartGrid[], beats: number[], bpb: number): SongMoment[] {
   const out: SongMoment[] = [];
+  const groove = grooveDensity(env, part, beats);
   const w = Math.max(2, Math.round(bpb / 2)); // half-bar windows
   const windows = Math.floor(beats.length / w);
-  const d = Array.from({ length: windows }, (_, k) => density(part, k * w, (k + 1) * w));
+  const d = Array.from({ length: windows }, (_, k) => groove(k * w, (k + 1) * w));
   const playing = Array.from({ length: windows }, (_, k) => mean(part.activity.slice(k * w, (k + 1) * w)) >= ACTIVE);
+  const hold = 3; // the new speed must last this many windows (a bar and a half)
   let last = -Infinity;
+  let halfFrom: number | null = null; // the groove's speed before a half time, until it comes back
   for (let k = 2; k < windows; k++) {
     if (!playing[k] || !playing[k - 1] || !playing[k - 2]) continue;
     const ref = (d[k - 1] + d[k - 2]) / 2;
-    // The speed before must have been steady (not a fill), and the new one must last (or stop dead).
+    // The speed before must have been steady (not a fill).
     if (Math.abs(d[k - 1] - d[k - 2]) > 0.35 * Math.max(d[k - 1], d[k - 2])) continue;
-    const stopsNext = k + 1 < windows && !playing[k + 1];
-    const next = k + 1 >= windows || stopsNext ? d[k] : d[k + 1];
+    // The windows after, up to where the drums stop or the song ends.
+    const after: number[] = [];
+    for (let j = k; j < Math.min(windows, k + hold) && playing[j]; j++) after.push(d[j]);
+    const stopsDead = after.length < hold && k + after.length < windows;
+    if (after.length < hold && !stopsDead) continue;
     const t = beats[k * w];
     if (t - last < 0.9 * (beats[Math.min(beats.length - 1, bpb)] - beats[0])) continue;
-    if (ref >= 0.75 && d[k] >= 1.7 * ref && d[k] - ref >= 0.75 && next >= 1.5 * ref) {
-      out.push({ time: t, kind: 'double-time', source: 'drums', level: 1, label: 'Double time', strength: Math.min(1, d[k] / ref / 4),
-        reason: `The drums go from about ${ref.toFixed(1)} to ${d[k].toFixed(1)} notes per beat.` });
+    // Every window must keep the new speed: one busy half bar (a hit, a fill) is not double time.
+    if (ref >= 0.75 && after.every((x) => x >= 1.5 * ref) && d[k] - ref >= 0.75) {
+      // Coming out of a half time into the groove from before it is not double time.
+      const back = halfFrom !== null && Math.abs(median(after) - halfFrom) <= 0.3 * halfFrom;
+      out.push(back
+        ? { time: t, kind: 'double-time', source: 'drums', level: 2, label: 'Full time', strength: 0.5,
+            reason: `The drums leave the half time and go back to the groove from before (about ${median(after).toFixed(1)} kick and snare notes per beat).` }
+        : { time: t, kind: 'double-time', source: 'drums', level: 1, label: 'Double time', strength: Math.min(1, d[k] / ref / 4),
+            reason: `The kick and snare go from about ${ref.toFixed(1)} to ${median(after).toFixed(1)} notes per beat${stopsDead ? ' until they stop' : ' and stay there'}.` });
+      halfFrom = null;
       last = t;
-    } else if (ref >= 1.5 && d[k] <= 0.55 * ref && next <= 0.65 * ref && d[k] > 0) {
-      out.push({ time: t, kind: 'half-time', source: 'drums', level: 2, label: 'Half time', strength: Math.min(1, ref / d[k] / 4),
-        reason: `The drums drop from about ${ref.toFixed(1)} to ${d[k].toFixed(1)} notes per beat.` });
+    } else if (ref >= 1 && after.every((x) => x <= 0.65 * ref) && d[k] > 0) {
+      // How full the band sounds: the mix with the bass and the other parts.
+      const full = (a: number, b: number) => mean(band.map((p) => mean(p.activity.slice(Math.max(0, a), b))));
+      const before = full(k * w - bpb, k * w);
+      const louder = full(k * w, k * w + bpb);
+      const drop = band.length > 0 && louder >= 1.2 * before && louder >= 0.5;
+      halfFrom = ref;
+      out.push(drop
+        ? { time: t, kind: 'drop', source: 'band', level: 1, label: 'Drop · Half time', strength: Math.min(1, louder),
+            reason: `The band gets louder while the drums go to half time (about ${ref.toFixed(1)} to ${median(after).toFixed(1)} kick and snare notes per beat).` }
+        : { time: t, kind: 'half-time', source: 'drums', level: 2, label: 'Half time', strength: Math.min(1, ref / Math.max(0.25, d[k]) / 4),
+            reason: `The kick and snare go from about ${ref.toFixed(1)} to ${median(after).toFixed(1)} notes per beat and stay there.` });
       last = t;
     }
   }
@@ -526,7 +578,7 @@ export function detectMoments(env: SourceEnvelopes, beats: number[], beatsPerBar
   out.push(...stopped);
   const stopTimes = stopped.filter((m) => m.kind === 'stop').map((m) => m.time);
   if (drums?.present) {
-    const speed = speedChanges(drums, beats, bpb);
+    const speed = speedChanges(drums, env, [mix, bass, melody].filter((p): p is PartGrid => Boolean(p?.present)), beats, bpb);
     out.push(...speed);
     // Fills need the drums on their own: in the mix, pads and bass make every bar look different.
     if (env.separated) out.push(...patternChanges(drums, 'drums', beats, bpb, firstDownbeat, [...speed.map((m) => m.time), ...stopTimes]));

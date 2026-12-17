@@ -276,7 +276,7 @@ function eventCandidate(event: SongEvent): TransientCandidate {
 }
 
 const MOMENT_CATEGORY: Record<SongMoment['kind'], TransientCandidate['suggestedCategory']> = {
-  entry: 'Effect', stop: 'Effect', return: 'Hit', 'double-time': 'Effect', 'half-time': 'Effect', fill: 'Hit', pattern: 'Effect', 'key-change': 'Effect', crash: 'Hit', roll: 'Effect',
+  entry: 'Effect', stop: 'Effect', return: 'Hit', 'double-time': 'Effect', 'half-time': 'Effect', drop: 'Hit', fill: 'Hit', pattern: 'Effect', 'key-change': 'Effect', crash: 'Hit', roll: 'Effect',
 };
 
 function momentCandidate(moment: SongMoment): TransientCandidate {

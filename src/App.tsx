@@ -632,7 +632,9 @@ export function App() {
       const mod = e.ctrlKey || e.metaKey;
       const modShortcut = mod && !e.altKey && !e.shiftKey && (e.key.toLowerCase() === 'z' || e.key.toLowerCase() === 'a');
       if (showHome || !editorOpen || projectBusy || !projectReady || (mod && !modShortcut) || e.altKey) return;
-      if (document.querySelector('dialog[open], [role="dialog"], [role="alertdialog"], [role="menu"]')) return;
+      // The section menu on the timeline is a popover: Space still plays (and closes it) instead of pressing its first name.
+      const popover = document.querySelector('dialog[open], [role="dialog"], [role="alertdialog"], [role="menu"]');
+      if (popover && !(e.code === 'Space' && popover.classList.contains('section-menu'))) return;
       if (
         shouldIgnoreGlobalShortcut(
           e.target as HTMLElement | null,
