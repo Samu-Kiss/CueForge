@@ -24,7 +24,6 @@ export const WORKFLOW_STEPS: WorkflowStep[] = [
     label: 'Review & edit',
     views: [
       { tab: 'markers', label: 'Cues' },
-      { tab: 'sequence-preview', label: 'Sequence' },
     ],
   },
   { id: 'export', number: 4, label: 'Export', views: [{ tab: 'validation-export', label: 'Export' }] },

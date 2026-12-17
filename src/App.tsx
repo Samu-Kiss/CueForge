@@ -102,11 +102,9 @@ import {
 } from './core/timelineNavigation';
 import { ShowSettingsPanel } from './components/settings/ShowSettingsPanel';
 import { ExportTab } from './components/tabs/ExportTab';
-import { SequencePreviewTab } from './components/tabs/SequencePreviewTab';
 import { AnalysisTab } from './components/tabs/AnalysisTab';
 import { MixerTab } from './components/tabs/MixerTab';
 import { MarkersTab } from './components/tabs/MarkersTab';
-import { CueInspector } from './components/tabs/CueInspector';
 
 import type { ActiveTab } from './components/activeTab';
 import { PlaybackEngine } from './core/playback/PlaybackEngine';
@@ -2070,8 +2068,6 @@ export function App() {
     requestAnimationFrame(() => focusName(5));
   }, []);
 
-  const focusedMarker = focusedMarkerId ? markers.find((m) => m.id === focusedMarkerId) : undefined;
-
   const stepSummaries: Record<WorkflowStepId, StepSummary> = {
     import: { state: 'done', hint: stems.length ? `${stems.length} stem${stems.length === 1 ? '' : 's'}` : 'Master audio' },
     analyze: stagedCandidates.length
@@ -2255,6 +2251,7 @@ export function App() {
           {/* TAB 1: MARKER & CUE EDITOR */}
           {activeTab === 'markers' && (
             <MarkersTab
+              sections={songSections}
               addManualMarkerAtPlayhead={addManualMarkerAtPlayhead}
               bulkCustomDelay={bulkCustomDelay}
               bulkCustomFade={bulkCustomFade}
@@ -2283,17 +2280,6 @@ export function App() {
               updateMarker={updateMarker}
               focusedMarkerId={focusedMarkerId}
               onFocusMarker={setFocusedMarkerId}
-              inspector={
-                <CueInspector
-                  marker={focusedMarker}
-                  cueNumber={focusedMarker ? compiledByMarkerId.get(focusedMarker.id)?.cueNumber : undefined}
-                  absoluteSmpte={focusedMarker ? compiledByMarkerId.get(focusedMarker.id)?.absoluteSmpte : undefined}
-                  config={config}
-                  updateMarker={updateMarker}
-                  deleteMarker={deleteMarker}
-                  seekPlayheadTo={seekPlayheadTo}
-                />
-              }
             />
           )}
 
@@ -2369,9 +2355,7 @@ export function App() {
           )}
 
           {/* TAB 2: SEQUENCE & TIMECODE SYNCHRONIZED PREVIEW */}
-          {activeTab === 'sequence-preview' && (
-            <SequencePreviewTab compiledShow={compiledShow} config={config} sections={songSections} />
-          )}
+
 
           {/* TAB 3: EXPORT VALIDATION & MA3 2.5.X MACRO GENERATOR */}
           {activeTab === 'validation-export' && (

@@ -54,7 +54,7 @@ export interface DawTimelineProps {
   waveformPeaks: number[];
   onRenameMarker?: (markerId: string) => void;
   onSelectMarker?: (markerId: string) => void;
-  /** The cue shown in the inspector; its flag is highlighted. */
+  /** Highlight the flag of the focused cue. */
   focusedMarkerId?: string | null;
   /** Colour of a cue's flag (its section's colour, or its category's). */
   cueColor?: (marker: Marker) => string;

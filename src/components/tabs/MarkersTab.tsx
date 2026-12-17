@@ -1,12 +1,39 @@
-import { useState, type Dispatch, ReactNode, SetStateAction } from 'react';
+import { sectionAt, sectionColor, type SongSection } from '../../core/sectionColors';
+import { CATEGORY_COLORS } from '../categoryColors';
+import { useState, type CSSProperties, type Dispatch, SetStateAction } from 'react';
 import { Play, Plus, Trash2 } from 'lucide-react';
 import { ExportConfiguration, Marker, MarkerCategory } from '../../types/cueforge';
 import { clampMarkerTime } from '../../core/timelineNavigation';
 
+function CueSeconds({ value, label, onCommit }: {
+  value: number; label: string; onCommit: (seconds: number) => void;
+}) {
+  const [draft, setDraft] = useState<string | null>(null);
+  return <input type="number" min={0} step="0.01" className="cue-seconds mono"
+    aria-label={label} value={draft ?? value}
+    onFocus={e => e.currentTarget.select()}
+    onChange={e => setDraft(e.currentTarget.value)}
+    onKeyDown={e => {
+      if (e.key === 'Escape') {
+        e.stopPropagation();
+        setDraft(null);
+        e.currentTarget.select();
+      }
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        e.currentTarget.blur();
+      }
+    }}
+    onBlur={e => {
+      const seconds = e.currentTarget.valueAsNumber;
+      if (draft !== null && Number.isFinite(seconds) && seconds >= 0 && seconds !== value) onCommit(seconds);
+      setDraft(null);
+    }} />;
+}
+
 export interface MarkersTabProps {
-  /** Shown beside the cue list. */
-  inspector?: ReactNode;
-  /** The cue shown in the inspector. */
+  sections: SongSection[];
+  /** Highlight the same cue in the list and timeline. */
   focusedMarkerId?: string | null;
   onFocusMarker?: (markerId: string) => void;
   addManualMarkerAtPlayhead: (category?: MarkerCategory) => void;
@@ -37,7 +64,7 @@ export interface MarkersTabProps {
   updateMarker: (id: string, patch: Partial<Marker>) => void;
 }
 
-export function MarkersTab({ addManualMarkerAtPlayhead, bulkCustomDelay, bulkCustomFade, compiledByMarkerId, config, deleteMarker, handleBulkCategory, handleBulkDelay, handleBulkDelete, handleBulkExportEnabled, handleBulkFade, handleBulkNudge, handleClearMarkerSelection, handleInvertMarkerSelection, handleSelectAllMarkers, handleSelectByCategory, markers, seekPlayheadTo, selectedMarkerIds, setBulkCustomDelay, setBulkCustomFade, setShowMarkerDetails, showMarkerDetails, sortedMarkers, toggleMarkerSelection, updateMarker, focusedMarkerId, onFocusMarker, inspector }: MarkersTabProps) {
+export function MarkersTab({ sections, addManualMarkerAtPlayhead, bulkCustomDelay, bulkCustomFade, compiledByMarkerId, config, deleteMarker, handleBulkCategory, handleBulkDelay, handleBulkDelete, handleBulkExportEnabled, handleBulkFade, handleBulkNudge, handleClearMarkerSelection, handleInvertMarkerSelection, handleSelectAllMarkers, handleSelectByCategory, markers, seekPlayheadTo, selectedMarkerIds, setBulkCustomDelay, setBulkCustomFade, setShowMarkerDetails, showMarkerDetails, sortedMarkers, toggleMarkerSelection, updateMarker, focusedMarkerId, onFocusMarker }: MarkersTabProps) {
   const [tool, setTool] = useState('Fade');
   return (
                 <div>
@@ -246,8 +273,12 @@ export function MarkersTab({ addManualMarkerAtPlayhead, bulkCustomDelay, bulkCus
                       ))}
                     </div>
                       </div>
-                  <button type="button" className="detail-toggle" aria-pressed={showMarkerDetails} onClick={() => setShowMarkerDetails((value) => !value)}>{showMarkerDetails ? "Hide technical columns" : "Show technical columns"}</button>
-                  <div className="cue-workspace">
+                  <div className="cue-summary">
+                    <span>Sequence <b>{config.sequenceId}</b> {config.sequenceName}</span>
+                    <span>Timecode <b>{config.timecodeId}</b> {config.timecodeName}</span>
+                    <span>{config.frameRate} fps</span>
+                    <button type="button" className="detail-toggle" aria-pressed={showMarkerDetails} onClick={() => setShowMarkerDetails((value) => !value)}>{showMarkerDetails ? "Hide technical columns" : "Show technical columns"}</button>
+                  </div>
                   <div
                     tabIndex={0}
                     role="region"
@@ -272,28 +303,34 @@ export function MarkersTab({ addManualMarkerAtPlayhead, bulkCustomDelay, bulkCus
                             />
                           </th>
                           <th>Cue #</th>
-                          <th>Export</th>
-                          <th>Marker</th>
+                          <th data-technical="">Export</th>
+                          <th>Name</th>
                           <th>Type</th>
                           <th>Time (s)</th>
-                          <th>Final Relative / Absolute SMPTE</th>
-                          <th>Cue Fade / Delay (s)</th>
-                          <th>MA3 Event Target</th>
+                          <th data-technical="">Final Relative / Absolute SMPTE</th>
+                          <th>Fade (s)</th>
+                          <th>Delay (s)</th>
+                          <th data-technical="">MA3 Event Target</th>
+                          <th>Note</th>
                           <th>Actions</th>
                         </tr>
                       </thead>
                       <tbody>
                         {sortedMarkers.map((marker) => {
                           const compiled = compiledByMarkerId.get(marker.id);
+                          const section = sectionAt(sections, marker.timestampSeconds);
+                          const tint = section ? sectionColor(section.label) : CATEGORY_COLORS[marker.category];
+                          const cueName = compiled ? 'cue ' + compiled.cueNumber : marker.label;
                           return (
                             <tr
                               key={marker.id}
+                              style={{ '--cue-tint': tint, '--cue-type': CATEGORY_COLORS[marker.category] } as CSSProperties}
                               className={`${marker.exportEnabled ? '' : 'row-disabled'} ${selectedMarkerIds.has(marker.id) ? 'row-selected' : ''} ${focusedMarkerId === marker.id ? 'row-focused' : ''}`}
                               aria-current={focusedMarkerId === marker.id ? 'true' : undefined}
                               onClick={() => onFocusMarker?.(marker.id)}
                               onFocusCapture={() => onFocusMarker?.(marker.id)}
                             >
-                              <td style={{ textAlign: 'center' }}>
+                              <td data-field="Select" style={{ textAlign: 'center' }}>
                                 <input
                                   type="checkbox"
                                   checked={selectedMarkerIds.has(marker.id)}
@@ -301,10 +338,11 @@ export function MarkersTab({ addManualMarkerAtPlayhead, bulkCustomDelay, bulkCus
                                   title={`Select marker ${marker.label}`}
                                 />
                               </td>
-                              <th scope="row" className="mono">
+                              <th data-field="Cue" scope="row" className="cue-id">
                                 {compiled ? `Cue ${compiled.cueNumber}` : '— (Off)'}
+                                {section && <small title={section.label}>{section.label}</small>}
                               </th>
-                              <td>
+                              <td data-technical="" data-field="Export">
                                 <input
                                   type="checkbox"
                                   checked={marker.exportEnabled}
@@ -316,7 +354,7 @@ export function MarkersTab({ addManualMarkerAtPlayhead, bulkCustomDelay, bulkCus
                                   title="Explicitly enable or disable export for this marker"
                                 />
                               </td>
-                              <td>
+                              <td data-field="Name">
                                 <input
                                   type="text"
                                   aria-label={`Name of ${compiled ? `cue ${compiled.cueNumber}` : 'marker'}`}
@@ -328,7 +366,7 @@ export function MarkersTab({ addManualMarkerAtPlayhead, bulkCustomDelay, bulkCus
                                   style={{ minWidth: '170px' }}
                                 />
                               </td>
-                              <td>
+                              <td data-field="Type">
                                 <select
                                   aria-label={`Type of ${compiled ? `cue ${compiled.cueNumber}` : 'marker'}`}
                                   value={marker.category}
@@ -346,7 +384,7 @@ export function MarkersTab({ addManualMarkerAtPlayhead, bulkCustomDelay, bulkCus
                                   <option value="Custom">Custom</option>
                                 </select>
                               </td>
-                              <td>
+                              <td data-field="Time (s)">
                                 <input
                                   type="number"
                                   step={0.01}
@@ -365,7 +403,7 @@ export function MarkersTab({ addManualMarkerAtPlayhead, bulkCustomDelay, bulkCus
                                   style={{ width: '92px' }}
                                 />
                               </td>
-                              <td className="mono">
+                              <td data-technical="" data-field="Timecode" className="mono">
                                 {compiled ? (
                                   <div>
                                     <div style={{ color: 'var(--accent-cyan)', fontSize: '0.75rem' }}>
@@ -379,49 +417,37 @@ export function MarkersTab({ addManualMarkerAtPlayhead, bulkCustomDelay, bulkCus
                                   <span style={{ color: 'var(--text-muted)' }}>Excluded by user</span>
                                 )}
                               </td>
-                              <td>
-                                <div style={{ display: 'flex', gap: '0.35rem', alignItems: 'center' }}>
-                                  <input
-                                    type="number"
-                                    step={0.1}
-                                    min={0}
-                                    value={marker.fadeInSeconds}
-                                    onChange={(e) =>
-                                      updateMarker(marker.id, {
-                                        fadeInSeconds: Math.max(0, Number(e.target.value || 0)),
-                                      })
-                                    }
-                                    title="Cue Fade In (seconds)"
-                                    style={{ width: '64px' }}
-                                  />
-                                  <span style={{ color: 'var(--text-muted)' }}>/</span>
-                                  <input
-                                    type="number"
-                                    step={0.1}
-                                    min={0}
-                                    value={marker.delaySeconds}
-                                    onChange={(e) =>
-                                      updateMarker(marker.id, {
-                                        delaySeconds: Math.max(0, Number(e.target.value || 0)),
-                                      })
-                                    }
-                                    title="Cue Delay (seconds)"
-                                    style={{ width: '64px' }}
-                                  />
-                                </div>
+                              <td data-field="Fade (s)">
+                                <CueSeconds value={marker.fadeInSeconds} label={'Fade seconds for ' + cueName}
+                                  onCommit={fadeInSeconds => updateMarker(marker.id, { fadeInSeconds })} />
                               </td>
-                              <td className="mono" style={{ fontSize: '0.75rem' }}>
+                              <td data-field="Delay (s)">
+                                <CueSeconds value={marker.delaySeconds} label={'Delay seconds for ' + cueName}
+                                  onCommit={delaySeconds => updateMarker(marker.id, { delaySeconds })} />
+                              </td>
+                              <td data-technical="" data-field="MA3 Event Target" className="mono" style={{ fontSize: '0.75rem' }}>
                                 {compiled ? (
                                   <span>
-                                    Ev#{compiled.eventIndex}{' '}
+                                    Go · Ev#{compiled.eventIndex}{' '}
                                     <strong style={{ color: '#f59e0b' }}>{compiled.token}</strong> → Seq{' '}
                                     {config.sequenceId} Cue {compiled.cueNumber}
+                                    {marker.fadeOutSeconds != null && <small> / Out {marker.fadeOutSeconds} s</small>}
                                   </span>
                                 ) : (
                                   '—'
                                 )}
                               </td>
-                              <td>
+                              <td data-field="Note" className="cue-note">
+                                <textarea
+                                  rows={1}
+                                  aria-label={'Note for ' + cueName}
+                                  placeholder="Add note"
+                                  title={marker.comment || 'Exports to the grandMA3 cue Note'}
+                                  value={marker.comment ?? ''}
+                                  onChange={e => updateMarker(marker.id, { comment: e.target.value || undefined })}
+                                />
+                              </td>
+                              <td data-field="Actions">
                                 <div style={{ display: 'flex', gap: '0.35rem' }}>
                                   <button
                                     type="button"
@@ -448,8 +474,6 @@ export function MarkersTab({ addManualMarkerAtPlayhead, bulkCustomDelay, bulkCus
                         })}
                       </tbody>
                     </table>
-                  </div>
-                  {inspector}
                   </div>
                 </div>
   );

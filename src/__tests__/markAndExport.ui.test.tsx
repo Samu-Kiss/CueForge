@@ -94,9 +94,7 @@ function invariantCounts() {
   return { markers: read('Markers'), cues: read('Cues'), events: read('Events') };
 }
 
-function markerTab() {
-  return screen.getByRole('tab', { name: /^Cues/ });
-}
+
 
 describe('Mark and export flow', () => {
   it('starts from the demo show with markers, cues and events in sync', async () => {
@@ -113,7 +111,6 @@ describe('Mark and export flow', () => {
     const user = userEvent.setup();
     await renderApp();
     const before = invariantCounts();
-    const tabCountBefore = Number(within(markerTab()).getByText(String(before.markers)).textContent);
 
     await user.click(screen.getByRole('button', { name: 'Add cue' }));
 
@@ -121,7 +118,7 @@ describe('Mark and export flow', () => {
     expect(after.markers).toBe(before.markers + 1);
     expect(after.cues).toBe(before.cues + 1);
     expect(after.events).toBe(before.events + 1);
-    expect(within(markerTab()).getByText(String(tabCountBefore + 1))).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: /^Review & edit/ })).toHaveTextContent(after.cues + ' cues');
     expect(screen.getAllByDisplayValue(`Structure Cue ${before.markers + 1}`).length).toBeGreaterThan(0);
   });
 
@@ -138,27 +135,24 @@ describe('Mark and export flow', () => {
     await user.clear(name);
     await user.type(name, 'House lights out');
     expect(name).toHaveValue('House lights out');
-    expect(screen.getByRole('complementary', { name: 'Cue inspector' })).toHaveTextContent('Cue 1');
 
     await user.selectOptions(screen.getByRole('combobox', { name: 'Type of cue 1' }), 'Hit');
     expect(screen.getByRole('combobox', { name: 'Type of cue 1' })).toHaveValue('Hit');
   });
 
-  it('edits the selected cue in the inspector', async () => {
+  it('keeps a multiline note with the cue across views and lets the user clear it', async () => {
     const user = userEvent.setup();
     await renderApp();
-    const inspector = screen.getByRole('complementary', { name: 'Cue inspector' });
-    expect(inspector).toHaveTextContent('Select a cue');
-
-    await user.click(screen.getByRole('textbox', { name: 'Name of cue 2' }));
-    const name = within(inspector).getByRole('textbox', { name: 'Name' });
-    expect(name).toHaveValue((screen.getByRole('textbox', { name: 'Name of cue 2' }) as HTMLInputElement).value);
-
-    await user.clear(name);
-    await user.type(name, 'Strobe hit');
-    expect(screen.getByRole('textbox', { name: 'Name of cue 2' })).toHaveValue('Strobe hit');
-    await user.selectOptions(within(inspector).getByRole('combobox', { name: 'Type' }), 'Effect');
-    expect(screen.getByRole('combobox', { name: 'Type of cue 2' })).toHaveValue('Effect');
+    const note = () => screen.getByRole('textbox', { name: 'Note for cue 2' });
+    const before = invariantCounts();
+    await user.clear(note());
+    await user.type(note(), 'Wash azul{Enter}Mover al puente');
+    await user.click(screen.getByRole('tab', { name: /^Analyze/ }));
+    await user.click(screen.getByRole('tab', { name: /^Review & edit/ }));
+    expect(note()).toHaveValue('Wash azul\nMover al puente');
+    expect(invariantCounts()).toEqual(before);
+    await user.clear(note());
+    expect(note()).toHaveValue('');
   });
 
   it('adds a marker with the M keyboard shortcut', async () => {
@@ -180,6 +174,7 @@ describe('Mark and export flow', () => {
     const newLabel = `Structure Cue ${markers + 1}`;
 
     await user.click(screen.getByRole('button', { name: 'Add cue' }));
+    await user.type(screen.getByRole('textbox', { name: 'Note for cue 1' }), 'Wash azul lento');
     await user.click(screen.getByRole('tab', { name: /^Export/ }));
 
     if (!screen.queryByRole('button', { name: 'Macro XML' })) await user.click(screen.getByRole('checkbox', { name: /Debug tools/ }));
@@ -194,6 +189,7 @@ describe('Mark and export flow', () => {
     const [macro, timecode] = await Promise.all(downloads.map((d) => blobText(d.blob)));
     expect(macro).toContain('<?xml');
     expect(macro).toContain(newLabel);
+    expect(macro).toContain('Wash azul lento');
     expect(timecode).toContain('<?xml');
     expect(timecode).toContain(newLabel);
     // The downloaded macro is exactly what the preview shows.
@@ -242,4 +238,74 @@ describe('Mark and export flow', () => {
     const macro = await blobText(downloads[0].blob);
     expect(macro).not.toContain(newLabel);
   });
+});
+
+it('selects all cues, deletes them and restores synchronized events through undo and redo', async () => {
+  await renderApp();
+  const initial = invariantCounts();
+  expect(initial.markers).toBeGreaterThan(0);
+  const shortcut = (key: string) => fireEvent.keyDown(document.body, {
+    key, ctrlKey: key !== 'Delete', code: key === 'Delete' ? key : 'Key' + key.toUpperCase(),
+  });
+  shortcut('a');
+  expect(document.querySelector('.cue-selection')).toHaveTextContent(initial.markers + ' selected');
+  shortcut('Delete');
+  const empty = { markers: 0, cues: 0, events: 0 };
+  expect(invariantCounts()).toEqual(empty);
+  shortcut('z');
+  expect(invariantCounts()).toEqual(initial);
+  shortcut('y');
+  expect(invariantCounts()).toEqual(empty);
+  shortcut('z');
+  expect(invariantCounts()).toEqual(initial);
+});
+
+it('switches between all four workflow steps without losing edits and resets timeline zoom', async () => {
+  await renderApp();
+  fireEvent.click(screen.getByRole('button', { name: 'Add cue' }));
+  const edited = invariantCounts();
+  for (const name of [/^Import/, /^Analyze/, /^Review & edit/, /^Export/, /^Review & edit/]) {
+    fireEvent.click(screen.getByRole('tab', { name }));
+    expect(screen.getByRole('tab', { name })).toHaveAttribute('aria-selected', 'true');
+    expect(invariantCounts()).toEqual(edited);
+  }
+  const fit = screen.getByRole('button', {name:'Fit'});
+  fireEvent.click(screen.getByRole('button', {name:'Zoom in'}));
+  expect(fit).toBeEnabled();
+  fireEvent.click(fit);
+  expect(fit).toBeDisabled();
+});
+
+it('keeps step controls accessible after resizing and restores the preferred timeline height', async () => {
+  const original = window.innerHeight;
+  try {
+    await renderApp();
+    const splitter = screen.getByRole('separator', {name:'Resize timeline'});
+    const preferred = splitter.getAttribute('aria-valuenow');
+    window.innerHeight = 630;
+    fireEvent(window, new Event('resize'));
+    expect(splitter).toHaveAttribute('aria-valuenow','330');
+    window.innerHeight = original;
+    fireEvent(window, new Event('resize'));
+    expect(splitter).toHaveAttribute('aria-valuenow',preferred);
+  } finally {
+    window.innerHeight = original;
+  }
+});
+
+it('edits fade and delay directly in the cue list and cancels a draft with Escape', async () => {
+  const user = userEvent.setup();
+  await renderApp();
+  for (const [field, seconds] of [['Fade', '1.25'], ['Delay', '0.35']]) {
+    const input = screen.getByRole('spinbutton', {name: field + ' seconds for cue 1'});
+    await user.clear(input);
+    await user.type(input, seconds);
+    if (field === 'Fade') await user.keyboard('{Enter}');
+    else await user.tab();
+    expect(input).toHaveValue(Number(seconds));
+    await user.clear(input);
+    await user.type(input, '7{Escape}');
+    await user.tab();
+    expect(input).toHaveValue(Number(seconds));
+  }
 });

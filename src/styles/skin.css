@@ -119,7 +119,7 @@ html { font-size-adjust: 0.52; }
 .table-wrapper { background: transparent; border: 0; border-top: 1px solid var(--border-subtle); border-radius: 0; }
 table.cue-table thead th { font-size: 12px; background: transparent; }
 table.cue-table td, table.cue-table th { border-color: var(--border-subtle); }
-.daw-panel .cue-inspector, .daw-panel aside { background: transparent; border-color: var(--border-subtle); box-shadow: none; }
+.daw-panel aside { background: transparent; border-color: var(--border-subtle); box-shadow: none; }
 .view-tabs { background: transparent; border: 0; }
 .view-tab.active { background: var(--accent-soft); color: var(--accent-text); }
 .daw-head, .daw-head strong, .daw-head-lane strong { font-size: 14px; }
@@ -208,7 +208,6 @@ table.cue-table { font-size: 14px; }
 table.cue-table td, table.cue-table th { padding-top: 7px; padding-bottom: 7px; }
 .step-view-title { font-size: 17px; }
 .view-tab { font-size: 14px; }
-.cue-field span, .cue-check { font-size: 13px; }
 
 /* ---------- Bulk selection ---------- */
 .daw-overlay .marker-pin.is-selected { width: 2px; margin-left: -1px; background: #fff; }
@@ -251,17 +250,44 @@ table.cue-table td, table.cue-table th { padding-top: 7px; padding-bottom: 7px; 
 .marker-tools-label { font-size: 12px; color: var(--text-muted); margin-right: 2px; }
 
 /* Sequence list: section first, quiet columns. */
-.sequence-target { margin: 0 0 10px; font-size: 13px; color: var(--text-secondary); }
-.sequence-target strong { color: var(--text-primary); }
-.sequence-table td, .sequence-table th { color: var(--text-secondary); }
-.sequence-table .sequence-name { color: var(--text-primary); font-weight: 600; }
-.sequence-table tbody th { color: var(--text-primary); }
-.sequence-table tr.is-section-start > * { border-top: 1px solid rgba(255,255,255,.14); }
-.sequence-section { display: inline-flex; align-items: center; gap: 7px; color: var(--text-primary); font-weight: 600; }
-.sequence-section::before { content: ''; width: 9px; height: 9px; border-radius: 2px; background: var(--band); }
-.sequence-section.is-repeat { color: var(--text-muted); font-weight: 400; }
-.sequence-section.is-repeat::before { opacity: .45; }
-.sequence-none { color: var(--text-muted); }
+
+.cue-summary { display:flex; align-items:center; flex-wrap:wrap; gap:4px 18px; padding:6px 0 10px; color:var(--text-secondary); font-size:12px; overflow-wrap:anywhere }
+.marker-table .cue-note { width:25%; min-width:160px }
+.marker-table .cue-note textarea {
+  display:block; width:100%; min-width:140px; box-sizing:border-box;
+  border:1px solid transparent; border-radius:var(--radius-control);
+  background:transparent; color:var(--text-primary); font:inherit; line-height:20px;
+  padding:5px 8px; resize:none; overflow:hidden; white-space:nowrap; text-overflow:ellipsis
+}
+.marker-table .cue-note textarea::placeholder { color:var(--text-muted) }
+.marker-table .cue-note textarea:hover { border-color:var(--border-subtle) }
+.marker-table .cue-note textarea:focus {
+  background:var(--bg-input); border-color:var(--cue-tint); outline:1px solid var(--cue-tint);
+  white-space:pre-wrap; overflow:auto; min-height:72px; resize:vertical
+}
+@container (width < 640px) { .marker-table .cue-note { width:100% } }
+.cue-summary b { color:var(--text-primary); font-variant-numeric:tabular-nums }
+.cue-summary .detail-toggle { margin-left:auto; padding:5px 0; font-size:12px }
+.marker-table table.cue-table :is(td,th) { padding-inline:7px }
+.marker-table table.cue-table .cue-id {
+  box-shadow:inset 3px 0 var(--cue-tint);
+  background:linear-gradient(90deg,color-mix(in srgb,var(--cue-tint) 14%,transparent),transparent), var(--bg-panel);
+  color:var(--text-primary); padding-left:11px; white-space:nowrap; font-variant-numeric:tabular-nums
+}
+.cue-id small { display:block; max-width:100px; overflow:hidden; text-overflow:ellipsis; color:color-mix(in srgb,var(--cue-tint) 72%,white); font:500 12px var(--font-ui) }
+.marker-table table.cue-table select {
+  color:color-mix(in srgb,var(--cue-type) 80%,white);
+  background-color:color-mix(in srgb,var(--cue-type) 10%,transparent);
+  color-scheme:dark; font-size:13px; border-radius:var(--radius-control)
+}
+.marker-table table.cue-table option { color:var(--text-primary); background:var(--bg-panel) }
+.marker-table table.cue-table input.cue-seconds {
+  width:72px; color:var(--text-primary); font-variant-numeric:tabular-nums;
+  border:1px solid var(--border-subtle); background:var(--bg-input); padding:4px 6px
+}
+.marker-table table.cue-table input.cue-seconds:focus { border-color:var(--cue-tint); outline:1px solid var(--cue-tint) }
+.marker-table table.cue-table input.cue-seconds:hover { border-color:var(--cue-tint) }
+.marker-table table.cue-table thead th { white-space:nowrap }
 
 /* Export: one action bar, the settings, and debug tools only on request. */
 .export-simple { flex-direction: column; align-items: stretch; flex-wrap: nowrap; gap: 14px; }
