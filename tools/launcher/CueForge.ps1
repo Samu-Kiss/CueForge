@@ -8,7 +8,6 @@ $ErrorActionPreference = 'Stop'
 $root = Resolve-Path (Join-Path $PSScriptRoot '..\..')
 $server = Join-Path $root 'tools\analysis-server'
 $python = Join-Path $server '.venv\Scripts\python.exe'
-$dist = Join-Path $root 'dist\index.html'
 $url = 'http://127.0.0.1:8765/'
 
 function Step($text) { Write-Host "`n== $text" -ForegroundColor Cyan }
@@ -28,25 +27,15 @@ if ($Shortcut) {
 }
 
 function Default-Browser {
-  # The browser Windows opens links with: its ProgId, then the program that ProgId runs.
-  try {
-    $progId = (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\Shell\Associations\UrlAssociations\https\UserChoice' -ErrorAction Stop).ProgId
-    $command = (Get-ItemProperty "Registry::HKEY_CLASSES_ROOT\$progId\shell\open\command" -ErrorAction Stop).'(default)'
-    if ($command -match '^\s*"([^"]+)"') { return $Matches[1] }
-    if ($command -match '^\s*(\S+\.exe)') { return $Matches[1] }
-  } catch {}
+  $zen = Join-Path $env:ProgramFiles 'Zen Browser\zen.exe'
+  if (Test-Path $zen) { return $zen }
   return $null
 }
 
 function Open-App {
   param($url, $browser)
-  # The default browser, as its own app window when it can (Chrome, Edge, Brave, Vivaldi, Opera).
-  # Projects are saved in the browser, so they stay in the browser that opened them.
-  if ($browser -and (Test-Path $browser) -and ((Split-Path $browser -Leaf) -match '^(chrome|msedge|brave|vivaldi|opera|launcher)\.exe$')) {
-    Start-Process $browser "--app=$url"
-  } else {
-    Start-Process $url
-  }
+  if ($browser) { Start-Process -FilePath $browser -ArgumentList $url }
+  else { Start-Process $url }
 }
 
 # Already running (a second double-click): just open another window.
@@ -77,26 +66,19 @@ if (-not $hasAdtof) {
   $ErrorActionPreference = 'Stop'
 }
 
-# 2. The built app. Rebuilt when asked, when missing, or when the sources changed since the last build.
-$needsBuild = $Rebuild -or -not (Test-Path $dist)
-if (-not $needsBuild) {
-  $built = (Get-Item $dist).LastWriteTime
-  $newer = Get-ChildItem (Join-Path $root 'src'), (Join-Path $root 'package.json'), (Join-Path $root 'index.html') -Recurse -File |
-    Where-Object { $_.LastWriteTime -gt $built } | Select-Object -First 1
-  $needsBuild = $null -ne $newer
-}
-if ($needsBuild) {
-  if (-not (Get-Command npm -ErrorAction SilentlyContinue)) {
-    throw 'Node.js is needed to build CueForge. Install it from https://nodejs.org and run CueForge again.'
+# 2. Serve the sources with Vite. Keep the production build available on request.
+if (-not (Get-Command node -ErrorAction SilentlyContinue)) { throw 'Node.js is required to run CueForge.' }
+Push-Location $root
+try {
+  if (-not (Test-Path 'node_modules\vite\package.json')) {
+    pnpm install
+    if ($LASTEXITCODE -ne 0) { throw 'Dependency installation failed.' }
   }
-  Step 'Building CueForge'
-  Push-Location $root
-  try {
-    if (-not (Test-Path 'node_modules') -or $Rebuild) { npm ci; if ($LASTEXITCODE -ne 0) { throw 'npm ci failed.' } }
-    npm run build
-    if ($LASTEXITCODE -ne 0) { throw 'The build failed (see above).' }
-  } finally { Pop-Location }
-}
+  if ($Rebuild) {
+    pnpm run build
+    if ($LASTEXITCODE -ne 0) { throw 'The build failed.' }
+  }
+} finally { Pop-Location }
 
 # 3. Open the app window as soon as the server answers.
 $openApp = ${function:Open-App}.ToString()
@@ -105,12 +87,19 @@ $opener = Start-Job -ArgumentList $url, $openApp, $browser -ScriptBlock {
   param($url, $openApp, $browser)
   # The server loads the models before it answers; that can take a minute the first time.
   for ($i = 0; $i -lt 360; $i++) {
-    try { Invoke-WebRequest -UseBasicParsing -TimeoutSec 2 ($url + 'health') | Out-Null; break } catch { Start-Sleep -Milliseconds 500 }
+    try {
+      Invoke-WebRequest -UseBasicParsing -TimeoutSec 2 'http://127.0.0.1:8766/health' | Out-Null
+      Invoke-WebRequest -UseBasicParsing -TimeoutSec 2 ($url + 'health') | Out-Null
+      break
+    } catch { Start-Sleep -Milliseconds 500 }
   }
-  & ([scriptblock]::Create($openApp)) $url $browser
+  if ($i -lt 360) { & ([scriptblock]::Create($openApp)) $url $browser }
 }
 
 # 4. The server runs in this window. Close it (or Ctrl+C) to stop CueForge.
 Step "CueForge is starting on $url  -  close this window to stop it"
-Push-Location $server
-try { & $python server.py } finally { Pop-Location; Remove-Job $opener -Force -ErrorAction SilentlyContinue }
+Push-Location $root
+try {
+  & node scripts/studio.mjs
+  if ($LASTEXITCODE -ne 0) { throw 'CueForge stopped unexpectedly.' }
+} finally { Pop-Location; Remove-Job $opener -Force -ErrorAction SilentlyContinue }
