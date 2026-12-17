@@ -34,10 +34,6 @@ body.is-resizing { cursor: row-resize; user-select: none; }
 .daw-shell .brand-group { display: flex; align-items: center; gap: 10px; min-width: 0; flex: 0 1 auto; }
 .daw-shell .brand-logo { width: 28px; height: 28px; font-size: 11px; display: grid; place-items: center; flex-shrink: 0; }
 .daw-shell .step-bar { flex: 1 1 auto; }
-.daw-shell .invariant-ribbon { flex: 0 0 auto; gap: 2px; padding: 0; border: 0; background: none; }
-.daw-shell .invariant-stat { padding: 4px 8px; font-size: 11px; }
-.daw-shell .invariant-stat strong { font-size: 12px; }
-.daw-shell .invariant-equals { color: var(--text-muted); font-size: 11px; }
 
 /* Project menu */
 .project-menu { position: relative; display: flex; flex-direction: column; min-width: 0; }
@@ -354,7 +350,6 @@ body.is-resizing { cursor: row-resize; user-select: none; }
 
 /* ---------- Smaller screens ---------- */
 @media (max-width: 1100px) {
-  .daw-shell .invariant-ribbon { display: none; }
   .daw { --head-w: 150px; }
 }
 @media (max-width: 760px) {

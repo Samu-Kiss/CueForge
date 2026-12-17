@@ -1883,7 +1883,12 @@ export function App() {
 
   // Agents (the CueForge MCP server, via the local server) work on this project through the same
   // actions as the UI. Rebuilt every render, so each command sees the latest state.
-  const [agentStatus, setAgentStatus] = useState<{ connected: boolean; lastAction?: string }>({ connected: false });
+  const [agentAction, setAgentAction] = useState<{ project: string; text: string }>();
+  useEffect(() => {
+    if (!agentAction) return;
+    const timer = window.setTimeout(() => setAgentAction(undefined), 5000);
+    return () => window.clearTimeout(timer);
+  }, [agentAction]);
   const agentHost = useRef<AgentHost>();
   const agentBridge = useRef<ReturnType<typeof startAgentBridge>>();
   agentHost.current = {
@@ -1946,7 +1951,7 @@ export function App() {
       id: p.id, name: p.name, updatedAt: p.updatedAt, cues: p.markerCount, durationSeconds: p.durationSeconds, bpm: p.bpm,
     })),
     openProject: async (id) => handleOpenProject(id),
-    notify: (text) => setAgentStatus((prev) => ({ ...prev, lastAction: text })),
+    notify: (text) => setAgentAction({ project: projectId, text }),
   };
   useEffect(() => {
     if (!localServerEnabled()) return;
@@ -1955,7 +1960,6 @@ export function App() {
       baseUrl: location.origin === LOCAL_ANALYSIS_URL ? '' : LOCAL_ANALYSIS_URL,
       project: () => (editorOpenRef.current && agentHost.current ? agentHost.current.state().project : null),
       run: (tool, args) => runAgentTool(agentHost.current!, tool, args),
-      onStatus: (connected) => setAgentStatus((prev) => ({ ...prev, connected })),
     });
     agentBridge.current = bridge;
     return () => bridge.stop();
@@ -2121,7 +2125,7 @@ export function App() {
           onBack={editorOpen ? () => { setCreateOnHome(false); setShowHome(false); } : undefined}
         />
       ) : projectReady && (<>
-      <AppHeader compiledShow={compiledShow} validationReport={validationReport} projectMenu={projectMenu} agent={agentStatus}>
+      <AppHeader compiledShow={compiledShow} projectMenu={projectMenu} agentAction={agentAction?.project === projectId ? agentAction.text : undefined}>
         <StepBar activeTab={activeTab} setActiveTab={setActiveTab} summaries={stepSummaries} />
       </AppHeader>
 

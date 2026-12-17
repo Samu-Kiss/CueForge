@@ -97,34 +97,6 @@ code, pre, .mono {
 }
 
 /* Invariant Telemetry Ribbon */
-.invariant-ribbon {
-  display: flex;
-  align-items: center;
-  gap: 0.65rem;
-  flex-wrap: wrap;
-}
-
-.invariant-stat {
-  display: flex;
-  align-items: center;
-  gap: 0.45rem;
-  padding: 0.4rem 0.75rem;
-  border-radius: var(--radius-control);
-  background: var(--bg-panel-elevated);
-  border: 1px solid var(--border-subtle);
-  font-size: 0.82rem;
-}
-
-.invariant-stat strong {
-  font-size: 1rem;
-  color: var(--accent-ma3);
-}
-
-.invariant-equals {
-  color: var(--text-muted);
-  font-weight: 700;
-}
-
 /* Timeline Section */
 
 .marker-pin {
@@ -836,11 +808,6 @@ input[type='checkbox'], input[type='range'] { accent-color: var(--accent-ma3); }
 .app-header { min-height: 88px; padding: 18px 4px; background: transparent; border: 0; border-bottom: 1px solid var(--border-subtle); border-radius: 0; }
 .brand-logo { width: 42px; height: 42px; border-radius: var(--radius-panel); background: #e8e8ee; color: #232329; font-size: 15px; letter-spacing: -1px; }
 .version-pill { background: #2b2b30; border-color: #39393f; color: var(--text-secondary); font-size: 10px; font-weight: 500; }
-.invariant-ribbon { gap: 8px; }
-.invariant-stat { background: transparent; border-color: transparent; padding: 6px 10px; font-size: 12px; color: var(--text-secondary); gap: 9px; }
-.invariant-stat strong { font-size: 14px; color: var(--text-primary); font-weight: 500; }
-.invariant-stat:last-child { border: 0; border-radius: 999px; background: #22352e; margin-left: 8px; }
-.invariant-equals { font-size: 11px; opacity: .5; }
 .btn { border-radius: var(--radius-panel); min-height: 35px; padding: 7px 12px; font-size: 12px; font-weight: 500; background: #303034; border-color: #3b3b41; transition: background .15s, border-color .15s; }
 .btn:hover:not(:disabled) { background: #3b3b41; border-color: #56565f; }
 .btn-primary { background: var(--accent-ma3); color: #15223b; border-color: transparent; font-weight: 650; }
@@ -868,8 +835,6 @@ table.cue-table input, table.cue-table select { background: #242428; border-colo
   .app-shell { padding-inline: 18px; }
 }
 @media (max-width: 900px) {
-  .invariant-ribbon { gap: 2px; }
-  .invariant-stat { padding-inline: 6px; }
 }
 @media (max-width: 600px) {
   .app-shell { padding: 0 10px 20px; gap: 12px; }
@@ -881,7 +846,6 @@ table.cue-table input, table.cue-table select { background: #242428; border-colo
 }
 /* Progressive disclosure keeps the editing surface focused. */
 .app-shell { max-width: 1480px; gap: 18px; }
-.invariant-ribbon .invariant-stat:not(:last-child), .invariant-equals { display: none; }
 .disclosure > summary { cursor: pointer; color: var(--text-secondary); font-size: 12px; font-weight: 500; padding: 9px 0; list-style: none; display: flex; align-items: center; gap: 9px; }
 .disclosure > summary::before { content: '›'; font-size: 18px; line-height: 1; transition: transform .15s; }
 .disclosure[open] > summary::before { transform: rotate(90deg); }
@@ -996,7 +960,6 @@ table.cue-table thead th { padding-top: 8px; padding-bottom: 8px; }
 }
 .brand-logo { background: var(--accent-ma3); color: var(--accent-ink); border-radius: var(--radius-control); font-weight: 700; }
 .version-pill { background: transparent; border-color: var(--border-strong); }
-.invariant-stat:last-child { background: #15261f; }
 .btn { background: var(--bg-panel-elevated); border-color: var(--border-strong); color: var(--text-primary); border-radius: var(--radius-control); }
 .btn:hover:not(:disabled) { background: #26282d; border-color: #3a3d44; }
 .btn-primary { background: var(--accent-ma3); color: var(--accent-ink); border-color: transparent; }
@@ -1272,10 +1235,3 @@ table.cue-table tbody tr.row-focused { background: var(--accent-soft); box-shado
 .playhead-track { position: absolute; inset: 0; pointer-events: none; z-index: 15; }
 .playhead-track > .playhead-line { left: 0; margin-left: -1px; will-change: transform; }
 .stem-waveform-box .playhead-track > .playhead-line { background: #ffffff; }
-
-/* An agent can reach this project (CueForge MCP server): a quiet pill with its last action. */
-.invariant-ribbon .invariant-stat.agent-status {
-  display: inline-flex; align-items: center; gap: 6px; max-width: 260px;
-  border: 1px solid var(--border-subtle); border-radius: 999px; background: transparent; color: var(--text-secondary);
-}
-.invariant-stat.agent-status span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

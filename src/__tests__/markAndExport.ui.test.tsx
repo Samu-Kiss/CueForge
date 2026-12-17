@@ -105,7 +105,8 @@ describe('Mark and export flow', () => {
     expect(counts.markers).toBeGreaterThan(0);
     expect(counts.cues).toBe(counts.markers);
     expect(counts.events).toBe(counts.markers);
-    expect(screen.getByLabelText('Core Invariant Status')).toHaveTextContent('In sync');
+    expect(screen.queryByText('In sync')).toBeNull();
+    expect(screen.queryByText('Agent ready')).toBeNull();
   });
 
   it('adds a confirmed marker at the playhead with the Add marker button', async () => {
