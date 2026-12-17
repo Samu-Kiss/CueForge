@@ -27,18 +27,32 @@ if ($Shortcut) {
   exit 0
 }
 
+function Default-Browser {
+  # The browser Windows opens links with: its ProgId, then the program that ProgId runs.
+  try {
+    $progId = (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\Shell\Associations\UrlAssociations\https\UserChoice' -ErrorAction Stop).ProgId
+    $command = (Get-ItemProperty "Registry::HKEY_CLASSES_ROOT\$progId\shell\open\command" -ErrorAction Stop).'(default)'
+    if ($command -match '^\s*"([^"]+)"') { return $Matches[1] }
+    if ($command -match '^\s*(\S+\.exe)') { return $Matches[1] }
+  } catch {}
+  return $null
+}
+
 function Open-App {
-  param($url)
-  $edge = @("${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe", "$env:ProgramFiles\Microsoft\Edge\Application\msedge.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
-  $chrome = @("$env:ProgramFiles\Google\Chrome\Application\chrome.exe", "$env:LocalAppData\Google\Chrome\Application\chrome.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
-  $browser = if ($chrome) { $chrome } else { $edge }
-  if ($browser) { Start-Process $browser "--app=$url" } else { Start-Process $url }
+  param($url, $browser)
+  # The default browser, as its own app window when it can (Chrome, Edge, Brave, Vivaldi, Opera).
+  # Projects are saved in the browser, so they stay in the browser that opened them.
+  if ($browser -and (Test-Path $browser) -and ((Split-Path $browser -Leaf) -match '^(chrome|msedge|brave|vivaldi|opera|launcher)\.exe$')) {
+    Start-Process $browser "--app=$url"
+  } else {
+    Start-Process $url
+  }
 }
 
 # Already running (a second double-click): just open another window.
 try {
   Invoke-WebRequest -UseBasicParsing -TimeoutSec 2 ($url + 'health') | Out-Null
-  Open-App $url
+  Open-App $url (Default-Browser)
   exit 0
 } catch { }
 
@@ -86,13 +100,14 @@ if ($needsBuild) {
 
 # 3. Open the app window as soon as the server answers.
 $openApp = ${function:Open-App}.ToString()
-$opener = Start-Job -ArgumentList $url, $openApp -ScriptBlock {
-  param($url, $openApp)
+$browser = Default-Browser
+$opener = Start-Job -ArgumentList $url, $openApp, $browser -ScriptBlock {
+  param($url, $openApp, $browser)
   # The server loads the models before it answers; that can take a minute the first time.
   for ($i = 0; $i -lt 360; $i++) {
     try { Invoke-WebRequest -UseBasicParsing -TimeoutSec 2 ($url + 'health') | Out-Null; break } catch { Start-Sleep -Milliseconds 500 }
   }
-  & ([scriptblock]::Create($openApp)) $url
+  & ([scriptblock]::Create($openApp)) $url $browser
 }
 
 # 4. The server runs in this window. Close it (or Ctrl+C) to stop CueForge.

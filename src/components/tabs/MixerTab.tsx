@@ -9,6 +9,7 @@ import { TransientCandidate } from '../../core/multiBandAnalysis';
 import { StemCanvasWaveform } from '../waveform/StemCanvasWaveform';
 import type { ActiveTab } from '../activeTab';
 import type { ParsedChart } from '../../core/chart/chartParser';
+import { TrimPanel, type TrimControls } from './TrimPanel';
 
 export interface MixerTabProps {
   analysisMode: AnalysisMode;
@@ -23,6 +24,8 @@ export interface MixerTabProps {
   /** The chord chart that names the sections, and how to load one. */
   songChart: ParsedChart | null;
   onSongChart: (file: File) => void;
+  /** Cutting the song to a part of it. */
+  trim: TrimControls;
   handleStemVolumeChange: (stemId: string, volume: number) => void;
   handleToggleStemMute: (stemId: string) => void;
   handleToggleStemSolo: (stemId: string) => void;
@@ -34,7 +37,7 @@ export interface MixerTabProps {
   stems: AudioStem[];
 }
 
-export function MixerTab({ analysisMode, config, handlePromoteAllStemCandidates, handlePromoteStemCandidates, handleRemoveStem, handleStemTypeChange, handleStemUpload, handleAudioUpload, handleDawFileImport, songChart, onSongChart, handleStemVolumeChange, handleToggleStemMute, handleToggleStemSolo, isAnalyzingStems, seekPlayheadTo, setActiveTab, setStems, stagedCandidates, stems }: MixerTabProps) {
+export function MixerTab({ analysisMode, config, handlePromoteAllStemCandidates, handlePromoteStemCandidates, handleRemoveStem, handleStemTypeChange, handleStemUpload, handleAudioUpload, handleDawFileImport, songChart, onSongChart, trim, handleStemVolumeChange, handleToggleStemMute, handleToggleStemSolo, isAnalyzingStems, seekPlayheadTo, setActiveTab, setStems, stagedCandidates, stems }: MixerTabProps) {
   return (
     <div>
       <div className="import-zones">
@@ -78,6 +81,8 @@ export function MixerTab({ analysisMode, config, handlePromoteAllStemCandidates,
           onFiles={handleDawFileImport}
         />
       </div>
+
+      <TrimPanel {...trim} />
 
       {stems.length > 0 && (
         <div className="import-stems-bar">

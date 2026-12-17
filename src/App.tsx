@@ -1,4 +1,5 @@
 import { detailFromBuffer, WaveformDetail } from './core/waveformDetail';
+import { sliceAudioBuffer, trimBeatGrid, trimCandidates, trimMarkers, trimSections, wavFromChannels, type TrimRange } from './core/audioTrim';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   BeatGridPoint,
@@ -899,6 +900,9 @@ export function App() {
       songAnalysisRef.current = null;
       appliedAnalysisRef.current = null;
       sectionNamesRef.current.clear();
+      trimUndoRef.current = null;
+      setCanUndoTrim(false);
+      setTrimMessage('');
       // The chart stays: it may have come first (new project, Import tab). Its tempo check skips a mismatch.
       setSongSections([]);
       if (analyze) void runModelAnalysis(decoded, epoch, analysisMode, [], 'song');
@@ -1453,6 +1457,82 @@ export function App() {
     setProjectList(await listLibraryProjects());
   }
 
+  /** What a cut changed, so it can be undone. */
+  const trimUndoRef = useRef<null | {
+    masterBuffer: AudioBuffer | null; masterDetail?: WaveformDetail; playback?: Blob; audioName: string; waveformPeaks: number[];
+    stems: AudioStem[]; markers: Marker[]; beatGrid: BeatGridPoint[]; sections: TimelineSection[]; candidates: TransientCandidate[];
+    duration: number; analysis: SongAnalysis | null; applied: SongAnalysis | null;
+  }>(null);
+  const [canUndoTrim, setCanUndoTrim] = useState(false);
+  const [trimMessage, setTrimMessage] = useState('');
+
+  /** Cut the song (mix and stems) to `range`; cues, grid, sections and suggestions move with it. */
+  function trimSong(range: TrimRange) {
+    const end = Math.min(range.end, config.songDurationSeconds);
+    const start = Math.max(0, Math.min(range.start, end));
+    if (end - start < 1) { setTrimMessage('The part to keep must be at least one second long.'); return; }
+    const cut = { start, end };
+    setIsPlaying(false);
+    engine.pause();
+    trimUndoRef.current = { masterBuffer, masterDetail, playback: playbackBlob.current, audioName: audioFileName, waveformPeaks,
+      stems, markers, beatGrid, sections: songSections, candidates: stagedCandidates, duration: config.songDurationSeconds,
+      analysis: songAnalysisRef.current, applied: appliedAnalysisRef.current };
+    setCanUndoTrim(true);
+    const peakCount = waveformPeaks.length || 600;
+    if (masterBuffer) {
+      const sliced = sliceAudioBuffer(masterBuffer, cut);
+      setMasterBuffer(sliced);
+      setMasterDetail(detailFromBuffer(sliced));
+      setWaveformPeaks(extractWaveformPeaks(sliced.getChannelData(0), peakCount));
+      playbackBlob.current = wavFromChannels(Array.from({ length: sliced.numberOfChannels }, (_, i) => sliced.getChannelData(i)), sliced.sampleRate);
+    }
+    const cutStems = stems.map((stem) => {
+      if (!stem.audioBuffer) return { ...stem, candidates: trimCandidates(stem.candidates, cut) };
+      const sliced = sliceAudioBuffer(stem.audioBuffer, cut);
+      return { ...stem, audioBuffer: sliced, durationSeconds: sliced.duration, waveformPeaks: extractWaveformPeaks(sliced.getChannelData(0), stem.waveformPeaks.length || 600), candidates: trimCandidates(stem.candidates, cut) };
+    });
+    setStems(cutStems);
+    if (!masterBuffer && cutStems.some((s) => s.audioBuffer)) rebuildCompositeFromStems(cutStems, true);
+    setMarkers((prev) => trimMarkers(prev, cut));
+    setBeatGrid((prev) => trimBeatGrid(prev, cut));
+    setSongSections((prev) => trimSections(prev, cut));
+    setStagedCandidates((prev) => trimCandidates(prev, cut));
+    // The analysis was on the uncut song: the grid and sections above carry it; analyze again for the rest.
+    songAnalysisRef.current = null;
+    appliedAnalysisRef.current = null;
+    sectionNamesRef.current.clear();
+    const duration = Number((end - start).toFixed(3));
+    setConfig((prev) => ({ ...prev, songDurationSeconds: duration }));
+    engine.seek(0); playheadStore.set(0);
+    setViewport(computeZoomedViewport(duration, 1, 0));
+    setTrimMessage(`Cut to ${start.toFixed(2)}–${end.toFixed(2)} s of the original. Cues, beat grid and sections moved with it; analyze again for new suggestions.`);
+  }
+
+  function undoTrim() {
+    const before = trimUndoRef.current;
+    if (!before) return;
+    setIsPlaying(false);
+    engine.pause();
+    setMasterBuffer(before.masterBuffer);
+    setMasterDetail(before.masterDetail);
+    playbackBlob.current = before.playback;
+    setAudioFileName(before.audioName);
+    setWaveformPeaks(before.waveformPeaks);
+    setStems(before.stems);
+    setMarkers(before.markers);
+    setBeatGrid(before.beatGrid);
+    setSongSections(before.sections);
+    setStagedCandidates(before.candidates);
+    songAnalysisRef.current = before.analysis;
+    appliedAnalysisRef.current = before.applied;
+    setConfig((prev) => ({ ...prev, songDurationSeconds: before.duration }));
+    engine.seek(0); playheadStore.set(0);
+    setViewport(computeZoomedViewport(before.duration, 1, 0));
+    trimUndoRef.current = null;
+    setCanUndoTrim(false);
+    setTrimMessage('Cut undone.');
+  }
+
   const handleOpenDemo = () => runProjectAction(() => switchToProject(demoProject()));
 
   const handleCreateProject = ({ name, audio, stems: stemFiles = [], chart: chartFile }: NewProjectRequest) => runProjectAction(async () => {
@@ -1725,6 +1805,9 @@ export function App() {
     songAnalysisRef.current = null;
     appliedAnalysisRef.current = null;
     sectionNamesRef.current.clear();
+    trimUndoRef.current = null;
+    setCanUndoTrim(false);
+    setTrimMessage('');
     songChartRef.current = snapshot.songChart ?? null;
     setSongChart(snapshot.songChart ?? null);
     setSongSections([]);
@@ -2109,6 +2192,8 @@ export function App() {
               handleDawFileImport={handleDawFileImport}
               songChart={songChart}
               onSongChart={(file) => void loadSongChart(file)}
+              trim={{ duration: config.songDurationSeconds, hasAudio: Boolean(masterBuffer || stems.some((st) => st.audioBuffer)),
+                playhead: currentPlayhead, onTrim: trimSong, canUndo: canUndoTrim, onUndo: undoTrim, message: trimMessage }}
               analysisMode={analysisMode}
               config={config}
               handlePromoteAllStemCandidates={handlePromoteAllStemCandidates}
