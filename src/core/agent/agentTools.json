@@ -1,0 +1,670 @@
+{
+  "$comment": "Tools CueForge offers to agents over MCP. Run by src/core/agent/agentTools.ts in the app; served by tools/analysis-server/cueforge_bridge.py.",
+  "tools": [
+    {
+      "name": "get_project",
+      "description": "The open project: name, song, duration, tempo and meter, sections, how many cues and suggestions, export settings and where the playhead is.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "list_cues",
+      "description": "The cues in time order: id, cue number, label, time, bar.beat, section, category, fade, delay, comment and whether they export. Filter with from/to (seconds).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": "number",
+            "description": "Start of the range in seconds."
+          },
+          "to": {
+            "type": "number",
+            "description": "End of the range in seconds."
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "list_sections",
+      "description": "The song sections (intro, verse, chorus...) with start and end in seconds and bars.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "list_suggestions",
+      "description": "Cue suggestions from the audio analysis still waiting for review: id, time, bar.beat, section, label, kind and why it was suggested. Filter with from/to (seconds).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": "number",
+            "description": "Start of the range in seconds."
+          },
+          "to": {
+            "type": "number",
+            "description": "End of the range in seconds."
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "list_tracks",
+      "description": "The audio tracks of the project: the full mix and each stem (drums, bass, vocals, other...), with id, name, type, mute/solo/volume and how many suggestions came from it.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "get_track_activity",
+      "description": "How loud each track is over time, per bar (default), beat or second, in dB (-60 = silent); with bands, also its low (<200 Hz), mid and high (>3 kHz) levels. Use it to see where an instrument or the voice comes in, drops out, builds or peaks. At most 400 steps per call: narrow with from/to.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "tracks": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Track ids from list_tracks (default: all, mix included)."
+          },
+          "from": {
+            "type": "number",
+            "description": "Start of the range in seconds."
+          },
+          "to": {
+            "type": "number",
+            "description": "End of the range in seconds."
+          },
+          "per": {
+            "type": "string",
+            "enum": [
+              "bar",
+              "beat",
+              "second"
+            ],
+            "description": "Step size (default bar)."
+          },
+          "bands": {
+            "type": "boolean",
+            "description": "Also give low/mid/high band levels per step."
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "export_track_audio",
+      "description": "Save the audio of tracks (the mix and/or stems), whole or a stretch, as WAV files on this computer and return their paths, to analyze them with your own tools (Python, librosa, ffmpeg...). The files go to tools/analysis-server/agent-files and are overwritten by the next export with the same name. Times in the file start at `from`.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "tracks": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Track ids from list_tracks (default: all, mix included)."
+          },
+          "from": {
+            "type": "number",
+            "description": "Start in seconds (default 0)."
+          },
+          "to": {
+            "type": "number",
+            "description": "End in seconds (default: end of the song)."
+          },
+          "mono": {
+            "type": "boolean",
+            "description": "Mix down to one channel (default false)."
+          },
+          "sampleRate": {
+            "type": "integer",
+            "enum": [
+              22050,
+              44100,
+              48000
+            ],
+            "description": "Resample to this rate (default: the track's own)."
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "list_moments",
+      "description": "Musical moments the analysis found on each part: drums or voice coming in, stops, fills, double time, key changes..., with the part, strength (0-1) and why. Needs an analysis run.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": "number",
+            "description": "Start of the range in seconds."
+          },
+          "to": {
+            "type": "number",
+            "description": "End of the range in seconds."
+          },
+          "minStrength": {
+            "type": "number",
+            "description": "Only moments at least this strong (0-1)."
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "list_drum_hits",
+      "description": "Drum hits by piece (kick, snare, tom, hihat, cymbal) from the drum transcription, with bar.beat. Needs an analysis with the local server and drums.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": "number",
+            "description": "Start of the range in seconds."
+          },
+          "to": {
+            "type": "number",
+            "description": "End of the range in seconds."
+          },
+          "pieces": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "kick",
+                "snare",
+                "tom",
+                "hihat",
+                "cymbal"
+              ]
+            }
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "set_track",
+      "description": "Mute, solo or set the volume of a track, to listen to it (playback).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Stem id from list_tracks."
+          },
+          "muted": {
+            "type": "boolean"
+          },
+          "solo": {
+            "type": "boolean"
+          },
+          "volume": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "add_cues",
+      "description": "Add cues. Give each a time in seconds, or a bar (and beat) on the beat grid. Returns the new ids.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "cues": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "object",
+              "properties": {
+                "label": {
+                  "type": "string",
+                  "description": "Cue name (becomes the grandMA3 cue name)."
+                },
+                "time": {
+                  "type": "number",
+                  "description": "Seconds from the start of the song."
+                },
+                "bar": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "description": "Bar number (1-based), instead of time."
+                },
+                "beat": {
+                  "type": "number",
+                  "minimum": 1,
+                  "description": "Beat in the bar (1-based, default 1)."
+                },
+                "category": {
+                  "type": "string",
+                  "enum": [
+                    "Structure",
+                    "Hit",
+                    "Effect",
+                    "Note",
+                    "Custom"
+                  ],
+                  "description": "Cue category (default Hit)."
+                },
+                "fadeIn": {
+                  "type": "number",
+                  "description": "Fade in seconds (default 0)."
+                },
+                "delay": {
+                  "type": "number",
+                  "description": "Delay in seconds (default 0)."
+                },
+                "comment": {
+                  "type": "string",
+                  "description": "Exported as the cue Note."
+                }
+              },
+              "required": [
+                "label"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "cues"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "update_cues",
+      "description": "Change cues: label, time (or bar/beat), category, fade, delay, comment, whether they export.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "updates": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "description": "Cue id."
+                },
+                "label": {
+                  "type": "string",
+                  "description": "New name."
+                },
+                "time": {
+                  "type": "number",
+                  "description": "New time in seconds."
+                },
+                "bar": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "description": "Move to this bar (1-based)."
+                },
+                "beat": {
+                  "type": "number",
+                  "minimum": 1,
+                  "description": "Beat in that bar (default 1)."
+                },
+                "category": {
+                  "type": "string",
+                  "enum": [
+                    "Structure",
+                    "Hit",
+                    "Effect",
+                    "Note",
+                    "Custom"
+                  ],
+                  "description": "Cue category (default Hit)."
+                },
+                "fadeIn": {
+                  "type": "number",
+                  "description": "Fade in seconds."
+                },
+                "fadeOut": {
+                  "type": "number",
+                  "description": "Out-fade in seconds."
+                },
+                "delay": {
+                  "type": "number",
+                  "description": "Delay in seconds."
+                },
+                "comment": {
+                  "type": "string",
+                  "description": "Exported as the cue Note; empty string clears it."
+                },
+                "exportEnabled": {
+                  "type": "boolean",
+                  "description": "false keeps the cue out of the export."
+                }
+              },
+              "required": [
+                "id"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "updates"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "delete_cues",
+      "description": "Delete cues by id.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Cue ids, as list_cues gives them."
+          }
+        },
+        "required": [
+          "ids"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "shift_cues",
+      "description": "Move cues earlier or later by seconds or by beats (negative moves earlier).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Cue ids, as list_cues gives them."
+          },
+          "seconds": {
+            "type": "number",
+            "description": "Seconds to move."
+          },
+          "beats": {
+            "type": "number",
+            "description": "Beats to move, on the current tempo."
+          }
+        },
+        "required": [
+          "ids"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "snap_cues",
+      "description": "Move cues onto the nearest beat or downbeat of the beat grid. Without ids, every cue.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Cue ids, as list_cues gives them."
+          },
+          "to": {
+            "type": "string",
+            "enum": [
+              "beat",
+              "bar"
+            ],
+            "description": "Nearest beat (default) or nearest bar start."
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "accept_suggestions",
+      "description": "Turn analysis suggestions into cues, the same as clicking ✓ on the timeline.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Suggestion ids from list_suggestions."
+          }
+        },
+        "required": [
+          "ids"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "dismiss_suggestions",
+      "description": "Drop analysis suggestions, the same as clicking ✕ on the timeline.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Suggestion ids from list_suggestions."
+          }
+        },
+        "required": [
+          "ids"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "rename_section",
+      "description": "Rename a song section (its cue and its pending suggestions follow).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "start": {
+            "type": "number",
+            "description": "Section start in seconds, as list_sections gives it."
+          },
+          "label": {
+            "type": "string",
+            "description": "New name, e.g. Chorus 2."
+          }
+        },
+        "required": [
+          "start",
+          "label"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "set_tempo",
+      "description": "Set the tempo and/or meter. The beat grid is rebuilt from it.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "bpm": {
+            "type": "number",
+            "minimum": 30,
+            "maximum": 300
+          },
+          "beatsPerBar": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 16
+          },
+          "beatUnit": {
+            "type": "integer",
+            "enum": [
+              4,
+              8
+            ]
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "set_export_settings",
+      "description": "Change grandMA3 export settings: pool numbers, names, frame rate, timecode start, latency, execution mode.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "songTitle": {
+            "type": "string",
+            "description": "Song / show title."
+          },
+          "sequenceId": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "sequenceName": {
+            "type": "string",
+            "description": "Sequence name."
+          },
+          "timecodeId": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "timecodeName": {
+            "type": "string",
+            "description": "Timecode show name."
+          },
+          "macroId": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "frameRate": {
+            "type": "number",
+            "enum": [
+              24,
+              25,
+              29.97,
+              30
+            ]
+          },
+          "timecodeStart": {
+            "type": "string",
+            "description": "Timecode of the song start, HH:MM:SS:FF."
+          },
+          "latencyMs": {
+            "type": "number",
+            "description": "Latency compensation in ms."
+          },
+          "executionMode": {
+            "type": "string",
+            "enum": [
+              "Goto(Status)",
+              "Go+"
+            ]
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "validate_export",
+      "description": "Check the show before export: the same checks as the Export tab, with errors and warnings.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "playback",
+      "description": "Play, pause or move the playhead, to listen to a spot.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "play",
+              "pause",
+              "seek"
+            ]
+          },
+          "time": {
+            "type": "number",
+            "description": "Where to put the playhead, in seconds (seek, or play from there)."
+          }
+        },
+        "required": [
+          "action"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "undo_cues",
+      "description": "Undo (or redo) the last cue changes, like Ctrl+Z / Ctrl+Y.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "redo": {
+            "type": "boolean"
+          },
+          "steps": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 50,
+            "description": "How many steps (default 1)."
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "list_projects",
+      "description": "The projects saved in this browser.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "open_project",
+      "description": "Open another saved project (the current one is saved first).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Project id from list_projects."
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "additionalProperties": false
+      }
+    }
+  ]
+}

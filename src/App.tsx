@@ -124,6 +124,9 @@ import { DawTimeline } from './components/timeline/DawTimeline';
 import { DawToolbar, type SnapMode } from './components/timeline/DawToolbar';
 import { ProjectHome, type NewProjectRequest } from './components/projects/ProjectHome';
 import { ProjectMenu } from './components/projects/ProjectMenu';
+import { runAgentTool, type AgentHost } from './core/agent/agentTools';
+import { startAgentBridge } from './core/agent/agentBridge';
+import { LOCAL_ANALYSIS_URL, localServerEnabled } from './core/ml/localAnalysisServer';
 
 export function App() {
   const [masterDetail, setMasterDetail] = useState<WaveformDetail>();
@@ -1878,6 +1881,87 @@ export function App() {
   const editorOpenRef = useRef(editorOpen);
   editorOpenRef.current = editorOpen;
 
+  // Agents (the CueForge MCP server, via the local server) work on this project through the same
+  // actions as the UI. Rebuilt every render, so each command sees the latest state.
+  const [agentStatus, setAgentStatus] = useState<{ connected: boolean; lastAction?: string }>({ connected: false });
+  const agentHost = useRef<AgentHost>();
+  const agentBridge = useRef<ReturnType<typeof startAgentBridge>>();
+  agentHost.current = {
+    state: () => ({
+      project: { id: projectId, name: config.songTitle },
+      audioFileName,
+      durationSeconds: config.songDurationSeconds,
+      bpm,
+      timeSignature,
+      markers,
+      beatGrid,
+      sections: songSections,
+      suggestions: analysisMode === 'structure' ? stagedCandidates : [],
+      config,
+      playheadSeconds: currentPlayhead(),
+      isPlaying,
+      canUndo: history.past.length > 0,
+      canRedo: history.future.length > 0,
+      undoSteps: history.past.length,
+      redoSteps: history.future.length,
+      mix: masterBuffer,
+      tracks: stems.map((stem) => ({
+        id: stem.id, name: stem.name, type: stem.stemType, muted: stem.muted, solo: stem.solo, volume: stem.volume,
+        suggestions: stagedCandidates.filter((c) => c.sourceStemId === stem.id).length, audio: stem.audioBuffer ?? null,
+      })),
+      analysis: appliedAnalysisRef.current ?? songAnalysisRef.current,
+    }),
+    setMarkers: (update) => setMarkers(update),
+    deleteMarkers,
+    acceptSuggestions: (ids) => ids.forEach(confirmSuggestion),
+    dismissSuggestions: (ids) => removeCandidates(new Set(ids), 'dismissed'),
+    renameSection,
+    setBpm: handleBpmChange,
+    setTimeSignature: handleTimeSignatureChange,
+    setConfig: (patch, timecodeStart) => {
+      setConfig((prev) => ({ ...prev, ...patch }));
+      if (timecodeStart !== undefined || patch.frameRate !== undefined) {
+        setSmpteOffsetInput(formatSecondsToSmpte(patch.timecodeOffsetSeconds ?? config.timecodeOffsetSeconds, patch.frameRate ?? config.frameRate));
+      }
+    },
+    play: (from) => {
+      if (from !== undefined) seekPlayheadTo(from, true);
+      if (!isPlaying) handleTogglePlay();
+    },
+    pause: () => { if (isPlaying) handleTogglePlay(); },
+    seek: (seconds) => seekPlayheadTo(seconds, true),
+    setTrack: (id, patch) => {
+      const stem = stems.find((x) => x.id === id);
+      if (!stem) return;
+      if (patch.muted !== undefined && patch.muted !== stem.muted) handleToggleStemMute(id);
+      if (patch.solo !== undefined && patch.solo !== stem.solo) handleToggleStemSolo(id);
+      if (patch.volume !== undefined) handleStemVolumeChange(id, patch.volume);
+    },
+    saveFile: (name, data) => {
+      if (!agentBridge.current) return Promise.reject(new Error('the local server is not reachable'));
+      return agentBridge.current.saveFile(name, data);
+    },
+    stepHistory: (redo) => setHistory((h) => stepCues(h, redo)),
+    listProjects: async () => (await listLibraryProjects()).map((p) => ({
+      id: p.id, name: p.name, updatedAt: p.updatedAt, cues: p.markerCount, durationSeconds: p.durationSeconds, bpm: p.bpm,
+    })),
+    openProject: async (id) => handleOpenProject(id),
+    notify: (text) => setAgentStatus((prev) => ({ ...prev, lastAction: text })),
+  };
+  useEffect(() => {
+    if (!localServerEnabled()) return;
+    const bridge = startAgentBridge({
+      // Same origin when CueForge is served by the launcher; otherwise the launcher's address.
+      baseUrl: location.origin === LOCAL_ANALYSIS_URL ? '' : LOCAL_ANALYSIS_URL,
+      project: () => (editorOpenRef.current && agentHost.current ? agentHost.current.state().project : null),
+      run: (tool, args) => runAgentTool(agentHost.current!, tool, args),
+      onStatus: (connected) => setAgentStatus((prev) => ({ ...prev, connected })),
+    });
+    agentBridge.current = bridge;
+    return () => bridge.stop();
+  }, []);
+  useEffect(() => agentBridge.current?.refresh(), [projectId, editorOpen, config.songTitle]);
+
   async function persistCurrentProject(value = latestProject.current!) {
     if (!editorOpenRef.current) return;
     const operation = saveQueue.current.catch(() => {}).then(() => saveLibraryProject(value));
@@ -2037,7 +2121,7 @@ export function App() {
           onBack={editorOpen ? () => { setCreateOnHome(false); setShowHome(false); } : undefined}
         />
       ) : projectReady && (<>
-      <AppHeader compiledShow={compiledShow} validationReport={validationReport} projectMenu={projectMenu}>
+      <AppHeader compiledShow={compiledShow} validationReport={validationReport} projectMenu={projectMenu} agent={agentStatus}>
         <StepBar activeTab={activeTab} setActiveTab={setActiveTab} summaries={stepSummaries} />
       </AppHeader>
 

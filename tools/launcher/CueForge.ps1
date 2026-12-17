@@ -98,6 +98,7 @@ $opener = Start-Job -ArgumentList $url, $openApp, $browser -ScriptBlock {
 
 # 4. The server runs in this window. Close it (or Ctrl+C) to stop CueForge.
 Step "CueForge is starting on $url  -  close this window to stop it"
+Write-Host "Agents (MCP): ${url}mcp  -  keep the project open in the browser"
 Push-Location $root
 try {
   & node scripts/studio.mjs
