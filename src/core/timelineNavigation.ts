@@ -272,3 +272,12 @@ export function followPlayheadViewport(
   if (Math.abs(startSeconds - viewport.startSeconds) < 1e-4) return null;
   return { ...viewport, startSeconds };
 }
+
+// Pointer navigation only. Explicit jumps to cues, sections and suggestions
+// retain their exact timestamps, including pickups between beats.
+export function snapPlayhead(time: number, grid: BeatGridPoint[], mode: 'off' | 'beat' | 'bar',
+  duration: number, bypass = false): number {
+  const targets = mode === 'bar' ? grid.filter(point => point.beat === 1) : grid;
+  return snapTimeToBeatGrid(time, targets, mode !== 'off' && !bypass && grid.length > 1,
+    duration, Infinity).timestampSeconds;
+}

@@ -15,7 +15,8 @@ const GROUPS: { title: string; keys: [string, string][] }[] = [
     ['Alt or Ctrl + wheel', 'Zoom at the pointer'],
     ['Shift + wheel', 'Scroll'],
     ['Drag a section edge', 'Move where the section starts (arrow keys when focused)'],
-    ['S', 'Snap on / off'],
+    ['S', 'Snap playhead and cues on / off'],
+    ['Alt + click or drag', 'Move the playhead freely'],
     ['G', 'Grid on / off'],
   ] },
   { title: 'Cues', keys: [
@@ -26,7 +27,8 @@ const GROUPS: { title: string; keys: [string, string][] }[] = [
     ['Shift / Ctrl + click a flag', 'Add the cue to the selection'],
     ['Ctrl + A', 'Select every cue'],
     ['Delete', 'Delete the selected cues'],
-    ['Ctrl + Z', 'Undo the last delete'],
+    ['Ctrl + Z', 'Undo cue edit'],
+    ['Ctrl + Y / Ctrl + Shift + Z', 'Redo cue edit'],
     ['Esc', 'Clear the selection'],
   ] },
   { title: 'App', keys: [

@@ -26,6 +26,15 @@ app and opens CueForge served by this server. The manual steps:
 
 Linux/macOS: `./setup.sh`, then `.venv/bin/python server.py`.
 
+## Drum hits (ADTOF)
+
+Setup also installs [ADTOF](https://github.com/MZehren/ADTOF) (Zehren, Alunno, Bientinesi) through its
+PyTorch port [ADTOF-pytorch](https://github.com/xavriley/ADTOF-pytorch), pinned to one commit. It
+transcribes the separated drums into kick, snare, toms, hi-hat and cymbals, so CueForge can name
+the hits and find crashes and rolls. **Its weights are CC BY-NC-SA 4.0 (non-commercial)**: they are
+not part of CueForge and are installed separately. Without ADTOF the server works as before and the
+app falls back to its own, rougher band analysis. `/health` reports `"drums": true` when it is in.
+
 ## Notes
 
 - Also serves the built app from `../../dist` (`CUEFORGE_APP_DIR` changes it) with the

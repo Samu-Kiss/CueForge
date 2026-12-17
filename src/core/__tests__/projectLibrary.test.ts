@@ -77,6 +77,17 @@ describe('Project library and portable archives', () => {
     expect(imported.stems[0].volume).toBe(0.4);
     expect(await imported.audio?.text()).toBe('playback bytes');
     expect(new Float32Array(await imported.stems[0].audio!.data.arrayBuffer())).toEqual(new Float32Array([...left, ...right]));
+    expect(imported.songChart).toBeUndefined();
+  });
+
+  it('keeps the corrected chord chart in a portable project', async () => {
+    const original = project('archive-chart');
+    original.songChart = { title: 'Grande Eres', key: 'Ab', bpm: 72, beatsPerBar: 4, sections: [
+      { name: 'Intro', label: 'Intro', kind: 'Intro', repeats: 1, bars: 4, chords: 4, lyrics: [], reference: false },
+      { name: 'Coro final', label: 'Final Chorus', kind: 'Chorus', repeats: 2, chords: 8, lyrics: ['Grande eres'], reference: false, keyChange: 'Bb' },
+    ] };
+    const imported = await importProjectArchive(await exportProjectArchive(original));
+    expect(imported.songChart).toEqual(original.songChart);
   });
 
   it('exports empty projects without inventing audio', async () => {

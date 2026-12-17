@@ -6,7 +6,7 @@
 
 import type { ParsedChart } from './chartParser';
 
-export interface SequenceItem { name: string; kind: string; repeats: number; bars?: number }
+export interface SequenceItem { name: string; kind: string; repeats: number; bars?: number; keyChange?: string }
 type Section = { start: number; end: number; label: string };
 
 /** Cost of calling a detected section of type `detected` by a chart section of type `chart`. */
@@ -72,9 +72,13 @@ export function alignToSequence<S extends Section>(sections: S[], sequence: Sequ
       const group = sections.slice(pi, i);
       // A repeated item gets one section per pass: the audio's boundaries when it shows them all,
       // otherwise equal passes on the bar lines ("Hook ×2" heard as one section).
-      if (item.repeats > 1 && group.length >= item.repeats) out.unshift(...group.map((s) => ({ ...s, label: item.name })));
-      else if (item.repeats > 1) out.unshift(...splitPasses(group, item, barSeconds, downbeats));
-      else out.unshift({ ...group[0], end: group[group.length - 1].end, label: item.name });
+      let pieces: S[];
+      if (item.repeats > 1 && group.length >= item.repeats) pieces = group.map((s) => ({ ...s, label: item.name }));
+      else if (item.repeats > 1) pieces = splitPasses(group, item, barSeconds, downbeats);
+      else pieces = [{ ...group[0], end: group[group.length - 1].end, label: item.name }];
+      // The chart's key change happens where its section starts.
+      if (item.keyChange !== undefined) pieces[0] = { ...pieces[0], keyChange: item.keyChange };
+      out.unshift(...pieces);
     }
     i = pi;
     j = pj;
@@ -106,5 +110,5 @@ function splitPasses<S extends Section>(group: S[], item: SequenceItem, barSecon
 
 /** The chart read top to bottom, left column then right, is the song's sequence. */
 export function chartSequence(chart: ParsedChart): SequenceItem[] {
-  return chart.sections.map((s) => ({ name: s.label, kind: s.kind, repeats: s.repeats, bars: s.bars }));
+  return chart.sections.map((s) => ({ name: s.label, kind: s.kind, repeats: s.repeats, bars: s.bars, ...(s.keyChange !== undefined ? { keyChange: s.keyChange } : {}) }));
 }

@@ -92,7 +92,7 @@ flowchart LR
    - The black window is the server: leave it open while you work, close it to stop CueForge.
 3. Optional: `CueForge.bat -Shortcut` puts a CueForge shortcut on the desktop.
 
-After a `git pull`, the launcher rebuilds the app by itself when the code changed (`CueForge.bat -Rebuild` forces it).
+The launcher uses Vite for live frontend updates on http://127.0.0.1:8765/ and forwards analysis requests to Python on loopback port 8766. Restart for Python changes. Use `CueForge.bat -Rebuild` to also generate a production build.
 
 > Projects live in the browser per address. Projects you made in `npm run dev` (`localhost:5173`) do not show up at `127.0.0.1:8765`: download them as backups there (project menu → Download backup) and open them with **Open file**.
 

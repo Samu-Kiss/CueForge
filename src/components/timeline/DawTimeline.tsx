@@ -1,11 +1,13 @@
+import { formatTime } from '../tabs/TrimPanel';
+import { tintFor } from '../../core/trackColors';
 import { useEffect, useMemo, useRef, useState, type ChangeEvent, type CSSProperties, type MutableRefObject, type Dispatch, type ReactNode, type SetStateAction } from 'react';
-import { AudioLines, Plus, Volume2 } from 'lucide-react';
+import { AudioLines, Plus, Volume2, Trash2, X } from 'lucide-react';
 import { BeatGridPoint, ExportConfiguration, Marker } from '../../types/cueforge';
 import { CountInMode, getCountInBeatInfo } from '../../core/countIn';
 import { AudioStem } from '../../core/stemManager';
 import { TimeSignature } from '../../core/metronome';
 import { detailFromBuffer, WaveformDetail } from '../../core/waveformDetail';
-import { TimelineViewport, ensureTimeVisibleInViewport, nudgeMarkerTimestamp, snapTimeToBeatGrid, timeToViewportPercent, viewportRatioToTime } from '../../core/timelineNavigation';
+import { TimelineViewport, ensureTimeVisibleInViewport, nudgeMarkerTimestamp, snapPlayhead, snapTimeToBeatGrid, timeToViewportPercent, viewportRatioToTime } from '../../core/timelineNavigation';
 import { CATEGORY_COLORS } from '../categoryColors';
 import { WaveformLaneCanvas } from '../waveform/WaveformLaneCanvas';
 import { PlayheadCursor } from '../playback/PlayheadCursor';
@@ -41,6 +43,7 @@ export interface DawTimelineProps {
   snapMode: SnapMode;
   stems: AudioStem[];
   /** Sections strip and suggested cues; positioned into the Structure and Cues lanes by CSS. */
+  trim?: { start:number; end:number; move:(edge:'start'|'end',time:number)=>void };
   suggestionLayer?: ReactNode;
   suggestionCount: number;
   suppressNextWaveformClickRef: MutableRefObject<boolean>;
@@ -68,8 +71,6 @@ export interface DawTimelineProps {
 
 const MASTER_COLOR = { color: '#8c939b', played: '#dde1e5' };
 /** Stems share one neutral grey so section and cue colours stay the only colour on the timeline. */
-const STEM_COLOR = { color: '#8c939bcc', played: '#d3d8dd' };
-
 /**
  * The DAW-style timeline: a ruler with bars and beats, a Structure lane, a Cues lane and one row
  * per track. Each row has its header (name, mute, solo, volume) on the left and its waveform on
@@ -87,10 +88,13 @@ export function DawTimeline(props: DawTimelineProps) {
     if (!detail) { detail = detailFromBuffer(stem.audioBuffer); stemDetails.current.set(stem.audioBuffer, detail); }
     return detail;
   };
-  const pointerTime = (clientX: number, element: HTMLElement) => {
+  const { trim } = props;
+  const percent = (time:number) => 100 * (time - viewport.startSeconds) / viewport.visibleDurationSeconds;
+  const pointerTime = (clientX: number, element: HTMLElement, altKey: boolean) => {
     const rect = element.getBoundingClientRect();
     const ratio = (clientX - rect.left) / Math.max(1, rect.width);
-    return viewportRatioToTime(ratio, viewport, config.songDurationSeconds);
+    const time = viewportRatioToTime(ratio, viewport, config.songDurationSeconds);
+    return snapPlayhead(time, beatGrid, snapMode, config.songDurationSeconds, altKey);
   };
   // Cue flags take two rows so close cues don't cover each other's names.
   const [laneWidth, setLaneWidth] = useState(0);
@@ -145,8 +149,8 @@ export function DawTimeline(props: DawTimelineProps) {
             {(props.selectedMarkerIds?.size ?? 0) > 0 ? (
               <span className="cue-selection" role="group" aria-label="Selected cues">
                 <span>{props.selectedMarkerIds!.size} selected</span>
-                <button type="button" className="cue-selection-btn is-danger" onClick={props.onDeleteSelected}>Delete {props.selectedMarkerIds!.size}</button>
-                <button type="button" className="cue-selection-btn" onClick={props.onClearSelection} aria-label="Clear selection">Clear</button>
+                <button type="button" className="cue-selection-btn is-danger" onClick={props.onDeleteSelected} aria-label="Delete selected cues" title="Delete selected cues (Del)"><Trash2 size={14}/></button>
+                <button type="button" className="cue-selection-btn" onClick={props.onClearSelection} aria-label="Clear selection" title="Clear selection (Esc)"><X size={14}/></button>
               </span>
             ) : (props.lastDeletedCount ?? 0) > 0 ? (
               <span className="cue-selection" role="status">
@@ -173,7 +177,7 @@ export function DawTimeline(props: DawTimelineProps) {
             </div>
           ) : stems.map((stem, idx) => (
             <div key={stem.id} className={`daw-head daw-track-head ${silent(stem) ? 'is-muted' : ''}`}
-              style={{ gridRow: 4 + idx, ['--track' as string]: stem.color }}>
+              style={{ gridRow: 4 + idx, ['--track' as string]: tintFor(stem.stemType).tint }}>
               <div className="daw-track-title">
                 <span className="daw-track-dot" aria-hidden="true" />
                 <StemName name={stem.name} fileName={stem.fileName} onRename={(name) => props.onRenameStem?.(stem.id, name)} />
@@ -205,8 +209,8 @@ export function DawTimeline(props: DawTimelineProps) {
                 showBeatGridOverlay={showBeatGridOverlay} snappedBeatId={snappedBeatId} />
             </div>
           ) : stems.map((stem, idx) => (
-            <div key={stem.id} className={`daw-lane daw-lane-track ${silent(stem) ? 'is-muted' : ''}`} style={{ gridRow: 4 + idx }}>
-              <WaveformLaneCanvas peaks={stem.waveformPeaks} detail={detailFor(stem)} color={STEM_COLOR.color} playedColor={STEM_COLOR.played}
+            <div key={stem.id} className={`daw-lane daw-lane-track is-tinted ${silent(stem) ? 'is-muted' : ''}`} style={{ gridRow: 4 + idx, ['--track' as string]: tintFor(stem.stemType).tint }}>
+              <WaveformLaneCanvas peaks={stem.waveformPeaks} detail={detailFor(stem)} color={tintFor(stem.stemType).wave} playedColor={tintFor(stem.stemType).played}
                 viewport={viewport} songDurationSeconds={config.songDurationSeconds} beatGrid={beatGrid}
                 showBeatGridOverlay={showBeatGridOverlay} snappedBeatId={snappedBeatId} />
             </div>
@@ -226,11 +230,11 @@ export function DawTimeline(props: DawTimelineProps) {
               container.classList.add('is-scrubbing');
               suppressNextWaveformClickRef.current = true;
               beginScrub();
-              seekPlayheadTo(pointerTime(e.clientX, container));
+              seekPlayheadTo(pointerTime(e.clientX, container, e.altKey));
             }}
             onPointerMove={(e) => {
               if (!e.currentTarget.hasPointerCapture(e.pointerId) || dragPointerRef.current) return;
-              seekPlayheadTo(pointerTime(e.clientX, e.currentTarget));
+              seekPlayheadTo(pointerTime(e.clientX, e.currentTarget, e.altKey));
             }}
             onLostPointerCapture={(e) => {
               e.currentTarget.classList.remove('is-scrubbing');
@@ -239,10 +243,45 @@ export function DawTimeline(props: DawTimelineProps) {
             }}
             onClick={(e) => {
               if (suppressNextWaveformClickRef.current) { suppressNextWaveformClickRef.current = false; return; }
-              seekPlayheadTo(pointerTime(e.clientX, e.currentTarget));
+              seekPlayheadTo(pointerTime(e.clientX, e.currentTarget, e.altKey));
             }}
-            title="Click or drag to move the playhead · Ctrl + wheel to zoom · Shift + wheel to scroll"
+            title="Click or drag to move the playhead (Alt bypasses snap) · Ctrl + wheel to zoom · Shift + wheel to scroll"
           >
+            {trim && <div className="trim-overlay">
+              <div className="trim-shade" style={{right: (100-percent(trim.start))+'%'}} />
+              <div className="trim-shade" style={{left: percent(trim.end)+'%'}} />
+              {(['start','end'] as const).map(edge => {
+                const pos = percent(trim[edge]);
+                if (pos < -0.001 || pos > 100.001) return null;
+                const first = edge === 'start';
+                return <button key={edge} type="button" role="slider" className={'trim-handle trim-'+edge}
+                  aria-label={'Trim '+edge} aria-valuenow={trim[edge]} aria-valuetext={formatTime(trim[edge])}
+                  aria-valuemin={first ? 0 : trim.start+1} aria-valuemax={first ? trim.end-1 : config.songDurationSeconds}
+                  title={'Drag to set '+edge+' (Alt bypasses snap)'} style={{left:pos+'%'}}
+                  onClick={e=>e.stopPropagation()} onLostPointerCapture={e=>e.stopPropagation()}
+                  onPointerDown={e=>{
+                    if (e.button !== 0) return;
+                    const el = e.currentTarget;
+                    const rect = el.getBoundingClientRect();
+                    el.dataset.offset = String(e.clientX - (first ? rect.left : rect.right));
+                    el.setPointerCapture(e.pointerId);
+                  }}
+                  onPointerMove={e=>{
+                    const el = e.currentTarget;
+                    const lane = waveformContainerRef.current;
+                    if (lane && el.hasPointerCapture(e.pointerId))
+                      trim.move(edge,pointerTime(e.clientX-Number(el.dataset.offset),lane,e.altKey));
+                  }}
+                  onKeyDown={e=>{
+                    if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+                    e.stopPropagation();
+                    e.preventDefault();
+                    trim.move(edge,trim[edge]+(e.shiftKey ? 0.1 : 0.01)*(e.key==='ArrowLeft' ? -1 : 1));
+                  }}>
+                  <span>{first ? 'IN' : 'OUT'}</span>
+                </button>;
+              })}
+            </div>}
             {suggestionLayer}
 
             {markers.map((m) => {

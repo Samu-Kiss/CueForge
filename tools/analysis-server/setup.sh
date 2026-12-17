@@ -10,4 +10,6 @@ else
   .venv/bin/pip install torch torchaudio
 fi
 .venv/bin/pip install -r requirements.txt
+# Drum transcription (ADTOF, PyTorch port; weights CC BY-NC-SA 4.0, installed separately).
+.venv/bin/pip install "https://github.com/xavriley/ADTOF-pytorch/archive/85c192e78f716ea0b111cc8a5ee4a8f6a3a4f8a9.zip"
 echo "Done. Start with: .venv/bin/python server.py"

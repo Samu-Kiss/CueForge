@@ -1,24 +1,26 @@
 import type { ChangeEvent, Dispatch, SetStateAction } from 'react';
 import { ImportDropZone } from '../layout/ImportDropZone';
-import { FileAudio, FileCode, Layers, Plus, Sparkles, Trash2 } from 'lucide-react';
+import { FileAudio, FileCode, FileText, Layers, Plus, Scissors, Sparkles, Trash2 } from 'lucide-react';
 import { ExportConfiguration } from '../../types/cueforge';
-import { AnalysisMode } from '../../core/structureAnalysis';
-import { STEM_ANALYSIS_LABELS } from '../../core/stemAnalysis';
 import { AudioStem, StemType } from '../../core/stemManager';
 import { TransientCandidate } from '../../core/multiBandAnalysis';
 import { StemCanvasWaveform } from '../waveform/StemCanvasWaveform';
 import type { ActiveTab } from '../activeTab';
+import type { ParsedChart } from '../../core/chart/chartParser';
 
 export interface MixerTabProps {
-  analysisMode: AnalysisMode;
   config: ExportConfiguration;
-  handlePromoteAllStemCandidates: () => void;
-  handlePromoteStemCandidates: (stemId: string) => void;
   handleRemoveStem: (stemId: string) => void;
   handleStemTypeChange: (stemId: string, newType: StemType) => void;
   handleStemUpload: (e: ChangeEvent<HTMLInputElement>) => Promise<void>;
   handleAudioUpload: (e: ChangeEvent<HTMLInputElement>) => Promise<void>;
   handleDawFileImport: (e: ChangeEvent<HTMLInputElement>) => Promise<void>;
+  /** The chord chart that names the sections, and how to load one. */
+  songChart: ParsedChart | null;
+  onSongChart: (file: File) => void;
+  /** Cutting the song to a part of it. */
+  onTrimOpen: () => void;
+  canTrim: boolean;
   handleStemVolumeChange: (stemId: string, volume: number) => void;
   handleToggleStemMute: (stemId: string) => void;
   handleToggleStemSolo: (stemId: string) => void;
@@ -30,7 +32,7 @@ export interface MixerTabProps {
   stems: AudioStem[];
 }
 
-export function MixerTab({ analysisMode, config, handlePromoteAllStemCandidates, handlePromoteStemCandidates, handleRemoveStem, handleStemTypeChange, handleStemUpload, handleAudioUpload, handleDawFileImport, handleStemVolumeChange, handleToggleStemMute, handleToggleStemSolo, isAnalyzingStems, seekPlayheadTo, setActiveTab, setStems, stagedCandidates, stems }: MixerTabProps) {
+export function MixerTab({ config, handleRemoveStem, handleStemTypeChange, handleStemUpload, handleAudioUpload, handleDawFileImport, songChart, onSongChart, onTrimOpen, canTrim, handleStemVolumeChange, handleToggleStemMute, handleToggleStemSolo, isAnalyzingStems, seekPlayheadTo, setActiveTab, setStems, stagedCandidates, stems }: MixerTabProps) {
   return (
     <div>
       <div className="import-zones">
@@ -54,6 +56,18 @@ export function MixerTab({ analysisMode, config, handlePromoteAllStemCandidates,
           disabled={isAnalyzingStems}
         />
         <ImportDropZone
+          title="Chord chart"
+          hint={songChart
+            ? `${songChart.title ?? 'Chart'}: ${songChart.sections.length} section${songChart.sections.length === 1 ? '' : 's'} read. Check or correct them in Analyze.`
+            : 'A PDF from Planning Center. Its section names, repeats and key changes name what the audio shows.'}
+          buttonLabel={songChart ? 'Choose another chart' : 'Add chart PDF'}
+          accept="application/pdf,.pdf"
+          icon={<FileText size={20} />}
+          onFiles={async (e) => { const file = e.target.files?.[0]; e.target.value = ''; if (file) onSongChart(file); }}
+        >
+          {songChart && <button type="button" className="btn btn-sm" onClick={() => setActiveTab('candidate-shelf')}>Review in Analyze</button>}
+        </ImportDropZone>
+        <ImportDropZone
           title="Markers from a DAW"
           hint="Reaper (.csv), Audacity (.txt) or a CueForge file (.json)."
           buttonLabel="Import markers"
@@ -63,6 +77,10 @@ export function MixerTab({ analysisMode, config, handlePromoteAllStemCandidates,
         />
       </div>
 
+      {canTrim && <button type="button" className="btn btn-sm" onClick={onTrimOpen}>
+        <Scissors size={13}/> Trim song
+      </button>}
+
       {stems.length > 0 && (
         <div className="import-stems-bar">
           <strong>{stems.length} stem{stems.length === 1 ? '' : 's'}</strong>
@@ -71,16 +89,6 @@ export function MixerTab({ analysisMode, config, handlePromoteAllStemCandidates,
             <Sparkles size={13} />
             Go to Analyze ({stagedCandidates.length})
           </button>
-          {analysisMode === 'accents' && (
-            <button
-              type="button"
-              className="btn btn-sm"
-              onClick={handlePromoteAllStemCandidates}
-              disabled={isAnalyzingStems || stems.every((s) => s.candidates.length === 0)}
-            >
-              Accept all stem hits ({stems.reduce((acc, s) => acc + s.candidates.length, 0)})
-            </button>
-          )}
           <button type="button" className="btn btn-sm" onClick={() => setStems([])}>
             <Trash2 size={13} />
             Remove all stems
@@ -181,7 +189,7 @@ export function MixerTab({ analysisMode, config, handlePromoteAllStemCandidates,
                           color: 'var(--text-muted)',
                         }}
                       >
-                        {stem.durationSeconds.toFixed(1)}s · {stem.candidates.length} pending · {analysisMode === 'structure' ? 'Used in combined section analysis' : STEM_ANALYSIS_LABELS[stem.stemType]}
+                        {stem.durationSeconds.toFixed(1)}s
                       </span>
                     </div>
                   </div>
@@ -221,20 +229,7 @@ export function MixerTab({ analysisMode, config, handlePromoteAllStemCandidates,
                     </span>
                   </div>
 
-                  <button
-                    type="button"
-                    className="btn btn-sm"
-                    onClick={() => handlePromoteStemCandidates(stem.id)}
-                    disabled={isAnalyzingStems || stem.candidates.length === 0}
-                    title={`Promote ${stem.candidates.length} transients directly to confirmed MA3 cues (1:1:1 invariant)`}
-                    style={{
-                      borderColor: `${stem.color}66`,
-                      color: stem.color,
-                    }}
-                  >
-                    <Sparkles size={12} />
-                    Promote to Cues ({stem.candidates.length})
-                  </button>
+
 
                   <button
                     type="button"

@@ -70,6 +70,10 @@ export class PlaybackEngine {
     this.metronomeEngine = metronomeEngine;
   }
 
+  get previewTracks(): readonly EngineTrack[] {
+    return this.pendingTracks;
+  }
+
   get isPlaying(): boolean {
     return this.playing;
   }

@@ -1,4 +1,4 @@
-import type { Dispatch, ReactNode, SetStateAction } from 'react';
+import { useState, type Dispatch, ReactNode, SetStateAction } from 'react';
 import { Play, Plus, Trash2 } from 'lucide-react';
 import { ExportConfiguration, Marker, MarkerCategory } from '../../types/cueforge';
 import { clampMarkerTime } from '../../core/timelineNavigation';
@@ -38,17 +38,19 @@ export interface MarkersTabProps {
 }
 
 export function MarkersTab({ addManualMarkerAtPlayhead, bulkCustomDelay, bulkCustomFade, compiledByMarkerId, config, deleteMarker, handleBulkCategory, handleBulkDelay, handleBulkDelete, handleBulkExportEnabled, handleBulkFade, handleBulkNudge, handleClearMarkerSelection, handleInvertMarkerSelection, handleSelectAllMarkers, handleSelectByCategory, markers, seekPlayheadTo, selectedMarkerIds, setBulkCustomDelay, setBulkCustomFade, setShowMarkerDetails, showMarkerDetails, sortedMarkers, toggleMarkerSelection, updateMarker, focusedMarkerId, onFocusMarker, inspector }: MarkersTabProps) {
+  const [tool, setTool] = useState('Fade');
   return (
                 <div>
                   {/* Bulk Action Bar (Rendered when markers are selected) */}
                   {selectedMarkerIds.size > 0 && (
                     <div className="bulk-action-bar" aria-label="Bulk Marker Actions">
-                      <div className="bulk-action-group">
-                        <span style={{ fontSize: '0.78rem', fontWeight: 700, color: 'var(--accent-cyan)' }}>
-                          {selectedMarkerIds.size} Selected:
-                        </span>
+                      <strong>{selectedMarkerIds.size} selected</strong>
+                      <select aria-label="Edit selected cues" value={tool} onChange={e => setTool(e.target.value)}>
+                        {['Fade', 'Delay', 'Nudge', 'Category'].map(name => <option key={name}>{name}</option>)}
+                      </select>
+                      <div className="bulk-action-group" hidden={tool !== 'Fade'}>
 
-                        <span style={{ fontSize: '0.72rem', color: 'var(--text-secondary)' }}>Fade:</span>
+
                         {([0, 0.5, 1.0, 2.0] as const).map((s) => (
                           <button
                             key={s}
@@ -64,7 +66,7 @@ export function MarkersTab({ addManualMarkerAtPlayhead, bulkCustomDelay, bulkCus
                           min={0}
                           step={0.1}
                           className="bulk-input"
-                          placeholder="Custom"
+                          aria-label="Fade seconds" placeholder="Sec"
                           value={bulkCustomFade}
                           onChange={(e) => setBulkCustomFade(e.target.value)}
                           onKeyDown={(e) => {
@@ -80,8 +82,7 @@ export function MarkersTab({ addManualMarkerAtPlayhead, bulkCustomDelay, bulkCus
                         </button>
                       </div>
 
-                      <div className="bulk-action-group">
-                        <span style={{ fontSize: '0.72rem', color: 'var(--text-secondary)' }}>Delay:</span>
+                      <div className="bulk-action-group" hidden={tool !== 'Delay'}>
                         {([0, 0.2] as const).map((s) => (
                           <button
                             key={s}
@@ -97,7 +98,7 @@ export function MarkersTab({ addManualMarkerAtPlayhead, bulkCustomDelay, bulkCus
                           min={0}
                           step={0.1}
                           className="bulk-input"
-                          placeholder="Custom"
+                          aria-label="Delay seconds" placeholder="Sec"
                           value={bulkCustomDelay}
                           onChange={(e) => setBulkCustomDelay(e.target.value)}
                           onKeyDown={(e) => {
@@ -113,8 +114,7 @@ export function MarkersTab({ addManualMarkerAtPlayhead, bulkCustomDelay, bulkCus
                         </button>
                       </div>
 
-                      <div className="bulk-action-group">
-                        <span style={{ fontSize: '0.72rem', color: 'var(--text-secondary)' }}>Nudge:</span>
+                      <div className="bulk-action-group" hidden={tool !== 'Nudge'}>
                         <button
                           type="button"
                           className="bulk-chip"
@@ -165,11 +165,10 @@ export function MarkersTab({ addManualMarkerAtPlayhead, bulkCustomDelay, bulkCus
                         </button>
                       </div>
 
-                      <div className="bulk-action-group">
-                        <span style={{ fontSize: '0.72rem', color: 'var(--text-secondary)' }}>Category:</span>
+                      <div className="bulk-action-group" hidden={tool !== 'Category'}>
                         <select
                           className="bulk-input"
-                          style={{ width: '85px' }}
+                          aria-label="Cue category"
                           onChange={(e) => {
                             if (e.target.value) {
                               handleBulkCategory(e.target.value as MarkerCategory);
@@ -185,14 +184,15 @@ export function MarkersTab({ addManualMarkerAtPlayhead, bulkCustomDelay, bulkCus
                           <option value="Note">Note</option>
                           <option value="Custom">Custom</option>
                         </select>
-
+                      </div>
+                      <div className="bulk-action-group bulk-end">
                         <button
                           type="button"
                           className="bulk-chip"
                           onClick={() => handleBulkExportEnabled(true)}
                           title="Enable export for all selected markers"
                         >
-                          Enable
+                          Export on
                         </button>
                         <button
                           type="button"
@@ -200,7 +200,7 @@ export function MarkersTab({ addManualMarkerAtPlayhead, bulkCustomDelay, bulkCus
                           onClick={() => handleBulkExportEnabled(false)}
                           title="Disable export for all selected markers"
                         >
-                          Disable
+                          Export off
                         </button>
 
                         <button
@@ -210,7 +210,7 @@ export function MarkersTab({ addManualMarkerAtPlayhead, bulkCustomDelay, bulkCus
                           title="Delete all selected markers"
                         >
                           <Trash2 size={12} />
-                          Delete ({selectedMarkerIds.size})
+                          Delete
                         </button>
 
                         <button

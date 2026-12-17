@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { modelFailureMessage, toBeatGridPoints, toStructureCandidates } from '../musicAnalysisClient';
+import { describeStatus, modelFailureMessage, placeKeyChanges, toBeatGridPoints, toStructureCandidates } from '../musicAnalysisClient';
 import type { SongAnalysis } from '../musicAnalysis';
 
 const analysis: SongAnalysis = {
@@ -44,4 +44,44 @@ describe('modelFailureMessage', () => {
   it('keeps other errors', () => {
     expect(modelFailureMessage(new Error('WebGPU stalled'))).toContain('WebGPU stalled');
   });
+});
+
+describe('placeKeyChanges', () => {
+  const sections = [
+    { start: 0, end: 30, label: 'Verse', character: 'rhythmic' as const, energy: 0.5 },
+    { start: 30, end: 60, label: 'Chorus', character: 'mixed' as const, energy: 0.9, keyChange: 'F#' },
+    { start: 60, end: 90, label: 'Bridge', character: 'melodic' as const, energy: 0.4, keyChange: '' },
+  ];
+  const keyChange = (time: number) => ({ time, kind: 'key-change' as const, source: 'melody' as const, level: 1 as const, label: 'Key change Ab → F#', reason: 'Heard.', strength: 0.8 });
+  const timing = { bpm: 120, beatsPerBar: 4 }; // bars of 2 s
+
+  it('moves a heard key change to the section the chart marks', () => {
+    const out = placeKeyChanges([keyChange(33.9)], sections, timing);
+    expect(out).toHaveLength(2);
+    expect(out[0]).toMatchObject({ time: 30, kind: 'key-change' });
+    expect(out[0].reason).toMatch(/chart announces/);
+  });
+  it('adds the key change the chart announces when none was heard', () => {
+    const out = placeKeyChanges([], sections, timing);
+    expect(out.map((m) => [m.time, m.label])).toEqual([[30, 'Key change → F#'], [60, 'Key change']]);
+  });
+  it('snaps a heard key change within two bars to the section start', () => {
+    const out = placeKeyChanges([keyChange(26.5)], sections.map(({ keyChange: _k, ...s }) => s), timing);
+    expect(out[0].time).toBe(30);
+  });
+});
+
+describe('describeStatus', () => {
+  it('says where the sections come from when the local server runs', () => {
+    expect(describeStatus({ phase: 'analyzing', stage: 'sections', fraction: 0.5, backend: 'wasm', server: 'cuda, NVIDIA T500' })).toBe('Finding song sections with All-In-One (cuda, NVIDIA T500)…');
+    expect(describeStatus({ phase: 'analyzing', stage: 'beats', fraction: 0.5, backend: 'wasm' })).toMatch(/in the browser without WebGPU/);
+  });
+});
+
+it('passes the instrument through to the review list',()=>{
+  const result = toStructureCandidates({...analysis, moments:[
+    {time:12,kind:'solo',source:'melody',sourceName:'Guitar',label:'Guitar lead',reason:'Lead',level:1,strength:0.8},
+    {time:22,kind:'roll',source:'drums',label:'Roll',reason:'Roll',level:1,strength:0.8},
+  ]});
+  expect(result.filter(c=>c.id.startsWith('ml:moment:')).map(c=>c.sourceStemName)).toEqual(['Guitar','Drums']);
 });

@@ -96,7 +96,8 @@ async function handle(request: WorkerRequest) {
           if (!result) return null;
           console.info(`[CueForge analysis] All-In-One on ${result.device} in ${result.seconds} s: ${result.segments.length} segments`);
           sectionsBy = ` + All-In-One (${result.device})`;
-          return { sections: sectionsFromAllInOne(result.segments, wave22k.length / 22050), vocals: result.vocalEnvelope ?? undefined, stems: result.stems };
+          if (result.drumHits) console.info(`[CueForge analysis] ADTOF drum hits: ${Object.entries(result.drumHits).map(([k, v]) => `${k} ${v.length}`).join(', ')}`);
+          return { sections: sectionsFromAllInOne(result.segments, wave22k.length / 22050), vocals: result.vocalEnvelope ?? undefined, stems: result.stems, drumHits: result.drumHits };
         } finally {
           clearInterval(heartbeat);
         }

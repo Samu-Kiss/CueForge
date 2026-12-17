@@ -1,3 +1,5 @@
+import type { ParsedChart } from './chart/chartParser';
+import { sanitizeChart } from './chart/chartEdit';
 import JSZip from 'jszip';
 import { CueForgeProjectData, deserializeProjectFromJson, serializeProjectToJson } from './projectPersistence';
 import { AudioStem } from './stemManager';
@@ -17,6 +19,9 @@ export interface ProjectSnapshot {
   sensitivity: number;
   analysisMode?: 'structure' | 'accents';
   options: { includeCueAppearances: boolean; baseAppearancePoolId: number; includeMarkerTrack: boolean };
+  /** The chord chart, as read from its PDF and corrected by hand. */
+  songChart?: ParsedChart;
+  sections?: import('./sectionColors').SongSection[];
 }
 export interface ProjectSummary {
   id: string;
@@ -238,12 +243,15 @@ export async function importProjectArchive(file: Blob): Promise<ProjectSnapshot>
   }
   return { id: crypto.randomUUID(), updatedAt: new Date().toISOString(), project, stems, audio,
     audioName: typeof raw.audioName === 'string' ? raw.audioName : 'Project audio',
+    sections: Array.isArray(raw.sections) ? raw.sections.filter((s: import('./sectionColors').SongSection) =>
+      s && typeof s.label === 'string' && Number.isFinite(s.start) && Number.isFinite(s.end) && s.start >= 0 && s.end > s.start) : undefined,
     candidates: validateCandidates(raw.candidates),
     reviewedIds: Array.isArray(raw.reviewedIds) ? raw.reviewedIds.filter((id: unknown) => typeof id === 'string') : [],
-    sensitivity: Number.isFinite(raw.sensitivity) ? Math.max(0.1, Math.min(1, raw.sensitivity)) : 0.5,
+    sensitivity: Number.isFinite(raw.sensitivity) ? Math.max(0, Math.min(1, raw.sensitivity)) : 0.5,
     analysisMode: raw.analysisMode === 'accents' ? 'accents' : 'structure',
     options: { includeCueAppearances: raw.options?.includeCueAppearances !== false,
       includeMarkerTrack: raw.options?.includeMarkerTrack !== false,
       baseAppearancePoolId: Math.max(1, Math.floor(Number(raw.options?.baseAppearancePoolId) || 101)) },
+    ...(sanitizeChart(raw.songChart) ? { songChart: sanitizeChart(raw.songChart) } : {}),
   };
 }

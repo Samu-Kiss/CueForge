@@ -56,9 +56,9 @@ export function SuggestionLayer({ sections, suggestions, viewport, onConfirm, on
   const menuRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!editing) return;
-    menuRef.current?.querySelector<HTMLButtonElement>('[aria-checked="true"], button')?.focus();
+    (menuRef.current?.querySelector<HTMLElement>('[aria-checked="true"]') ?? menuRef.current)?.focus();
     const close = (e: Event) => {
-      if (e instanceof KeyboardEvent ? e.key === 'Escape' : !menuRef.current?.contains(e.target as Node)) setEditing(null);
+      if (e instanceof KeyboardEvent ? e.key === 'Escape' || e.code === 'Space' : !menuRef.current?.contains(e.target as Node)) setEditing(null);
     };
     window.addEventListener('keydown', close);
     window.addEventListener('pointerdown', close);
@@ -121,7 +121,7 @@ export function SuggestionLayer({ sections, suggestions, viewport, onConfirm, on
         </div>
       )}
       {editing && (
-        <div ref={menuRef} className="section-menu" role="menu" aria-label={`Rename section at ${editing.start.toFixed(1)} s`}
+        <div ref={menuRef} className="section-menu" role="menu" tabIndex={-1} aria-label={`Rename section at ${editing.start.toFixed(1)} s`}
           style={{ left: `${Math.min(clampPct(editing.start, viewport), 70)}%` }}
           onClick={(e) => e.stopPropagation()}>
           <p className="section-menu-title">What is this part?</p>

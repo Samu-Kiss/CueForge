@@ -1112,6 +1112,26 @@ table.cue-table tbody tr.row-focused { background: var(--accent-soft); box-shado
 .analyze-chart-form { display: flex; flex-wrap: wrap; gap: 4px; margin: 0; padding: 0; list-style: none; }
 .analyze-chart-form li { padding: 2px 6px; border: 1px solid var(--border, #333); border-radius: 4px; color: var(--text-muted); font-size: 11px; }
 .analyze-chart-add { cursor: pointer; }
+.analyze-learned { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 12px; color: var(--text-secondary); }
+.chart-editor { flex-basis: 100%; display: flex; flex-direction: column; gap: 10px; margin-top: 4px; padding: 12px; border: 1px solid var(--border-strong); border-radius: 8px; background: var(--bg-panel); }
+.chart-editor-meta { display: grid; grid-template-columns: minmax(0, 2fr) repeat(3, minmax(0, 1fr)); gap: 8px; }
+.chart-editor-meta .field-label { display: flex; flex-direction: column; gap: 4px; font-size: 11px; color: var(--text-secondary); }
+.chart-editor-hint { margin: 0; font-size: 11px; color: var(--text-muted); line-height: 1.45; }
+.chart-editor-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+.chart-editor-table th { text-align: left; font-weight: 500; font-size: 11px; color: var(--text-muted); padding: 0 4px 4px; }
+.chart-editor-table td { padding: 2px 4px; vertical-align: middle; }
+.chart-editor-table td:first-child { width: 24px; color: var(--text-muted); }
+.chart-editor-table input, .chart-editor-table select { width: 100%; height: 28px; font-size: 12px; }
+.chart-editor-table input[type="number"] { width: 64px; }
+.chart-editor-table td:nth-child(6) input { width: 80px; }
+.chart-editor-table input[aria-invalid="true"] { border-color: var(--danger, #d9534f); }
+.chart-editor-row-actions { display: flex; gap: 2px; justify-content: flex-end; }
+.chart-editor-actions { display: flex; align-items: center; gap: 8px; }
+.chart-editor-spacer { flex: 1; }
+@media (max-width: 760px) {
+  .chart-editor-meta { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .chart-editor-table { display: block; overflow-x: auto; }
+}
 .analyze-meta { display: flex; gap: 16px; flex-wrap: wrap; font-size: 11px; color: var(--text-muted); }
 .analyze-results-bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; font-size: 12px; color: var(--text-secondary); }
 .analyze-results-bar strong { color: var(--accent-ma3); font-weight: 600; }
@@ -1127,7 +1147,18 @@ table.cue-table tbody tr.row-focused { background: var(--accent-soft); box-shado
 .import-drop-icon { color: var(--text-secondary); margin-bottom: 4px; }
 .import-drop-title { font-size: 13px; font-weight: 600; }
 .import-drop-hint { font-size: 12px; color: var(--text-secondary); line-height: 1.45; flex: 1; }
-.import-drop .btn { margin-top: 8px; position: relative; cursor: pointer; }
+.trim-panel { display: flex; flex-direction: column; gap: 8px; margin-bottom: 16px; padding: 14px 16px; border: 1px solid var(--border-subtle); border-radius: 12px; background: var(--bg-panel); }
+.trim-panel-head { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; font-size: 13px; }
+.trim-panel-head svg { align-self: center; color: var(--text-secondary); }
+.trim-panel-head span { font-size: 12px; color: var(--text-muted); }
+.trim-panel-row { display: flex; align-items: flex-end; gap: 8px; flex-wrap: wrap; }
+.trim-panel-row .field-label { display: flex; flex-direction: column; gap: 4px; font-size: 11px; color: var(--text-secondary); }
+.trim-panel-row input { width: 110px; height: 30px; font-variant-numeric: tabular-nums; }
+.trim-panel-row input[aria-invalid="true"] { border-color: var(--danger, #d9534f); }
+.trim-panel-row .btn-primary { margin-left: 8px; }
+.trim-panel-status { margin: 0; min-height: 1em; font-size: 12px; color: var(--text-muted); }
+.import-drop-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; }
+.import-drop .btn { margin-top: 0; position: relative; cursor: pointer; }
 .import-drop .btn:focus-within { outline: 2px solid var(--border-focus); outline-offset: 2px; }
 .import-drop .btn.is-disabled { opacity: .5; cursor: default; }
 .import-stems-bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; font-size: 12px; color: var(--text-secondary); }
