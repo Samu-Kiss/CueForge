@@ -25,3 +25,17 @@ def test_envelope():
   env = envelope(wave, 44100)
   assert len(env) == 100
   assert env[10] == 0 and abs(env[80] - 0.5) < 1e-6
+
+
+def test_app_file(tmp_path):
+  from server import app_file
+  (tmp_path / 'assets').mkdir()
+  (tmp_path / 'index.html').write_text('<!doctype html>')
+  (tmp_path / 'assets' / 'app.js').write_text('1')
+  (tmp_path.parent / 'secret.txt').write_text('no')
+  root = str(tmp_path)
+  assert app_file('/', root).endswith('index.html')
+  assert app_file('/assets/app.js?v=1', root).endswith('app.js')
+  assert app_file('/missing.js', root) is None
+  assert app_file('/../secret.txt', root) is None
+  assert app_file('/%2e%2e/secret.txt', root) is None

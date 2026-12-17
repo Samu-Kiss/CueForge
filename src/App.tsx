@@ -76,6 +76,7 @@ import {
   cancelSongAnalysis,
   describeStatus,
   mixStems,
+  modelFailureMessage,
   refineWithStems,
   SongAnalysis,
   StemInput,
@@ -907,8 +908,9 @@ export function App() {
       setConfig((prev) => ({
         ...prev,
         songTitle: keepTitle ? prev.songTitle : cleanTitle || prev.songTitle,
-        sequenceName: `${cleanTitle}_Seq`,
-        timecodeName: `${cleanTitle}_TC`,
+        // A project created with a name keeps the names derived from it.
+        sequenceName: keepTitle ? prev.sequenceName : `${cleanTitle}_Seq`,
+        timecodeName: keepTitle ? prev.timecodeName : `${cleanTitle}_TC`,
         songDurationSeconds: newDuration,
       }));
     } catch (err) {
@@ -1254,7 +1256,7 @@ export function App() {
         const pending = (candidate: TransientCandidate) => !reviewedCandidateIds.current.has(candidate.id);
         setStagedCandidates(analyzeStructure(inputs, { bpm, beats: timeSignature.beats, unit: timeSignature.unit, sensitivity: analysisSensitivity }).filter(pending));
       }
-      setAnalysisMessage('Beat and structure models unavailable, showing basic suggestions. ' + (error instanceof Error ? error.message : ''));
+      setAnalysisMessage(modelFailureMessage(error));
     } finally {
       if (run === modelRunRef.current) setAnalysisRun(null);
     }

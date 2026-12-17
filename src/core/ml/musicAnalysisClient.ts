@@ -6,7 +6,7 @@ import { TransientCandidate } from '../multiBandAnalysis';
 import { BEAT_THIS_SR } from './beatThisFrontend';
 import type { AnalysisProgress, PartialSongAnalysis, SongAnalysis } from './musicAnalysis';
 import type { DownloadProgress } from './modelStore';
-import { LOCAL_ANALYSIS_URL, probeLocalServer } from './localAnalysisServer';
+import { LOCAL_ANALYSIS_URL, localServerEnabled, probeLocalServer } from './localAnalysisServer';
 import type { WorkerRequest, WorkerResponse } from './musicAnalysis.worker';
 import type { SongEvent, SongSection } from './songStructure';
 import { momentsForSensitivity, type SongMoment } from './moments/detectMoments';
@@ -89,11 +89,13 @@ export async function analyzeSongWithModels(
   const status = (next: MusicAnalysisStatus) => options.onStatus?.(next);
   status({ phase: 'preparing' });
   log(`start: ${buffer.duration.toFixed(1)} s of audio, ${buffer.numberOfChannels} ch @ ${buffer.sampleRate} Hz`);
-  const [wave, server] = await Promise.all([resampleForAnalysis(buffer), probeLocalServer()]);
+  const [wave, server] = await Promise.all([resampleForAnalysis(buffer), localServerEnabled() ? probeLocalServer() : Promise.resolve(null)]);
   log(`resampled to 22050 Hz mono in ${elapsed()}`);
   log(server
     ? `local analysis server found (${server.device}${server.gpu ? `, ${server.gpu}` : ''}): sections from All-In-One`
-    : 'no local analysis server on port 8765: sections from LinkSeg (see tools/analysis-server)');
+    : localServerEnabled()
+      ? 'no local analysis server on port 8765: sections from LinkSeg (see tools/analysis-server)'
+      : 'local analysis server not looked for on this host: sections from LinkSeg');
   // All-In-One separates the mix into stems first; that needs the full 44.1 kHz band.
   const localServer = server ? { url: LOCAL_ANALYSIS_URL, wave: await resampleForAnalysis(buffer, 44100) } : undefined;
   let allowWebGpu = webGpuAllowed();
@@ -353,4 +355,14 @@ export function describeStatus(status: MusicAnalysisStatus): string {
       return `${stage}…${status.stage === 'beats' ? ` ${Math.round(status.fraction * 100)}%` : ''}${engine}`;
     }
   }
+}
+
+/** What to tell the user when the models fail; the basic suggestions are shown either way. */
+export function modelFailureMessage(error: unknown): string {
+  const raw = error instanceof Error ? error.message : String(error ?? '');
+  const prefix = 'Beat and structure models unavailable, showing basic suggestions.';
+  if (/failed to fetch|networkerror|load failed|network request failed/i.test(raw)) {
+    return `${prefix} The models could not be downloaded: check the internet connection and analyze again.`;
+  }
+  return raw ? `${prefix} ${raw}` : prefix;
 }

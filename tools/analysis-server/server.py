@@ -23,6 +23,9 @@ import numpy as np
 HOST = os.environ.get('CUEFORGE_HOST', '127.0.0.1')
 PORT = int(os.environ.get('CUEFORGE_PORT', '8765'))
 EXTRA_ORIGINS = {o.strip() for o in os.environ.get('CUEFORGE_ALLOWED_ORIGINS', '').split(',') if o.strip()}
+# The built CueForge app (npm run build). When it exists, this server also serves it, so one
+# process runs everything: open http://127.0.0.1:8765.
+APP_DIR = os.path.abspath(os.environ.get('CUEFORGE_APP_DIR', os.path.join(os.path.dirname(__file__), '..', '..', 'dist')))
 MAX_BODY = 1024 * 1024 * 1024  # 1 GiB: four 10-minute stems at 44.1 kHz fit easily
 VERSION = 1
 
@@ -40,6 +43,35 @@ def origin_allowed(origin: str) -> bool:
   except ValueError:
     return False
   return parts.scheme in ('http', 'https') and parts.hostname in ('localhost', '127.0.0.1', '::1')
+
+
+CONTENT_TYPES = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.mjs': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.wasm': 'application/wasm',
+  '.json': 'application/json',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.ico': 'image/x-icon',
+  '.woff': 'font/woff',
+  '.woff2': 'font/woff2',
+  '.webmanifest': 'application/manifest+json',
+}
+
+
+def app_file(url_path: str, app_dir: str = None):
+  """The file of the built app for a URL path, or None. Never leaves the app folder."""
+  from urllib.parse import unquote
+  root = os.path.realpath(app_dir or APP_DIR)
+  path = unquote(url_path.split('?')[0].split('#')[0])
+  if path in ('', '/'):
+    path = '/index.html'
+  full = os.path.realpath(os.path.join(root, path.lstrip('/')))
+  if not full.startswith(root + os.sep) or not os.path.isfile(full):
+    return None
+  return full
 
 
 def parse_body(body: bytes):
@@ -120,8 +152,26 @@ class Handler(BaseHTTPRequestHandler):
     self._cors()
     self.end_headers()
 
+  def _static(self, full: str):
+    with open(full, 'rb') as f:
+      data = f.read()
+    self.send_response(200)
+    self.send_header('Content-Type', CONTENT_TYPES.get(os.path.splitext(full)[1].lower(), 'application/octet-stream'))
+    self.send_header('Content-Length', str(len(data)))
+    # Cross-origin isolation lets the in-browser models run on several threads.
+    self.send_header('Cross-Origin-Opener-Policy', 'same-origin')
+    self.send_header('Cross-Origin-Embedder-Policy', 'credentialless')
+    self.send_header('X-Content-Type-Options', 'nosniff')
+    hashed = '/assets/' in full.replace(os.sep, '/')
+    self.send_header('Cache-Control', 'public, max-age=31536000, immutable' if hashed else 'no-cache')
+    self.end_headers()
+    self.wfile.write(data)
+
   def do_GET(self):
     if self.path.split('?')[0] != '/health':
+      full = app_file(self.path)
+      if full:
+        return self._static(full)
       return self._json(404, {'error': 'not found'})
     from cueforge_analysis.analyze import device_name
     import torch
@@ -186,6 +236,10 @@ def main():
   print(f'[cueforge-analysis] loading All-In-One on {device_name()}…', flush=True)
   get_model()
   print(f'[cueforge-analysis] ready on http://{HOST}:{PORT}', flush=True)
+  if os.path.isfile(os.path.join(APP_DIR, 'index.html')):
+    print(f'[cueforge-analysis] CueForge app: http://{HOST}:{PORT}/', flush=True)
+  else:
+    print(f'[cueforge-analysis] no built app in {APP_DIR} (run npm run build to serve it here)', flush=True)
   ThreadingHTTPServer((HOST, PORT), Handler).serve_forever()
 
 

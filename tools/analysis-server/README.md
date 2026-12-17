@@ -8,6 +8,9 @@ the browser. When the server is not running, CueForge works as before.
 
 ## Windows (NVIDIA GPU)
 
+The easiest way is `CueForge.bat` in the repository root: it runs the setup below once, builds the
+app and opens CueForge served by this server. The manual steps:
+
 1. Install Python 3.12 from python.org (tick "Add python.exe to PATH") and update the NVIDIA driver.
 2. In this folder, in PowerShell:
 
@@ -25,6 +28,8 @@ Linux/macOS: `./setup.sh`, then `.venv/bin/python server.py`.
 
 ## Notes
 
+- Also serves the built app from `../../dist` (`CUEFORGE_APP_DIR` changes it) with the
+  cross-origin isolation headers, so `http://127.0.0.1:8765/` is all of CueForge.
 - Listens on `127.0.0.1:8765` only, and answers only pages served from `localhost`/`127.0.0.1`.
   For CueForge hosted elsewhere set `CUEFORGE_ALLOWED_ORIGINS=https://your.host`.
 - `CUEFORGE_PORT` changes the port (the app looks at 8765).

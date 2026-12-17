@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { encodeAnalyzeBody, sectionsFromAllInOne } from '../localAnalysisServer';
+import { encodeAnalyzeBody, localServerEnabled, sectionsFromAllInOne } from '../localAnalysisServer';
 
 describe('local analysis server client', () => {
   it('encodes the header and samples the way server.py parses them', () => {
@@ -56,5 +56,17 @@ describe('binary analysis response', () => {
     expect(result.device).toBe('cuda');
     expect(result.stems?.drums?.[0]).toBeCloseTo(0.5, 5);
     expect(result.stems?.drums?.[1]).toBeCloseTo(-0.5, 5);
+  });
+});
+
+describe('localServerEnabled', () => {
+  it('looks for the server when CueForge runs on this computer', () => {
+    expect(localServerEnabled('localhost', null)).toBe(true);
+    expect(localServerEnabled('127.0.0.1', null)).toBe(true);
+  });
+  it('does not look for it on a public host unless the user turned it on', () => {
+    expect(localServerEnabled('cueforge.vercel.app', null)).toBe(false);
+    expect(localServerEnabled('cueforge.vercel.app', 'on')).toBe(true);
+    expect(localServerEnabled('localhost', 'off')).toBe(false);
   });
 });
