@@ -1885,6 +1885,7 @@ export function App() {
   // actions as the UI. Rebuilt every render, so each command sees the latest state.
   const [agentStatus, setAgentStatus] = useState<{ connected: boolean; lastAction?: string }>({ connected: false });
   const agentHost = useRef<AgentHost>();
+  const agentBridge = useRef<ReturnType<typeof startAgentBridge>>();
   agentHost.current = {
     state: () => ({
       project: { id: projectId, name: config.songTitle },
@@ -1901,6 +1902,12 @@ export function App() {
       isPlaying,
       canUndo: history.past.length > 0,
       canRedo: history.future.length > 0,
+      mix: masterBuffer,
+      tracks: stems.map((stem) => ({
+        id: stem.id, name: stem.name, type: stem.stemType, muted: stem.muted, solo: stem.solo, volume: stem.volume,
+        suggestions: stagedCandidates.filter((c) => c.sourceStemId === stem.id).length, audio: stem.audioBuffer ?? null,
+      })),
+      analysis: appliedAnalysisRef.current ?? songAnalysisRef.current,
     }),
     setMarkers: (update) => setMarkers(update),
     deleteMarkers,
@@ -1921,6 +1928,17 @@ export function App() {
     },
     pause: () => { if (isPlaying) handleTogglePlay(); },
     seek: (seconds) => seekPlayheadTo(seconds, true),
+    setTrack: (id, patch) => {
+      const stem = stems.find((x) => x.id === id);
+      if (!stem) return;
+      if (patch.muted !== undefined && patch.muted !== stem.muted) handleToggleStemMute(id);
+      if (patch.solo !== undefined && patch.solo !== stem.solo) handleToggleStemSolo(id);
+      if (patch.volume !== undefined) handleStemVolumeChange(id, patch.volume);
+    },
+    saveFile: (name, data) => {
+      if (!agentBridge.current) return Promise.reject(new Error('the local server is not reachable'));
+      return agentBridge.current.saveFile(name, data);
+    },
     stepHistory: (redo) => setHistory((h) => stepCues(h, redo)),
     listProjects: async () => (await listLibraryProjects()).map((p) => ({
       id: p.id, name: p.name, updatedAt: p.updatedAt, cues: p.markerCount, durationSeconds: p.durationSeconds, bpm: p.bpm,
@@ -1928,7 +1946,6 @@ export function App() {
     openProject: async (id) => handleOpenProject(id),
     notify: (text) => setAgentStatus((prev) => ({ ...prev, lastAction: text })),
   };
-  const agentBridge = useRef<ReturnType<typeof startAgentBridge>>();
   useEffect(() => {
     if (!localServerEnabled()) return;
     const bridge = startAgentBridge({

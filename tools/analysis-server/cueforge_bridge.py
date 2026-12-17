@@ -28,6 +28,24 @@ INSTRUCTIONS = (
   'goes into the app\'s undo history, so undo_cues can take it back.'
 )
 
+# Audio the app exports for agents (export_track_audio) lands here, so a local agent can open it.
+FILES_DIR = os.path.abspath(os.environ.get('CUEFORGE_AGENT_FILES', os.path.join(os.path.dirname(os.path.abspath(__file__)), 'agent-files')))
+
+
+def save_agent_file(name: str, data: bytes, folder: str = None) -> str:
+  """Write `data` under the agent files folder with a safe version of `name`. Returns the full path."""
+  import re
+  folder = folder or FILES_DIR
+  os.makedirs(folder, exist_ok=True)
+  base = re.sub(r'[^A-Za-z0-9._ -]+', '_', os.path.basename(name or '')).strip(' .') or 'track.wav'
+  if not base.lower().endswith('.wav'):
+    base += '.wav'
+  path = os.path.join(folder, base)
+  with open(path, 'wb') as f:
+    f.write(data)
+  return path
+
+
 # An app that has not polled for this long is gone (closed tab, sleeping laptop).
 APP_TIMEOUT = 35.0
 POLL_WAIT = 20.0

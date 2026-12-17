@@ -8,7 +8,7 @@ const vite = await createServer({
   server: {
     host: '127.0.0.1', port: 8765, strictPort: true,
     proxy: { '/health': api, '/analyze': api, '/mcp': api, '/bridge': api },
-    watch: { ignored: ['**/tools/analysis-server/.venv/**', '**/_tmp/**'] },
+    watch: { ignored: ['**/tools/analysis-server/.venv/**', '**/tools/analysis-server/agent-files/**', '**/_tmp/**'] },
   },
 });
 try {

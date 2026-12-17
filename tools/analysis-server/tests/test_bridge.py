@@ -1,5 +1,6 @@
 import json
 import urllib.error
+import urllib.parse
 import os
 import threading
 import time
@@ -135,11 +136,14 @@ def test_stdio_shim_reports_a_stopped_server(monkeypatch):
   assert mcp_stdio.forward(json.dumps({'jsonrpc': '2.0', 'method': 'notifications/initialized'})) is None
 
 
-def test_http_endpoints():
+def test_http_endpoints(tmp_path, monkeypatch):
   import urllib.request
   from http.server import ThreadingHTTPServer
   import server as srv
 
+  import cueforge_bridge
+  srv_files = str(tmp_path)
+  monkeypatch.setattr(cueforge_bridge, 'FILES_DIR', srv_files)
   httpd = ThreadingHTTPServer(('127.0.0.1', 0), srv.Handler)
   threading.Thread(target=httpd.serve_forever, daemon=True).start()
   base = 'http://127.0.0.1:%d' % httpd.server_address[1]
@@ -165,6 +169,13 @@ def test_http_endpoints():
     assert status == 200 and body == {'commands': []}
     assert post('/bridge/poll', {'client': 'tab'}, origin='https://evil.example')[0] == 403
     assert srv.BRIDGE.apps()[0]['project'] == {'name': 'P'}
+    request = urllib.request.Request(base + '/bridge/file?name=' + urllib.parse.quote('Song: Drums/../x.wav'), data=b'RIFFdata',
+                                     headers={'Origin': 'http://127.0.0.1:8765'}, method='POST')
+    with urllib.request.urlopen(request, timeout=5) as response:
+      path = json.loads(response.read())['path']
+    assert os.path.dirname(path) == srv_files and os.path.basename(path) == 'x.wav'
+    with open(path, 'rb') as f:
+      assert f.read() == b'RIFFdata'
   finally:
     httpd.shutdown()
 

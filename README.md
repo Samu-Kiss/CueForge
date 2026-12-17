@@ -100,6 +100,8 @@ The launcher uses Vite for live frontend updates on http://127.0.0.1:8765/ and f
 
 CueForge has an MCP server, so an agent (Claude Code, Claude Desktop, any MCP client) can review and refine the cues of the project you have open: list cues, sections and analysis suggestions; add, edit, move, snap or delete cues; accept or dismiss suggestions; set tempo and export settings; play, seek and validate the export.
 
+It also sees the tracks: the mix and each stem, how loud each one is per bar, beat or second (with low/mid/high bands), the musical moments and drum hits the analysis found, and mute/solo to listen. `export_track_audio` saves a track (or a stretch of it) as a WAV in `tools/analysis-server/agent-files/`, so the agent can analyze the audio itself with its own tools.
+
 - It runs inside the launcher's server at **`http://127.0.0.1:8765/mcp`** (Streamable HTTP). Nothing else to install.
 - Projects live in the browser, so **keep CueForge open** with the project: the agent asks the open tab to make each change, the change shows on the timeline at once, and **Ctrl+Z** takes it back. The header shows *Agent ready* while an agent can reach the tab, then its last action. With several tabs open, the agent works on the one you used last.
 - **Claude Code**: the repository's `.mcp.json` adds it when you work in this folder, or anywhere with `claude mcp add --transport http cueforge http://127.0.0.1:8765/mcp`.

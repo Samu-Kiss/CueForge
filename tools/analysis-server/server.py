@@ -20,7 +20,7 @@ from threading import Lock
 
 import numpy as np
 
-from cueforge_bridge import Bridge, McpServer
+from cueforge_bridge import Bridge, McpServer, save_agent_file
 
 HOST = os.environ.get('CUEFORGE_HOST', '127.0.0.1')
 PORT = int(os.environ.get('CUEFORGE_PORT', '8765'))
@@ -198,6 +198,14 @@ class Handler(BaseHTTPRequestHandler):
   def _bridge(self, path: str):
     if not origin_allowed(self.headers.get('Origin', '')):
       return self._json(403, {'error': 'origin not allowed'})
+    if path == '/bridge/file':
+      # A WAV the app exported for an agent: raw bytes, name in the query string.
+      from urllib.parse import parse_qs, urlsplit
+      length = int(self.headers.get('Content-Length') or 0)
+      if length <= 0 or length > MAX_BODY:
+        return self._json(413, {'error': 'body too large or empty'})
+      name = parse_qs(urlsplit(self.path).query).get('name', ['track.wav'])[0]
+      return self._json(200, {'path': save_agent_file(name, self.rfile.read(length))})
     body = self._read_json()
     try:
       data = json.loads(body or b'{}')

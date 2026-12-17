@@ -56,6 +56,172 @@
       }
     },
     {
+      "name": "list_tracks",
+      "description": "The audio tracks of the project: the full mix and each stem (drums, bass, vocals, other...), with id, name, type, mute/solo/volume and how many suggestions came from it.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "get_track_activity",
+      "description": "How loud each track is over time, per bar (default), beat or second, in dB (-60 = silent); with bands, also its low (<200 Hz), mid and high (>3 kHz) levels. Use it to see where an instrument or the voice comes in, drops out, builds or peaks. At most 400 steps per call: narrow with from/to.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "tracks": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Track ids from list_tracks (default: all, mix included)."
+          },
+          "from": {
+            "type": "number",
+            "description": "Start of the range in seconds."
+          },
+          "to": {
+            "type": "number",
+            "description": "End of the range in seconds."
+          },
+          "per": {
+            "type": "string",
+            "enum": [
+              "bar",
+              "beat",
+              "second"
+            ],
+            "description": "Step size (default bar)."
+          },
+          "bands": {
+            "type": "boolean",
+            "description": "Also give low/mid/high band levels per step."
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "export_track_audio",
+      "description": "Save the audio of tracks (the mix and/or stems), whole or a stretch, as WAV files on this computer and return their paths, to analyze them with your own tools (Python, librosa, ffmpeg...). The files go to tools/analysis-server/agent-files and are overwritten by the next export with the same name. Times in the file start at `from`.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "tracks": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Track ids from list_tracks (default: all, mix included)."
+          },
+          "from": {
+            "type": "number",
+            "description": "Start in seconds (default 0)."
+          },
+          "to": {
+            "type": "number",
+            "description": "End in seconds (default: end of the song)."
+          },
+          "mono": {
+            "type": "boolean",
+            "description": "Mix down to one channel (default false)."
+          },
+          "sampleRate": {
+            "type": "integer",
+            "enum": [
+              22050,
+              44100,
+              48000
+            ],
+            "description": "Resample to this rate (default: the track's own)."
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "list_moments",
+      "description": "Musical moments the analysis found on each part: drums or voice coming in, stops, fills, double time, key changes..., with the part, strength (0-1) and why. Needs an analysis run.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": "number",
+            "description": "Start of the range in seconds."
+          },
+          "to": {
+            "type": "number",
+            "description": "End of the range in seconds."
+          },
+          "minStrength": {
+            "type": "number",
+            "description": "Only moments at least this strong (0-1)."
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "list_drum_hits",
+      "description": "Drum hits by piece (kick, snare, tom, hihat, cymbal) from the drum transcription, with bar.beat. Needs an analysis with the local server and drums.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": "number",
+            "description": "Start of the range in seconds."
+          },
+          "to": {
+            "type": "number",
+            "description": "End of the range in seconds."
+          },
+          "pieces": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "kick",
+                "snare",
+                "tom",
+                "hihat",
+                "cymbal"
+              ]
+            }
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "set_track",
+      "description": "Mute, solo or set the volume of a track, to listen to it (playback).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Stem id from list_tracks."
+          },
+          "muted": {
+            "type": "boolean"
+          },
+          "solo": {
+            "type": "boolean"
+          },
+          "volume": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
       "name": "add_cues",
       "description": "Add cues. Give each a time in seconds, or a bar (and beat) on the beat grid. Returns the new ids.",
       "inputSchema": {

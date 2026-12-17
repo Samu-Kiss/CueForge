@@ -28,6 +28,8 @@ export interface AgentBridge {
   stop(): void;
   /** Report the tab again now (another project opened, the tab came into use). */
   refresh(): void;
+  /** Store a file in the local server's agent-files folder; resolves to its path there. */
+  saveFile(name: string, data: ArrayBuffer): Promise<string>;
 }
 
 export function startAgentBridge(options: AgentBridgeOptions): AgentBridge {
@@ -92,6 +94,13 @@ export function startAgentBridge(options: AgentBridgeOptions): AgentBridge {
 
   return {
     refresh,
+    async saveFile(name, data) {
+      const response = await doFetch(options.baseUrl + '/bridge/file?name=' + encodeURIComponent(name), {
+        method: 'POST', headers: { 'Content-Type': 'audio/wav' }, body: data,
+      });
+      if (!response.ok) throw new Error('the local server could not save ' + name + ' (HTTP ' + response.status + ')');
+      return (await response.json()).path as string;
+    },
     stop() {
       stopped = true;
       controller?.abort();

@@ -1,6 +1,18 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { BeatGridPoint, ExportConfiguration, Marker } from '../../../types/cueforge';
-import { AGENT_TOOLS, AgentToolError, runAgentTool, timeOfBarBeat, type AgentHost, type AgentState } from '../agentTools';
+import { AGENT_TOOLS, AgentToolError, runAgentTool, timeOfBarBeat, type AgentAudio, type AgentHost, type AgentState } from '../agentTools';
+
+const RATE = 8000;
+/** 60 s of audio from `fill(t)` (seconds -> sample). */
+function audio(fill: (t: number) => number, channels = 1): AgentAudio {
+  const data = Array.from({ length: channels }, () => Float32Array.from({ length: 60 * RATE }, (_, i) => fill(i / RATE)));
+  return { sampleRate: RATE, numberOfChannels: channels, getChannelData: (c) => data[c] };
+}
+// Mix: a 100 Hz tone all along. Drums: loud noise from 20 s, silent before.
+const mixAudio = audio((t) => 0.5 * Math.sin(2 * Math.PI * 100 * t), 2);
+let seed = 1;
+const noise = () => ((seed = (seed * 16807) % 2147483647) / 2147483647) * 2 - 1;
+const drumsAudio = audio((t) => (t >= 20 ? 0.5 * noise() : 0));
 import { startAgentBridge } from '../agentBridge';
 
 const config: ExportConfiguration = {
@@ -28,6 +40,12 @@ function makeHost(overrides: Partial<AgentState> = {}) {
     sections: [{ start: 0, end: 16, label: 'Intro' }, { start: 16, end: 60, label: 'Verse' }],
     suggestions: [{ id: 's1', timestampSeconds: 30, band: 'low', energyScore: 0.9, suggestedLabel: 'Drop', suggestedCategory: 'Hit', suggestedFadeIn: 0, suggestedDelay: 0, sectionKind: 'drop', explanation: 'Kick comes back' }],
     config, playheadSeconds: 4, isPlaying: false, canUndo: true, canRedo: false,
+    mix: mixAudio,
+    tracks: [{ id: 'st-drums', name: 'Drums', type: 'drums', muted: false, solo: false, volume: 1, suggestions: 1, audio: drumsAudio }],
+    analysis: {
+      moments: [{ time: 20, kind: 'entry', source: 'drums', level: 1, label: 'Drums come in', reason: 'Drums start after 20 s of silence', strength: 0.9 } as never],
+      drumHits: { kick: [20, 20.5, 21], snare: [20.5] },
+    },
     ...overrides,
   };
   const host: AgentHost & { notes: string[] } = {
@@ -39,6 +57,8 @@ function makeHost(overrides: Partial<AgentState> = {}) {
     setTimeSignature: vi.fn(), setConfig: vi.fn(), play: vi.fn(), pause: vi.fn(), seek: vi.fn(), stepHistory: vi.fn(),
     listProjects: async () => [{ id: 'p1', name: 'Grande Eres', updatedAt: '', cues: 3, durationSeconds: 60, bpm: 120 }],
     openProject: vi.fn(async () => {}),
+    setTrack: vi.fn(),
+    saveFile: vi.fn(async (name: string) => 'C:/CueForge/agent-files/' + name),
     notify: (text) => { host.notes.push(text); },
   };
   return host;
@@ -132,6 +152,39 @@ describe('agent tools', () => {
     const empty = await runAgentTool(makeHost({ markers: [] }), 'validate_export', {}) as { valid: boolean; errors: string[] };
     expect(empty.valid).toBe(false);
     expect(empty.errors.length).toBeGreaterThan(0);
+  });
+
+  it('shows the tracks, how loud they are and lets the agent export their audio', async () => {
+    const host = makeHost();
+    const list = await runAgentTool(host, 'list_tracks', {}) as { tracks: Record<string, unknown>[] };
+    expect(list.tracks.map((t) => [t.id, t.type])).toEqual([['mix', 'mix'], ['st-drums', 'drums']]);
+
+    const act = await runAgentTool(host, 'get_track_activity', { from: 16, to: 24, bands: true }) as
+      { steps: { barBeat: string }[]; tracks: { id: string; levels: number[]; bands: { low: number; high: number }[] }[] };
+    expect(act.steps.map((x) => x.barBeat)).toEqual(['9.1', '10.1', '11.1', '12.1']);
+    const drums = act.tracks.find((t) => t.id === 'st-drums')!;
+    expect(drums.levels[0]).toBe(-60);
+    expect(drums.levels[2]).toBeGreaterThan(-12);
+    const mix = act.tracks.find((t) => t.id === 'mix')!;
+    expect(mix.bands[0].low).toBeGreaterThan(mix.bands[0].high + 20);
+    await expect(runAgentTool(host, 'get_track_activity', { per: 'second', from: 0, to: 60, tracks: ['nope'] })).rejects.toThrow(/No track/);
+
+    const out = await runAgentTool(host, 'export_track_audio', { tracks: ['st-drums'], from: 20, to: 22, mono: true }) as { files: Record<string, unknown>[] };
+    expect(out.files[0]).toMatchObject({ track: 'st-drums', seconds: 2, sampleRate: RATE, channels: 1, path: 'C:/CueForge/agent-files/Grande Eres_Drums_20.0-22.0s.wav' });
+    const [, wav] = (host.saveFile as ReturnType<typeof vi.fn>).mock.calls[0] as [string, ArrayBuffer];
+    expect(wav.byteLength).toBe(44 + 2 * RATE * 2);
+    const resampled = await runAgentTool(host, 'export_track_audio', { tracks: ['mix'], from: 0, to: 1, sampleRate: 22050 }) as { files: Record<string, unknown>[] };
+    expect(resampled.files[0]).toMatchObject({ channels: 2, sampleRate: 22050, seconds: 1 });
+
+    const moments = await runAgentTool(host, 'list_moments', {}) as { moments: Record<string, unknown>[] };
+    expect(moments.moments[0]).toMatchObject({ barBeat: '11.1', kind: 'entry', part: 'drums', strength: 0.9 });
+    const hits = await runAgentTool(host, 'list_drum_hits', { pieces: ['kick'] }) as { hits: Record<string, unknown[]> };
+    expect(Object.keys(hits.hits)).toEqual(['kick']);
+    expect(hits.hits.kick).toHaveLength(3);
+
+    await runAgentTool(host, 'set_track', { id: 'st-drums', solo: true });
+    expect(host.setTrack).toHaveBeenCalledWith('st-drums', { solo: true });
+    await expect(runAgentTool(host, 'set_track', { id: 'mix', muted: true })).rejects.toThrow(/No stem/);
   });
 
   it('counts bars past the end of the beat grid on the tempo', () => {
