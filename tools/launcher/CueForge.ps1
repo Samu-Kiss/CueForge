@@ -49,6 +49,20 @@ if (-not (Test-Path $python)) {
   if ($LASTEXITCODE -ne 0) { throw 'Setup of the analysis server failed (see above).' }
 }
 
+# 1b. Drum transcription (ADTOF), added after the first setups: install it once if it is missing.
+# (Windows PowerShell turns a native command's stderr into an error under 'Stop'.)
+$ErrorActionPreference = 'Continue'
+& $python -c "import adtof_pytorch" 2>$null
+$hasAdtof = $LASTEXITCODE -eq 0
+$ErrorActionPreference = 'Stop'
+if (-not $hasAdtof) {
+  Step 'Installing ADTOF drum transcription (once)'
+  $ErrorActionPreference = 'Continue'
+  & $python -m pip install "https://github.com/xavriley/ADTOF-pytorch/archive/85c192e78f716ea0b111cc8a5ee4a8f6a3a4f8a9.zip"
+  if ($LASTEXITCODE -ne 0) { Write-Warning 'ADTOF could not be installed: CueForge works without it, with rougher drum hits.' }
+  $ErrorActionPreference = 'Stop'
+}
+
 # 2. The built app. Rebuilt when asked, when missing, or when the sources changed since the last build.
 $needsBuild = $Rebuild -or -not (Test-Path $dist)
 if (-not $needsBuild) {

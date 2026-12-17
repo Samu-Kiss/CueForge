@@ -176,7 +176,8 @@ class Handler(BaseHTTPRequestHandler):
     from cueforge_analysis.analyze import device_name
     import torch
     gpu = torch.cuda.get_device_name(0) if torch.cuda.is_available() else None
-    self._json(200, {'ok': True, 'version': VERSION, 'device': device_name(), 'gpu': gpu, 'busy': _lock.locked()})
+    from cueforge_analysis import drums as drum_model
+    self._json(200, {'ok': True, 'version': VERSION, 'device': device_name(), 'gpu': gpu, 'busy': _lock.locked(), 'drums': drum_model.available()})
 
   def do_POST(self):
     if self.path.split('?')[0] != '/analyze':
@@ -205,6 +206,14 @@ class Handler(BaseHTTPRequestHandler):
           separated = True
         result = analyze_sources(sources, with_activations=bool(header.get('activations')))
         vocals = sources.get('vocals')
+        # Each drum hit by class (kick, snare, tom, hi-hat, cymbal), when ADTOF is installed.
+        drum_hits = None
+        if 'drums' in sources:
+          from cueforge_analysis import drums as drum_model
+          try:
+            drum_hits = drum_model.transcribe(sources['drums'], SAMPLE_RATE, device_name())
+          except Exception:  # the sections still go back
+            traceback.print_exc()
       payload = {
         'version': VERSION,
         'device': device_name(),
@@ -217,6 +226,7 @@ class Handler(BaseHTTPRequestHandler):
         'activations': result.activations,
         # Loudness of the vocal stem, so the app can start sections where the singer comes in.
         'vocalEnvelope': None if vocals is None else {'fps': ENVELOPE_FPS, 'values': envelope(vocals, SAMPLE_RATE)},
+        'drumHits': drum_hits,
       }
       stems_rate = int(header.get('stemsRate') or 0)
       if stems_rate:

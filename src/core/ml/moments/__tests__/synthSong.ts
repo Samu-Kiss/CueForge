@@ -11,6 +11,9 @@ const K = ENVELOPE_SR / 11025;
 let seed = 7;
 const noise = () => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed / 0x3fffffff - 1; };
 
+/** What a drum transcription would report for the synthetic kit. */
+export const hits: { kick: number[]; snare: number[]; hihat: number[]; cymbal: number[] } = { kick: [], snare: [], hihat: [], cymbal: [] };
+
 export class Track {
   data: Float32Array;
   constructor(seconds: number) { this.data = new Float32Array(Math.ceil(seconds * ENVELOPE_SR)); }
@@ -19,10 +22,10 @@ export class Track {
     const n = Math.round(length * ENVELOPE_SR);
     for (let i = 0; i < n && start + i < this.data.length; i++) this.data[start + i] += gain * wave(i);
   }
-  kick(t: number) { this.add(t, (i) => Math.sin(2 * Math.PI * (55 + 90 * Math.exp(-i / (300 * K))) * i / ENVELOPE_SR) * Math.exp(-i / (1300 * K)), 0.3, 0.9); }
-  snare(t: number, g = 0.5) { this.add(t, (i) => (noise() * 0.7 + Math.sin(2 * Math.PI * 190 * i / ENVELOPE_SR) * 0.3) * Math.exp(-i / (500 * K)), 0.15, g); }
-  crash(t: number) { this.add(t, (i) => noise() * Math.exp(-i / (9000 * K)), 1.5, 0.6); }
-  hat(t: number) { this.add(t, (i) => noise() * Math.exp(-i / (120 * K)), 0.04, 0.35); }
+  kick(t: number) { hits.kick.push(t); this.add(t, (i) => Math.sin(2 * Math.PI * (55 + 90 * Math.exp(-i / (300 * K))) * i / ENVELOPE_SR) * Math.exp(-i / (1300 * K)), 0.3, 0.9); }
+  snare(t: number, g = 0.5) { hits.snare.push(t); this.add(t, (i) => (noise() * 0.7 + Math.sin(2 * Math.PI * 190 * i / ENVELOPE_SR) * 0.3) * Math.exp(-i / (500 * K)), 0.15, g); }
+  crash(t: number) { hits.cymbal.push(t); this.add(t, (i) => noise() * Math.exp(-i / (9000 * K)), 1.5, 0.6); }
+  hat(t: number) { hits.hihat.push(t); this.add(t, (i) => noise() * Math.exp(-i / (120 * K)), 0.04, 0.35); }
   tone(t: number, hz: number, length: number, g = 0.2) {
     this.add(t, (i) => Math.sin(2 * Math.PI * hz * i / ENVELOPE_SR) * Math.min(1, i / (60 * K), (length * ENVELOPE_SR - i) / (200 * K)), length, g);
   }
@@ -36,6 +39,7 @@ const C_MAJOR = [[261.6, 329.6, 392], [220, 261.6, 329.6], [174.6, 220, 261.6], 
  * (groove, a crash on its first beat); 24-35 same groove a whole tone up (key change).
  */
 export function synthSong() {
+  for (const list of Object.values(hits)) list.length = 0;
   const bars = 36;
   const seconds = bars * BAR + 1;
   const drums = new Track(seconds), bass = new Track(seconds), other = new Track(seconds), vocals = new Track(seconds);
@@ -78,5 +82,5 @@ export function synthSong() {
     for (let k = 0; k < 4; k++) vocals.tone(b * BAR + k * BEAT + 0.04, C_MAJOR[b % 4][k % 3] * 2, BEAT * 0.9, 0.1);
   }
   const beats = Array.from({ length: bars * 4 }, (_, i) => i * BEAT);
-  return { drums: drums.data, bass: bass.data, other: other.data, vocals: vocals.data, beats, seconds };
+  return { drums: drums.data, bass: bass.data, other: other.data, vocals: vocals.data, beats, seconds, hits: { kick: [...hits.kick].sort((a, b) => a - b), snare: [...hits.snare].sort((a, b) => a - b), hihat: [...hits.hihat].sort((a, b) => a - b), cymbal: [...hits.cymbal] } };
 }

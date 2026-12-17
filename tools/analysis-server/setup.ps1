@@ -23,6 +23,11 @@ if ($hasNvidia) {
 }
 & $pip -m pip install -r requirements.txt
 
+# Drum transcription (ADTOF, PyTorch port). Its weights are CC BY-NC-SA 4.0 (non-commercial), so it is
+# installed here rather than shipped with CueForge. Pinned to a known commit.
+Write-Host 'Installing ADTOF drum transcription ...'
+& $pip -m pip install "https://github.com/xavriley/ADTOF-pytorch/archive/85c192e78f716ea0b111cc8a5ee4a8f6a3a4f8a9.zip"
+
 & $pip -c "import torch; print('PyTorch', torch.__version__, '| CUDA:', torch.cuda.is_available(), '|', torch.cuda.get_device_name(0) if torch.cuda.is_available() else 'CPU')"
 Write-Host ''
 Write-Host 'Done. Start the server with:  .\start.ps1'

@@ -14,7 +14,7 @@ import { BarFeatures, barsFromBeats, computeBarFeatures, estimateBeatPeriod, nor
 import { buildBeatGrid, GridBeat } from './beatGrid';
 import { alignSectionsToVocals, VocalEnvelope, vocalEntries } from './vocalPickups';
 import { detectMoments, type SongMoment } from './moments/detectMoments';
-import { envelopesFromMix, envelopesFromStems, toEnvelopeRate } from './moments/sourceEnvelopes';
+import { envelopesFromMix, envelopesFromStems, toEnvelopeRate, type DrumHits } from './moments/sourceEnvelopes';
 
 /** Separated parts at the envelope rate (22050 Hz, from the local server), for the musical moments. */
 export type PartStems = Partial<Record<'drums' | 'bass' | 'other' | 'vocals', Float32Array>>;
@@ -40,6 +40,8 @@ export interface SongAnalysis {
   vocalEntries?: number[];
   /** Drums coming in, stops, double time, fills, key changes... all levels; filter by sensitivity to show. */
   moments?: SongMoment[];
+  /** Drum hits by class from the local server's drum transcription (ADTOF), kept for re-analysis with stems. */
+  drumHits?: DrumHits;
 }
 
 export type AnalysisStage = 'spectrogram' | 'beats' | 'sections' | 'events';
@@ -56,7 +58,7 @@ export interface AnalyzeSongOptions {
    * Sections from somewhere better than LinkSeg (the local All-In-One server). Return null to
    * fall back to LinkSeg, e.g. when the server is not running.
    */
-  sectionSource?: (wave22k: Float32Array, beats: number[]) => Promise<{ sections: { start: number; end: number; label: string }[]; vocals?: VocalEnvelope; stems?: PartStems } | null>;
+  sectionSource?: (wave22k: Float32Array, beats: number[]) => Promise<{ sections: { start: number; end: number; label: string }[]; vocals?: VocalEnvelope; stems?: PartStems; drumHits?: DrumHits | null } | null>;
 }
 
 export type PartialSongAnalysis =
@@ -105,13 +107,15 @@ export async function analyzeSong(
   const aligned = entries ? alignSectionsToVocals(refined, entries, grid.map((g) => g.time), beatsPerBar) : refined;
   const sections = describeSections(aligned, bars);
   const events = detectEvents(bars, { sensitivity: options.sensitivity, boundaries: refined.slice(1).map((s) => s.start) });
-  const moments = songMoments(external?.stems && Object.keys(external.stems).length ? envelopesFromStems(external.stems) : envelopesFromMix(toEnvelopeRate(wave22k, BEAT_THIS_SR)), grid, beatsPerBar);
+  const moments = songMoments(external?.stems && Object.keys(external.stems).length ? envelopesFromStems(external.stems) : envelopesFromMix(toEnvelopeRate(wave22k, BEAT_THIS_SR)), grid, beatsPerBar, external?.drumHits ?? undefined);
   progress({ stage: 'events', fraction: 1 });
-  return { durationSeconds, bpm, beats, grid, downbeats, beatsPerBar, sections, events, bars, moments, ...(entries ? { vocalEntries: entries } : {}) };
+  const drumHits = external?.drumHits ?? undefined;
+  return { durationSeconds, bpm, beats, grid, downbeats, beatsPerBar, sections, events, bars, moments, ...(entries ? { vocalEntries: entries } : {}), ...(drumHits ? { drumHits } : {}) };
 }
 
 /** Moments on the analysed grid, starting bars at the first downbeat. */
-export function songMoments(env: Parameters<typeof detectMoments>[0], grid: GridBeat[], beatsPerBar: number): SongMoment[] {
+export function songMoments(env: Parameters<typeof detectMoments>[0], grid: GridBeat[], beatsPerBar: number, drumHits?: DrumHits): SongMoment[] {
+  if (drumHits) env.drumHits = drumHits;
   const first = Math.max(0, grid.findIndex((g) => g.beatInBar === 1));
   return detectMoments(env, grid.map((g) => g.time), beatsPerBar, first);
 }

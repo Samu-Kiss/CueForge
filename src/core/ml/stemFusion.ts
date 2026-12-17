@@ -91,7 +91,7 @@ export function refineWithStems(analysis: SongAnalysis, stems: StemInput[], sens
     sections: describeSections(aligned, bars),
     events: detectEvents(bars, { sensitivity, boundaries: plain.slice(1).map((s) => s.start) }),
     ...(entries ? { vocalEntries: entries } : {}),
-    ...(parts ? { moments: songMoments(envelopesFromStems(parts), analysis.grid, analysis.beatsPerBar) } : {}),
+    ...(parts ? { moments: songMoments(envelopesFromStems(parts), analysis.grid, analysis.beatsPerBar, analysis.drumHits) } : {}),
   };
 }
 

@@ -31,7 +31,12 @@ export interface SourceEnvelopes {
   /** True when the parts come from real stems rather than mix bands. */
   separated: boolean;
   sources: Partial<Record<SourceName, SourceEnvelope>>;
+  /** Drum hits by class from a drum transcription model (ADTOF on the local server), when there is one. */
+  drumHits?: DrumHits;
 }
+
+/** Onset times (s) of each drum class, as ADTOF names them. */
+export type DrumHits = Partial<Record<'kick' | 'snare' | 'tom' | 'hihat' | 'cymbal', number[]>>;
 
 /**
  * Resample to the envelope rate from any rate. Each output sample averages the input samples it

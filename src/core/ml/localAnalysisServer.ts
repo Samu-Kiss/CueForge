@@ -2,9 +2,11 @@
 // computer, on the NVIDIA GPU when it has one, and returns labelled song sections that are far
 // better than the in-browser LinkSeg model. When it is not running, CueForge uses LinkSeg.
 
+import type { DrumHits } from './moments/sourceEnvelopes';
+
 export const LOCAL_ANALYSIS_URL = 'http://127.0.0.1:8765';
 
-export interface LocalServerHealth { ok: boolean; version: number; device: string; gpu?: string | null; busy?: boolean }
+export interface LocalServerHealth { ok: boolean; version: number; device: string; gpu?: string | null; busy?: boolean; drums?: boolean }
 export interface AllInOneSegment { start: number; end: number; label: string }
 export interface LocalAnalysisResult {
   device: string;
@@ -17,6 +19,8 @@ export interface LocalAnalysisResult {
   vocalEnvelope?: { fps: number; values: number[] } | null;
   /** The separated parts at `stemsRate`, when asked for. */
   stems?: Partial<Record<'drums' | 'bass' | 'other' | 'vocals', Float32Array>>;
+  /** Drum hits by class (kick, snare, tom, hihat, cymbal) when the server has ADTOF installed. */
+  drumHits?: DrumHits | null;
 }
 
 /** All-In-One (Harmonix) labels -> CueForge section names. */

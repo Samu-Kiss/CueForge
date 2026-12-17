@@ -46,6 +46,27 @@ describe('musical moments from stems', () => {
   });
 });
 
+describe('musical moments with transcribed drum hits (ADTOF)', () => {
+  const env = envelopesFromStems({ drums: song.drums, bass: song.bass, other: song.other, vocals: song.vocals });
+  // A transcription a few ms late, as a model would place them.
+  env.drumHits = Object.fromEntries(Object.entries(song.hits).map(([k, v]) => [k, v.map((t) => t + 0.008)]));
+  const moments = detectMoments(env, song.beats, 4);
+  it('puts the drum entry on the first transcribed hit and names it', () => {
+    const entry = moments.find((m) => m.kind === 'entry' && /Drums/.test(m.label));
+    expect(entry?.time).toBeCloseTo(4 * BAR + 0.008, 3);
+    expect(entry?.label).toBe('Drums in · Kick');
+  });
+  it('finds the roll and the crash from the hits', () => {
+    expect(near(moments, 'roll', 11 * BAR + BEAT, 0.02)).toBe(true);
+    expect(moments.find((m) => Math.abs(m.time - 16 * BAR) < 0.05)?.label).toBe('Back in · Crash');
+  });
+  it('does not call a ride pattern a crash, only the hit that opens it', () => {
+    const ride = { ...env, drumHits: { ...env.drumHits, cymbal: song.beats.slice(65, 96) } };
+    const crashed = detectMoments({ ...ride, sources: { ...env.sources, cymbals: undefined } }, song.beats, 4).filter((m) => m.kind === 'crash' || /Crash/.test(m.label));
+    expect(crashed.map((m) => m.time)).toEqual([song.beats[65]]);
+  });
+});
+
 describe('musical moments from the mix only', () => {
   const mix = new Float32Array(song.drums.length);
   for (let i = 0; i < mix.length; i++) mix[i] = song.drums[i] + song.bass[i] + song.other[i];
