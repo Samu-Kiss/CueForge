@@ -897,8 +897,7 @@ export function App() {
       songAnalysisRef.current = null;
       appliedAnalysisRef.current = null;
       sectionNamesRef.current.clear();
-      songChartRef.current = null;
-      setSongChart(null);
+      // The chart stays: it may have come first (new project, Import tab). Its tempo check skips a mismatch.
       setSongSections([]);
       if (analyze) void runModelAnalysis(decoded, epoch, analysisMode, [], 'song');
 
@@ -1151,38 +1150,41 @@ export function App() {
     return sections ? { ...analysis, sections } : analysis;
   }
 
-  /** Add (or remove, with null) the chord chart and re-apply the analysis we already have. */
-  async function loadSongChart(file: File | null) {
-    if (!file) {
-      songChartRef.current = null;
-      setSongChart(null);
-    } else {
-      try {
-        const chart = await readChartPdf(file);
-        if (!chart.sections.length) {
-          setAnalysisMessage(`No sections found in ${file.name}. CueForge reads chord charts with section headings (Intro, Verse, Chorus…).`);
-          return;
-        }
-        songChartRef.current = chart;
-        setSongChart(chart);
-      } catch (error) {
-        console.warn('[CueForge] chart could not be read', error);
-        setAnalysisMessage(`${file.name} could not be read as a chart. Try the PDF export from Planning Center.`);
-        return;
-      }
+  /** Read a chord chart PDF; null (with a message) when it has no sections or cannot be read. */
+  async function readChartFile(file: File): Promise<ParsedChart | null> {
+    try {
+      const chart = await readChartPdf(file);
+      if (chart.sections.length) return chart;
+      setAnalysisMessage(`No sections found in ${file.name}. CueForge reads chord charts with section headings (Intro, Verse, Chorus…).`);
+    } catch (error) {
+      console.warn('[CueForge] chart could not be read', error);
+      setAnalysisMessage(`${file.name} could not be read as a chart. Try the PDF export from Planning Center.`);
     }
+    return null;
+  }
+
+  /** Add (or remove, with null) the chord chart from a PDF and re-apply the analysis we already have. */
+  async function loadSongChart(file: File | null) {
+    if (!file) { applySongChart(null); return; }
+    const chart = await readChartFile(file);
+    if (chart) applySongChart(chart, file.name);
+  }
+
+  /** Use this chart (read from a PDF or corrected by hand) and re-apply the analysis we already have. */
+  function applySongChart(chart: ParsedChart | null, source = 'the chart') {
+    songChartRef.current = chart;
+    setSongChart(chart);
     const base = songAnalysisRef.current;
     if (!base) {
-      if (file) setAnalysisMessage('Chart added. It will name the sections when you analyze the song.');
+      if (chart) setAnalysisMessage('Chart added. It will name the sections when you analyze the song.');
       return;
     }
     if (songAnalysisSourceRef.current.startsWith('stems:')) publishAnalysis(stems, 'structure');
     else applySongAnalysis(base, 'structure');
-    const chart = songChartRef.current;
-    if (!file || !chart) return;
+    if (!chart) return;
     if (!chartTempoFits(chart, base.bpm)) setAnalysisMessage(`The chart says ${chart.bpm} BPM but the audio plays at ${base.bpm.toFixed(1)} BPM, so it may be another version of the song. CueForge kept its own section names.`);
-    else if (withChart(base).sections === base.sections) setAnalysisMessage('The chart does not match the sections heard in the audio, so CueForge kept its own names. You can still rename sections on the timeline.');
-    else setAnalysisMessage(`Sections named from the chart (${chart.title ?? file.name}). The audio still sets where they start; rename any on the timeline.`);
+    else if (withChart(base).sections === base.sections) setAnalysisMessage('The chart does not match the sections heard in the audio, so CueForge kept its own names. Check the chart\'s sections, or rename sections on the timeline.');
+    else setAnalysisMessage(`Sections named from the chart (${chart.title ?? source}). The audio still sets where they start; rename any on the timeline.`);
   }
 
   /** Show the model result: real beat grid, tempo and meter; section suggestions in structure mode. */
@@ -1451,12 +1453,15 @@ export function App() {
 
   const handleOpenDemo = () => runProjectAction(() => switchToProject(demoProject()));
 
-  const handleCreateProject = ({ name, audio, stems: stemFiles = [] }: NewProjectRequest) => runProjectAction(async () => {
+  const handleCreateProject = ({ name, audio, stems: stemFiles = [], chart: chartFile }: NewProjectRequest) => runProjectAction(async () => {
     const safe = name.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 40) || 'Untitled';
     await switchToProject(makeProjectSnapshot({
       config: { ...config, songTitle: name, sequenceName: `${safe}_Seq`, timecodeName: `${safe}_TC`, songDurationSeconds: 60, allowOverwriteExistingObjects: false },
       markers: [], beatGrid: [], bpm: 120, timeSignature: { beats: 4, unit: 4 }, waveformPeaks: [] }));
     setAudioFileName(audio ? audio.name : 'No audio yet');
+    // Before the audio: the first analysis already names the sections from it.
+    const chart = chartFile ? await readChartFile(chartFile) : null;
+    if (chart) { songChartRef.current = chart; setSongChart(chart); }
     setActiveTab(audio || stemFiles.length ? 'candidate-shelf' : 'stems');
     if (!stemFiles.length) {
       if (audio) void loadAudioFile(audio, true);
@@ -1718,8 +1723,8 @@ export function App() {
     songAnalysisRef.current = null;
     appliedAnalysisRef.current = null;
     sectionNamesRef.current.clear();
-    songChartRef.current = null;
-    setSongChart(null);
+    songChartRef.current = snapshot.songChart ?? null;
+    setSongChart(snapshot.songChart ?? null);
     setSongSections([]);
     setAnalysisRun(null);
     cancelCountIn();
@@ -1764,7 +1769,8 @@ export function App() {
     stems: stems.map(packStem), candidates: stagedCandidates, reviewedIds: [...reviewedCandidateIds.current],
     audio: playbackBlob.current, audioName: audioFileName, sensitivity: analysisSensitivity, analysisMode,
     options: { includeCueAppearances, baseAppearancePoolId, includeMarkerTrack },
-  }), [projectId, config, markers, beatGrid, bpm, timeSignature, waveformPeaks, stems, stagedCandidates,
+    ...(songChart ? { songChart } : {}),
+  }), [projectId, config, markers, beatGrid, bpm, timeSignature, waveformPeaks, stems, stagedCandidates, songChart,
     audioFileName, analysisSensitivity, analysisMode, includeCueAppearances, baseAppearancePoolId, includeMarkerTrack]);
   latestProject.current = snapshot;
   const savedSnapshot = useRef<ProjectSnapshot>();
@@ -2099,6 +2105,8 @@ export function App() {
             <MixerTab
               handleAudioUpload={handleAudioUpload}
               handleDawFileImport={handleDawFileImport}
+              songChart={songChart}
+              onSongChart={(file) => void loadSongChart(file)}
               analysisMode={analysisMode}
               config={config}
               handlePromoteAllStemCandidates={handlePromoteAllStemCandidates}
@@ -2123,6 +2131,7 @@ export function App() {
             <AnalysisTab
               songChart={songChart}
               onSongChart={(file) => void loadSongChart(file)}
+              onEditChart={(chart) => applySongChart(chart)}
               analysisMessage={analysisMessage}
               analysisMode={analysisMode}
               analysisSensitivity={analysisSensitivity}

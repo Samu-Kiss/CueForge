@@ -1,5 +1,6 @@
-import type { MutableRefObject, Dispatch, SetStateAction } from 'react';
-import { CheckCircle2, FileText, Play, Sparkles, Trash2, X } from 'lucide-react';
+import { useState, type MutableRefObject, type Dispatch, type SetStateAction } from 'react';
+import { CheckCircle2, FileText, Pencil, Play, Sparkles, Trash2, X } from 'lucide-react';
+import { ChartEditor } from '../chart/ChartEditor';
 import { Marker } from '../../types/cueforge';
 import { AnalysisMode } from '../../core/structureAnalysis';
 import { AudioStem } from '../../core/stemManager';
@@ -13,6 +14,8 @@ export interface AnalysisTabProps {
   /** Optional chord chart (Planning Center PDF) that helps name the sections. */
   songChart?: ParsedChart | null;
   onSongChart?: (file: File | null) => void;
+  /** Use a chart corrected by hand. */
+  onEditChart?: (chart: ParsedChart) => void;
   analysisMessage: string;
   analysisMode: AnalysisMode;
   analysisSensitivity: number;
@@ -35,7 +38,8 @@ export interface AnalysisTabProps {
   timeSignature: TimeSignature;
 }
 
-export function AnalysisTab({ songChart, onSongChart, analysisMessage, analysisMode, analysisSensitivity, bandFilter, bpm, handleReanalyzeStems, isAnalyzingStems, playbackBlob, removeCandidates, seekPlayheadTo, setActiveTab, setAnalysisMode, setAnalysisSensitivity, setBandFilter, setMarkers, setSourceFilter, sourceFilter, stagedCandidates, stems, timeSignature }: AnalysisTabProps) {
+export function AnalysisTab({ songChart, onSongChart, onEditChart, analysisMessage, analysisMode, analysisSensitivity, bandFilter, bpm, handleReanalyzeStems, isAnalyzingStems, playbackBlob, removeCandidates, seekPlayheadTo, setActiveTab, setAnalysisMode, setAnalysisSensitivity, setBandFilter, setMarkers, setSourceFilter, sourceFilter, stagedCandidates, stems, timeSignature }: AnalysisTabProps) {
+  const [editingChart, setEditingChart] = useState(false);
   return (
                 <div>
                   <section className="analyze-panel" aria-label="Analyze the song">
@@ -82,9 +86,18 @@ export function AnalysisTab({ songChart, onSongChart, analysisMessage, analysisM
                                 <li key={i} title={section.name}>{section.label}{section.repeats > 1 ? ` ×${section.repeats}` : ''}</li>
                               ))}
                             </ol>
-                            <button type="button" className="btn btn-sm" onClick={() => onSongChart(null)} aria-label="Remove the chart">
+                            {onEditChart && !editingChart && (
+                              <button type="button" className="btn btn-sm" onClick={() => setEditingChart(true)} title="Fix what CueForge read from the PDF: names, order, repeats, bars, key changes">
+                                <Pencil size={13} /> Correct chart
+                              </button>
+                            )}
+                            <button type="button" className="btn btn-sm" onClick={() => { setEditingChart(false); onSongChart(null); }} aria-label="Remove the chart">
                               <X size={13} /> Remove
                             </button>
+                            {editingChart && onEditChart && (
+                              <ChartEditor chart={songChart} onCancel={() => setEditingChart(false)}
+                                onApply={(chart) => { setEditingChart(false); onEditChart(chart); }} />
+                            )}
                           </>
                         ) : (
                           <label className="btn btn-sm analyze-chart-add" title="Optional. Section names and repeats from a Planning Center PDF chart help name what the audio shows; the audio still decides where sections start.">

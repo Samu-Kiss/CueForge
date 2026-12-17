@@ -1,6 +1,6 @@
 import type { ChangeEvent, Dispatch, SetStateAction } from 'react';
 import { ImportDropZone } from '../layout/ImportDropZone';
-import { FileAudio, FileCode, Layers, Plus, Sparkles, Trash2 } from 'lucide-react';
+import { FileAudio, FileCode, FileText, Layers, Plus, Sparkles, Trash2 } from 'lucide-react';
 import { ExportConfiguration } from '../../types/cueforge';
 import { AnalysisMode } from '../../core/structureAnalysis';
 import { STEM_ANALYSIS_LABELS } from '../../core/stemAnalysis';
@@ -8,6 +8,7 @@ import { AudioStem, StemType } from '../../core/stemManager';
 import { TransientCandidate } from '../../core/multiBandAnalysis';
 import { StemCanvasWaveform } from '../waveform/StemCanvasWaveform';
 import type { ActiveTab } from '../activeTab';
+import type { ParsedChart } from '../../core/chart/chartParser';
 
 export interface MixerTabProps {
   analysisMode: AnalysisMode;
@@ -19,6 +20,9 @@ export interface MixerTabProps {
   handleStemUpload: (e: ChangeEvent<HTMLInputElement>) => Promise<void>;
   handleAudioUpload: (e: ChangeEvent<HTMLInputElement>) => Promise<void>;
   handleDawFileImport: (e: ChangeEvent<HTMLInputElement>) => Promise<void>;
+  /** The chord chart that names the sections, and how to load one. */
+  songChart: ParsedChart | null;
+  onSongChart: (file: File) => void;
   handleStemVolumeChange: (stemId: string, volume: number) => void;
   handleToggleStemMute: (stemId: string) => void;
   handleToggleStemSolo: (stemId: string) => void;
@@ -30,7 +34,7 @@ export interface MixerTabProps {
   stems: AudioStem[];
 }
 
-export function MixerTab({ analysisMode, config, handlePromoteAllStemCandidates, handlePromoteStemCandidates, handleRemoveStem, handleStemTypeChange, handleStemUpload, handleAudioUpload, handleDawFileImport, handleStemVolumeChange, handleToggleStemMute, handleToggleStemSolo, isAnalyzingStems, seekPlayheadTo, setActiveTab, setStems, stagedCandidates, stems }: MixerTabProps) {
+export function MixerTab({ analysisMode, config, handlePromoteAllStemCandidates, handlePromoteStemCandidates, handleRemoveStem, handleStemTypeChange, handleStemUpload, handleAudioUpload, handleDawFileImport, songChart, onSongChart, handleStemVolumeChange, handleToggleStemMute, handleToggleStemSolo, isAnalyzingStems, seekPlayheadTo, setActiveTab, setStems, stagedCandidates, stems }: MixerTabProps) {
   return (
     <div>
       <div className="import-zones">
@@ -53,6 +57,18 @@ export function MixerTab({ analysisMode, config, handlePromoteAllStemCandidates,
           onFiles={handleStemUpload}
           disabled={isAnalyzingStems}
         />
+        <ImportDropZone
+          title="Chord chart"
+          hint={songChart
+            ? `${songChart.title ?? 'Chart'}: ${songChart.sections.length} section${songChart.sections.length === 1 ? '' : 's'} read. Check or correct them in Analyze.`
+            : 'A PDF from Planning Center. Its section names, repeats and key changes name what the audio shows.'}
+          buttonLabel={songChart ? 'Choose another chart' : 'Add chart PDF'}
+          accept="application/pdf,.pdf"
+          icon={<FileText size={20} />}
+          onFiles={async (e) => { const file = e.target.files?.[0]; e.target.value = ''; if (file) onSongChart(file); }}
+        >
+          {songChart && <button type="button" className="btn btn-sm" onClick={() => setActiveTab('candidate-shelf')}>Review in Analyze</button>}
+        </ImportDropZone>
         <ImportDropZone
           title="Markers from a DAW"
           hint="Reaper (.csv), Audacity (.txt) or a CueForge file (.json)."

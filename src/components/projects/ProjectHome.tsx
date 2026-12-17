@@ -1,7 +1,7 @@
 import type React from 'react';
 import { BrandMark } from '../layout/BrandMark';
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
-import { ArrowLeft, AudioLines, Copy, Download, FolderOpen, Layers, Pencil, Plus, Search, Sparkles, Trash2, X } from 'lucide-react';
+import { ArrowLeft, AudioLines, Copy, Download, FileText, FolderOpen, Layers, Pencil, Plus, Search, Sparkles, Trash2, X } from 'lucide-react';
 import type { ProjectSummary } from '../../core/projectLibrary';
 
 export interface NewProjectRequest {
@@ -9,6 +9,8 @@ export interface NewProjectRequest {
   audio?: File;
   /** Separated parts (drums, bass, vocals…), loaded and analyzed with the project. */
   stems?: File[];
+  /** Chord chart PDF (Planning Center) that names the sections. */
+  chart?: File;
 }
 
 export interface ProjectHomeProps {
@@ -181,6 +183,7 @@ export function ProjectHome(props: ProjectHomeProps) {
   );
 }
 
+const isPdfFile = (f: File) => f.type === 'application/pdf' || /\.pdf$/i.test(f.name);
 const isAudioFile = (f: File) => f.type.startsWith('audio/') || /\.(wav|mp3|flac|aiff?|ogg|m4a)$/i.test(f.name);
 
 function NewProjectForm({ busy, onCreate, onCancel }: { busy: boolean; onCreate: (r: NewProjectRequest) => void; onCancel: () => void }) {
@@ -188,13 +191,15 @@ function NewProjectForm({ busy, onCreate, onCancel }: { busy: boolean; onCreate:
   const [audio, setAudio] = useState<File | undefined>();
   const [stems, setStems] = useState<File[]>([]);
   const [draggingStems, setDraggingStems] = useState(false);
+  const [chart, setChart] = useState<File | undefined>();
+  const [draggingChart, setDraggingChart] = useState(false);
   const [dragging, setDragging] = useState(false);
   const nameRef = useRef<HTMLInputElement>(null);
   useEffect(() => { nameRef.current?.focus(); }, []);
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    const trimmed = name.trim() || audio?.name.replace(/\.[^.]+$/, '') || stems[0]?.name.replace(/\.[^.]+$/, '').replace(/[\s_-]*(drums?|bass|vocals?|other|keys|gtr|guitar)$/i, '') || 'Untitled project';
-    onCreate({ name: trimmed, audio, stems });
+    const trimmed = name.trim() || audio?.name.replace(/\.[^.]+$/, '') || stems[0]?.name.replace(/\.[^.]+$/, '').replace(/[\s_-]*(drums?|bass|vocals?|other|keys|gtr|guitar)$/i, '') || chart?.name.replace(/\.[^.]+$/, '') || 'Untitled project';
+    onCreate({ name: trimmed, audio, stems, chart });
   };
   return (
     <form className="home-new" onSubmit={submit} aria-label="New project">
@@ -243,6 +248,26 @@ function NewProjectForm({ busy, onCreate, onCancel }: { busy: boolean; onCreate:
           </span>
           <input type="file" className="visually-hidden" accept="audio/*" multiple aria-label="Stems"
             onChange={(e) => setStems(Array.from(e.target.files ?? []))} />
+        </label>
+      </div>
+      <div className="home-audio-field home-chart-field">
+        <span>Chord chart <small>(optional)</small></span>
+        <label className={`home-audio-drop ${draggingChart ? 'is-dragging' : ''}`}
+          onDragOver={(e) => { e.preventDefault(); setDraggingChart(true); }}
+          onDragLeave={() => setDraggingChart(false)}
+          onDrop={(e) => {
+            e.preventDefault();
+            setDraggingChart(false);
+            const file = Array.from(e.dataTransfer.files).find(isPdfFile);
+            if (file) setChart(file);
+          }}>
+          <FileText size={18} aria-hidden="true" />
+          <span>
+            <strong>{chart ? chart.name : 'Choose the chart PDF'}</strong>
+            <small>{chart ? 'Click to choose another file' : 'From Planning Center. Names the sections; you can correct it later.'}</small>
+          </span>
+          <input type="file" className="visually-hidden" accept="application/pdf,.pdf" aria-label="Chord chart PDF"
+            onChange={(e) => setChart(e.target.files?.[0] ?? undefined)} />
         </label>
       </div>
       <div className="home-new-actions">
