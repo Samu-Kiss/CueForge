@@ -1,12 +1,14 @@
 import type React from 'react';
 import { BrandMark } from '../layout/BrandMark';
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
-import { ArrowLeft, AudioLines, Copy, Download, FolderOpen, Pencil, Plus, Search, Sparkles, Trash2, X } from 'lucide-react';
+import { ArrowLeft, AudioLines, Copy, Download, FolderOpen, Layers, Pencil, Plus, Search, Sparkles, Trash2, X } from 'lucide-react';
 import type { ProjectSummary } from '../../core/projectLibrary';
 
 export interface NewProjectRequest {
   name: string;
   audio?: File;
+  /** Separated parts (drums, bass, vocals…), loaded and analyzed with the project. */
+  stems?: File[];
 }
 
 export interface ProjectHomeProps {
@@ -179,16 +181,20 @@ export function ProjectHome(props: ProjectHomeProps) {
   );
 }
 
+const isAudioFile = (f: File) => f.type.startsWith('audio/') || /\.(wav|mp3|flac|aiff?|ogg|m4a)$/i.test(f.name);
+
 function NewProjectForm({ busy, onCreate, onCancel }: { busy: boolean; onCreate: (r: NewProjectRequest) => void; onCancel: () => void }) {
   const [name, setName] = useState('');
   const [audio, setAudio] = useState<File | undefined>();
+  const [stems, setStems] = useState<File[]>([]);
+  const [draggingStems, setDraggingStems] = useState(false);
   const [dragging, setDragging] = useState(false);
   const nameRef = useRef<HTMLInputElement>(null);
   useEffect(() => { nameRef.current?.focus(); }, []);
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    const trimmed = name.trim() || audio?.name.replace(/\.[^.]+$/, '') || 'Untitled project';
-    onCreate({ name: trimmed, audio });
+    const trimmed = name.trim() || audio?.name.replace(/\.[^.]+$/, '') || stems[0]?.name.replace(/\.[^.]+$/, '').replace(/[\s_-]*(drums?|bass|vocals?|other|keys|gtr|guitar)$/i, '') || 'Untitled project';
+    onCreate({ name: trimmed, audio, stems });
   };
   return (
     <form className="home-new" onSubmit={submit} aria-label="New project">
@@ -208,7 +214,7 @@ function NewProjectForm({ busy, onCreate, onCancel }: { busy: boolean; onCreate:
           onDrop={(e) => {
             e.preventDefault();
             setDragging(false);
-            const file = Array.from(e.dataTransfer.files).find((f) => f.type.startsWith('audio/') || /\.(wav|mp3|flac|aiff?|ogg|m4a)$/i.test(f.name));
+            const file = Array.from(e.dataTransfer.files).find(isAudioFile);
             if (file) setAudio(file);
           }}>
           <AudioLines size={18} aria-hidden="true" />
@@ -217,6 +223,26 @@ function NewProjectForm({ busy, onCreate, onCancel }: { busy: boolean; onCreate:
             <small>{audio ? 'Click to choose another file' : 'Or drop it here. You can add stems later.'}</small>
           </span>
           <input type="file" className="visually-hidden" accept="audio/*" onChange={(e) => setAudio(e.target.files?.[0] ?? undefined)} />
+        </label>
+      </div>
+      <div className="home-audio-field home-stems-field">
+        <span>Stems <small>(optional)</small></span>
+        <label className={`home-audio-drop ${draggingStems ? 'is-dragging' : ''}`}
+          onDragOver={(e) => { e.preventDefault(); setDraggingStems(true); }}
+          onDragLeave={() => setDraggingStems(false)}
+          onDrop={(e) => {
+            e.preventDefault();
+            setDraggingStems(false);
+            const files = Array.from(e.dataTransfer.files).filter(isAudioFile);
+            if (files.length) setStems(files);
+          }}>
+          <Layers size={18} aria-hidden="true" />
+          <span>
+            <strong>{stems.length ? `${stems.length} stem${stems.length === 1 ? '' : 's'}` : 'Choose the stems'}</strong>
+            <small title={stems.map((f) => f.name).join(', ')}>{stems.length ? stems.map((f) => f.name).join(', ') : 'Drums, bass, vocals… Analyzed once, with the parts apart.'}</small>
+          </span>
+          <input type="file" className="visually-hidden" accept="audio/*" multiple aria-label="Stems"
+            onChange={(e) => setStems(Array.from(e.target.files ?? []))} />
         </label>
       </div>
       <div className="home-new-actions">

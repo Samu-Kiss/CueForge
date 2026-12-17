@@ -860,7 +860,7 @@ export function App() {
   };
 
   /** Loads a full mix into the open project, draws it and starts the analysis. */
-  async function loadAudioFile(file: File, keepTitle = false) {
+  async function loadAudioFile(file: File, keepTitle = false, analyze = true): Promise<number | null> {
 
     setIsPlaying(false);
     playheadStore.set(engine.pause());
@@ -874,7 +874,7 @@ export function App() {
       const decoded = await audioCtx.decodeAudioData(arrayBuffer);
       const analysis = await analyzeAudioBuffer(decoded);
       await audioCtx.close();
-      if (epoch !== projectEpoch.current) return;
+      if (epoch !== projectEpoch.current) return null;
 
       const cleanTitle = file.name.replace(/\.[^/.]+$/, '').replace(/[^a-zA-Z0-9_-]/g, '_');
       const newDuration = Number(analysis.durationSeconds.toFixed(3));
@@ -900,7 +900,7 @@ export function App() {
       songChartRef.current = null;
       setSongChart(null);
       setSongSections([]);
-      void runModelAnalysis(decoded, epoch, analysisMode, [], 'song');
+      if (analyze) void runModelAnalysis(decoded, epoch, analysisMode, [], 'song');
 
       engine.seek(0);
       playheadStore.set(0);
@@ -913,16 +913,29 @@ export function App() {
         timecodeName: keepTitle ? prev.timecodeName : `${cleanTitle}_TC`,
         songDurationSeconds: newDuration,
       }));
+      return newDuration;
     } catch (err) {
       console.error('Failed to decode audio file:', err);
       setProjectError('Could not read that audio file. Try WAV, MP3, FLAC or AIFF.');
+      return null;
     }
   }
 
   // Handle Multi-Stem File Uploads (Multiple audio files: Drums, Bass, Vocals, Synths, etc.)
   const handleStemUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const files = e.target.files;
-    if (!files || files.length === 0 || isAnalyzingStems) return;
+    const files = e.target.files ? Array.from(e.target.files) : [];
+    e.target.value = '';
+    if (files.length === 0 || isAnalyzingStems) return;
+    await importStemFiles(files);
+  };
+
+  /**
+   * Decode stem files, add them to the project and analyze. A new project passes what it already
+   * has (no stems, the mix it just loaded) because the state of this render is from the old project.
+   */
+  async function importStemFiles(files: File[], current: { stems: AudioStem[]; hasAudio: boolean; duration: number } = {
+    stems, hasAudio: !!masterBuffer || stems.some((stem) => stem.audioBuffer), duration: config.songDurationSeconds,
+  }) {
 
     if (!audioContextRef.current) {
       audioContextRef.current = new AudioContext();
@@ -932,8 +945,7 @@ export function App() {
     const epoch = projectEpoch.current;
 
     // A project with no audio yet has a placeholder length; the stems set the real one.
-    const hasAudio = !!masterBuffer || stems.some((stem) => stem.audioBuffer);
-    let maxDuration = hasAudio ? config.songDurationSeconds : 0;
+    let maxDuration = current.hasAudio ? current.duration : 0;
     setAnalysisRun({ startedAt: Date.now(), importing: { done: 0, total: files.length }, status: null });
 
     for (let i = 0; i < files.length; i++) {
@@ -950,7 +962,7 @@ export function App() {
         }
 
         const stemId = crypto.randomUUID();
-        const stemName = defaultStemName(stemType, file.name, [...stems, ...newStems].map((s) => s.name));
+        const stemName = defaultStemName(stemType, file.name, [...current.stems, ...newStems].map((s) => s.name));
         const stemCandidates = analysisMode === 'accents' ? analyzeStem({ id: stemId, name: stemName, stemType, audioBuffer: decoded }, analysisSensitivity) : [];
 
         newStems.push({
@@ -972,11 +984,10 @@ export function App() {
       }
     }
 
-    e.target.value = '';
     if (epoch !== projectEpoch.current || newStems.length === 0 || analysisMode !== 'structure') setAnalysisRun(null);
     if (epoch !== projectEpoch.current) return;
     if (newStems.length > 0) {
-      const combined = [...stems, ...newStems];
+      const combined = [...current.stems, ...newStems];
       rebuildCompositeFromStems(combined, true);
       setPlayStems(true);
       setConfig((prev) => ({ ...prev, songDurationSeconds: maxDuration }));
@@ -984,7 +995,7 @@ export function App() {
       setActiveTab(analysisMode === 'structure' ? 'candidate-shelf' : 'stems');
       publishAnalysis(combined, analysisMode);
     }
-  };
+  }
 
   // The composite mix only feeds the master waveform, analysis and the saved project; playback
   // uses the stems directly. Rebuilding it is expensive, so mixer moves are debounced.
@@ -1440,14 +1451,22 @@ export function App() {
 
   const handleOpenDemo = () => runProjectAction(() => switchToProject(demoProject()));
 
-  const handleCreateProject = ({ name, audio }: NewProjectRequest) => runProjectAction(async () => {
+  const handleCreateProject = ({ name, audio, stems: stemFiles = [] }: NewProjectRequest) => runProjectAction(async () => {
     const safe = name.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 40) || 'Untitled';
     await switchToProject(makeProjectSnapshot({
       config: { ...config, songTitle: name, sequenceName: `${safe}_Seq`, timecodeName: `${safe}_TC`, songDurationSeconds: 60, allowOverwriteExistingObjects: false },
       markers: [], beatGrid: [], bpm: 120, timeSignature: { beats: 4, unit: 4 }, waveformPeaks: [] }));
     setAudioFileName(audio ? audio.name : 'No audio yet');
-    setActiveTab(audio ? 'candidate-shelf' : 'stems');
-    if (audio) void loadAudioFile(audio, true);
+    setActiveTab(audio || stemFiles.length ? 'candidate-shelf' : 'stems');
+    if (!stemFiles.length) {
+      if (audio) void loadAudioFile(audio, true);
+      return;
+    }
+    // With stems, one analysis on the stems (they separate the parts better than the server can).
+    void (async () => {
+      const duration = audio ? await loadAudioFile(audio, true, false) : null;
+      await importStemFiles(stemFiles, { stems: [], hasAudio: duration !== null, duration: duration ?? 0 });
+    })();
   });
 
   const handleOpenProject = (id: string) => {
