@@ -49,3 +49,18 @@ export function stemGains(stems: { id: string; muted: boolean; solo: boolean; vo
     stems.map((stem) => [stem.id, stem.muted || (anySolo && !stem.solo) ? 0 : Math.max(0, stem.volume)])
   );
 }
+
+/** Where the visual sync offset (ms) is kept, per browser. */
+export const VISUAL_SYNC_KEY = 'cueforge.visualSyncMs';
+
+/**
+ * How far ahead of the heard position the screen should draw. A frame computed now is shown
+ * about one frame later, so the playhead and the running cue lead by one frame interval
+ * (capped, so a stalled frame does not throw it off), plus the user's own offset for
+ * displays and outputs that add their own delay (Bluetooth, TVs).
+ */
+export function displayLeadSeconds(frameIntervalMs: number, userOffsetMs = 0): number {
+  const frame = Number.isFinite(frameIntervalMs) ? Math.max(0, Math.min(34, frameIntervalMs)) : 0;
+  const user = Number.isFinite(userOffsetMs) ? Math.max(-500, Math.min(500, userOffsetMs)) : 0;
+  return (frame + user) / 1000;
+}

@@ -113,7 +113,7 @@ import { MarkersTab } from './components/tabs/MarkersTab';
 import type { ActiveTab } from './components/activeTab';
 import { PlaybackEngine } from './core/playback/PlaybackEngine';
 import { createPlayheadStore } from './core/playback/playheadStore';
-import { stemGains } from './core/playback/audioClock';
+import { stemGains, displayLeadSeconds, VISUAL_SYNC_KEY } from './core/playback/audioClock';
 import { buildCompositeSliced, CompositeCancelled } from './core/playback/compositeBuilder';
 import { PlayheadContext } from './components/playback/PlayheadContext';
 import { StepBar, StepViewTabs, type StepSummary } from './components/layout/StepBar';
@@ -274,6 +274,13 @@ export function App() {
   // A page turn gliding during playback. Zooming or scrolling by hand cancels it.
   const followAnimationRef = useRef<{ from: number; to: number; startMs: number } | null>(null);
   const spaceTookOverRef = useRef(false);
+  // Visual sync: positive draws the playhead and cue highlights earlier, negative later.
+  const [visualSyncMs, setVisualSyncMs] = useState(() => {
+    try { return Number(localStorage.getItem(VISUAL_SYNC_KEY)) || 0; } catch { return 0; }
+  });
+  const visualSyncMsRef = useRef(visualSyncMs);
+  visualSyncMsRef.current = visualSyncMs;
+  useEffect(() => { try { localStorage.setItem(VISUAL_SYNC_KEY, String(visualSyncMs)); } catch { /* private mode */ } }, [visualSyncMs]);
   const isScrubbingRef = useRef(false);
   const scrubResumeRef = useRef(false);
   const waveformContainerRef = useRef<HTMLDivElement | null>(null);
@@ -919,11 +926,18 @@ export function App() {
     let rafId = 0;
     let previous = engine.position();
     let lastFrame = 0;
+    let frameInterval = 16.7;
     const step = (now: number) => {
       const frameGap = lastFrame ? now - lastFrame : 0;
       lastFrame = now;
+      if (frameGap > 0 && frameGap < 100) frameInterval += (frameGap - frameInterval) * 0.1;
       const position = engine.position();
-      if (!isScrubbingRef.current) playheadStore.set(position);
+      // The engine gives what is heard now; the screen shows this frame a frame later, so draw
+      // slightly ahead (plus the user's sync offset). Cue highlights read the same value.
+      const shown = engine.isPlaying
+        ? Math.max(0, Math.min(config.songDurationSeconds, position + displayLeadSeconds(frameInterval, visualSyncMsRef.current)))
+        : position;
+      if (!isScrubbingRef.current) playheadStore.set(shown);
       if (isPlaying && engine.hasReachedEnd()) {
         playheadStore.set(engine.pause());
         setIsPlaying(false);
@@ -2257,6 +2271,7 @@ export function App() {
           timeSignature={timeSignature}
           viewport={viewport}
           tempoPanel={
+            <>
             <TempoBar
               bpm={bpm}
               countInMode={countInMode}
@@ -2272,6 +2287,13 @@ export function App() {
               tapFeedback={tapFeedback}
               timeSignature={timeSignature}
             />
+            <label className="visual-sync" title="If the playhead and the cue highlights look early or late against what you hear (Bluetooth, a TV, a slow screen), move this until they match. Positive shows them earlier.">
+              Visual sync
+              <input type="number" step={5} min={-500} max={500} value={visualSyncMs}
+                onChange={(e) => setVisualSyncMs(Math.max(-500, Math.min(500, Math.round(Number(e.target.value) || 0))))} />
+              ms
+            </label>
+            </>
           }
         />
         {trimOpen && <TrimPanel key={projectId} duration={config.songDurationSeconds}
