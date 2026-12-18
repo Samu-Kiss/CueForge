@@ -1,10 +1,24 @@
 // Keep the same browser storage origin as CueForge.bat. Only the API moves.
-import { createServer } from 'vite';
+import { createLogger, createServer } from 'vite';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 const api = 'http://127.0.0.1:8766';
+// The app asks the analysis server for agent requests right away, while Python is still loading
+// its model. Those refused connections are expected: say so once instead of a stack per request.
+const logger = createLogger();
+const logError = logger.error.bind(logger);
+let toldWaiting = false;
+logger.error = (msg, options) => {
+  const refused = /http proxy error/.test(msg) && (options?.error?.code === 'ECONNREFUSED' || /ECONNREFUSED/.test(msg));
+  if (!refused) return logError(msg, options);
+  if (!toldWaiting) {
+    toldWaiting = true;
+    logger.info('Waiting for the analysis server on 127.0.0.1:8766…', { timestamp: true });
+  }
+};
 const vite = await createServer({
+  customLogger: logger,
   server: {
     host: '127.0.0.1', port: 8765, strictPort: true,
     proxy: { '/health': api, '/analyze': api, '/mcp': api, '/bridge': api },
