@@ -222,9 +222,12 @@ export function buildSafetyGuardLua(
  * Timecode XML (`Import Timecode Library ... At Timecode N`). Building the timecode
  * tracks through Lua failed on grandMA3 onPC 2.5.1, so no Lua is used for it.
  *
+ * With `includeTimecode: false` the macro builds only the Sequence and leaves the Timecode pool alone.
+ *
  * Throws an error if `validateCompiledShow(show)` fails.
  */
-export function generateMa3ExportBundle(show: CompiledShow): Ma3ExportBundle {
+export function generateMa3ExportBundle(show: CompiledShow, options: { includeTimecode?: boolean } = {}): Ma3ExportBundle {
+  const includeTimecode = options.includeTimecode ?? true;
   const validation = validateCompiledShow(show);
   if (!validation.isValid) {
     throw new Error(
@@ -254,10 +257,12 @@ export function generateMa3ExportBundle(show: CompiledShow): Ma3ExportBundle {
     pushLine(
       `Lua "${buildSafetyGuardLua(
         config,
-        [`dp.sequences[${seqId}]`, `dp.timecodes[${tcId}]`],
-        `Sequence ${seqId} or Timecode ${tcId}`
+        includeTimecode ? [`dp.sequences[${seqId}]`, `dp.timecodes[${tcId}]`] : [`dp.sequences[${seqId}]`],
+        includeTimecode ? `Sequence ${seqId} or Timecode ${tcId}` : `Sequence ${seqId}`
       )}"`,
-      'Abort macro safely if Sequence or Timecode pool object already exists (Overwrite not authorized)',
+      includeTimecode
+        ? 'Abort macro safely if Sequence or Timecode pool object already exists (Overwrite not authorized)'
+        : 'Abort macro safely if the Sequence pool object already exists (Overwrite not authorized)',
       '0.05'
     );
   } else {
@@ -265,10 +270,12 @@ export function generateMa3ExportBundle(show: CompiledShow): Ma3ExportBundle {
       `Delete Sequence ${seqId} /NoConfirm`,
       `Authorized overwrite: clear existing Sequence ${seqId}`
     );
-    pushLine(
-      `Delete Timecode ${tcId} /NoConfirm`,
-      `Authorized overwrite: clear existing Timecode ${tcId}`
-    );
+    if (includeTimecode) {
+      pushLine(
+        `Delete Timecode ${tcId} /NoConfirm`,
+        `Authorized overwrite: clear existing Timecode ${tcId}`
+      );
+    }
   }
 
   // Clear programmer so cues contain NO programmed lighting values (placeholders only)
@@ -310,11 +317,13 @@ export function generateMa3ExportBundle(show: CompiledShow): Ma3ExportBundle {
 
   // 4. Import the Timecode show (track + one Go event per cue) from the Timecode XML.
   //    The Sequence must exist first: the track Target and CueDestinations resolve by name.
-  pushLine(
-    `Import Timecode Library "${timecodeFileName}" At Timecode ${tcId}`,
-    `Import Timecode ${tcId} with ${events.length} ${events[0]?.token ?? 'Go+'} events targeting Sequence ${seqId}`,
-    '0.5'
-  );
+  if (includeTimecode) {
+    pushLine(
+      `Import Timecode Library "${timecodeFileName}" At Timecode ${tcId}`,
+      `Import Timecode ${tcId} with ${events.length} ${events[0]?.token ?? 'Go+'} events targeting Sequence ${seqId}`,
+      '0.5'
+    );
+  }
 
   // 5. Build grandMA3 2.5.x Macro XML
   const macroName = getMa3MacroName(config);

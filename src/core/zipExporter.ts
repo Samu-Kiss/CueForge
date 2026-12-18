@@ -9,6 +9,8 @@ export interface ZipExportOptions {
   includeCueAppearances?: boolean;
   baseAppearancePoolId?: number;
   includeMarkerTrack?: boolean;
+  /** Ship and import the Timecode show; off exports only the Sequence (default: true). */
+  includeTimecode?: boolean;
   /** Song sections, so each cue's Appearance follows its section. */
   sections?: readonly SongSection[];
 }
@@ -37,11 +39,14 @@ export async function buildGrandMa3UsbZip(
 ): Promise<Blob> {
   const zip = new JSZip();
   const cleanTitle = config.songTitle.replace(/[^a-zA-Z0-9_-]/g, '_');
+  const includeTimecode = options.includeTimecode ?? true;
+  const includeAppearances = options.includeCueAppearances ?? true;
 
   const bundle = generateEnhancedMa3ExportBundle(show, {
     includeCueAppearances: options.includeCueAppearances ?? true,
     baseAppearancePoolId: options.baseAppearancePoolId ?? 101,
     includeMarkerTrack: options.includeMarkerTrack ?? true,
+    includeTimecode,
   });
 
   // Folder 1: gma3_library/datapools/macros/
@@ -49,18 +54,21 @@ export async function buildGrandMa3UsbZip(
   macrosFolder?.file(`Macro_${config.macroId}_${cleanTitle}.xml`, bundle.macroXml);
 
   // Folder 2: gma3_library/datapools/timecodes/ (the build macro imports this file by name)
-  const timecodesFolder = zip.folder('gma3_library/datapools/timecodes');
-  timecodesFolder?.file(bundle.timecodeFileName, bundle.timecodeXml);
+  if (includeTimecode) {
+    const timecodesFolder = zip.folder('gma3_library/datapools/timecodes');
+    timecodesFolder?.file(bundle.timecodeFileName, bundle.timecodeXml);
+  }
 
   // Folder 3: gma3_library/appearances/ (grandMA3 keeps Appearances outside datapools)
-  if (options.includeCueAppearances !== false && bundle.appearances) {
+  if (includeAppearances && bundle.appearances) {
     const appearancesFolder = zip.folder('gma3_library/appearances');
     appearancesFolder?.file(`Appearances_${cleanTitle}.xml`, buildMa3AppearancesXml(bundle.appearances));
   }
 
   // Folder 4: gma3_library/datapools/plugins/ (recommended builder: asks where to put things)
   const plugin = buildMa3BuildPlugin(show, {
-    includeCueAppearances: options.includeCueAppearances ?? true,
+    includeCueAppearances: includeAppearances,
+    includeTimecode,
     baseAppearancePoolId: options.baseAppearancePoolId ?? 101,
     sections: options.sections,
   });
@@ -79,10 +87,11 @@ export async function buildGrandMa3UsbZip(
 CueForge — grandMA3 2.5.x Show Import Instructions
 Show: ${config.songTitle}
 Sequence: #${config.sequenceId} "${resolveMa3SequenceName(config)}" (DataPool "${dataPool}")
-Timecode: #${config.timecodeId} "${config.timecodeName}"
+Timecode: ${includeTimecode ? `#${config.timecodeId} "${config.timecodeName}"` : 'not included'}
+Appearances: ${includeAppearances ? 'included' : 'not included'}
 Macro: #${config.macroId}
 Frame Rate: ${config.frameRate} fps
-Cues & Events: ${show.cues.length} (Strict 1:1:1 Invariant Guaranteed)
+${includeTimecode ? `Cues & Events: ${show.cues.length} (Strict 1:1:1 Invariant Guaranteed)` : `Cues: ${show.cues.length}`}
 ================================================================================
 
 HOW TO IMPORT INTO GRANDMA3 2.5 (CONSOLE OR ONPC):
@@ -96,22 +105,18 @@ HOW TO IMPORT INTO GRANDMA3 2.5 (CONSOLE OR ONPC):
      selector in the import dialog).
    Resulting layout:
      gma3_library/datapools/macros/${macroFileName}
-     gma3_library/datapools/timecodes/${bundle.timecodeFileName}
-     gma3_library/appearances/Appearances_${cleanTitle}.xml
-
+${includeTimecode ? `     gma3_library/datapools/timecodes/${bundle.timecodeFileName}\n` : ''}${includeAppearances ? `     gma3_library/appearances/Appearances_${cleanTitle}.xml\n` : ''}
 2. RECOMMENDED: IMPORT AND RUN THE BUILD PLUGIN
      Import Plugin Library "${plugin.fileBase}.xml" At Plugin <any free slot>
    Then tap the plugin in the Plugin pool. It:
-     a) checks Sequence ${config.sequenceId} and Timecode ${config.timecodeId}; if a slot is busy it asks
+     a) checks Sequence ${config.sequenceId}${includeTimecode ? ` and Timecode ${config.timecodeId}` : ''}; if a slot is busy it asks
         whether to overwrite it, use the next free slot, or a number you type;
      b) creates the Sequence with all ${show.cues.length} cues (trigger Go, fade, delay);
-     c) writes and imports the Timecode for the active DataPool, with ${show.events.length} events;
-     d) reuses CueForge Appearances that already exist and creates only the missing ones;
-     e) shows a summary of the slots it used.
+${includeTimecode ? `     c) writes and imports the Timecode for the active DataPool, with ${show.events.length} events;\n` : ''}${includeAppearances ? '     d) reuses CueForge Appearances that already exist and creates only the missing ones;\n' : ''}     e) shows a summary of the slots it used.
 
 3. ALTERNATIVE: THE BUILD MACRO (only for empty slots, no questions asked)
-   The timecode track targets ShowData.DataPools.${dataPool}.Sequences; run it with
-   DataPool "${dataPool}" selected and Sequence ${config.sequenceId} / Timecode ${config.timecodeId} free.
+${includeTimecode ? `   The timecode track targets ShowData.DataPools.${dataPool}.Sequences; run it with
+   DataPool "${dataPool}" selected and Sequence ${config.sequenceId} / Timecode ${config.timecodeId} free.` : `   Run it with DataPool "${dataPool}" selected and Sequence ${config.sequenceId} free.`}
      Import Macro Library "${macroFileName}" At Macro ${config.macroId}
      Go Macro ${config.macroId}
    A macro cannot stop itself: if the slots are busy it overwrites them.

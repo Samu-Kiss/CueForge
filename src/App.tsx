@@ -227,6 +227,8 @@ export function App() {
   const [includeCueAppearances, setIncludeCueAppearances] = useState<boolean>(true);
   const [baseAppearancePoolId, setBaseAppearancePoolId] = useState<number>(101);
   const [includeMarkerTrack, setIncludeMarkerTrack] = useState<boolean>(true);
+  // Off: the export builds only the Sequence and leaves the Timecode pool alone.
+  const [includeTimecode, setIncludeTimecode] = useState<boolean>(true);
 
   const [config, setConfig] = useState<ExportConfiguration>(() => ({
     songTitle: initialSavedProject?.config?.songTitle ?? 'Solaris_MainShow',
@@ -325,13 +327,14 @@ export function App() {
           includeCueAppearances,
           baseAppearancePoolId,
           includeMarkerTrack,
+          includeTimecode,
         });
       }
-      return generateMa3ExportBundle(compiledShow);
+      return generateMa3ExportBundle(compiledShow, { includeTimecode });
     } catch {
       return null;
     }
-  }, [compiledShow, validationReport.isValid, includeCueAppearances, baseAppearancePoolId, includeMarkerTrack]);
+  }, [compiledShow, validationReport.isValid, includeCueAppearances, baseAppearancePoolId, includeMarkerTrack, includeTimecode]);
 
 
   // Lookup map from marker ID to its compiled Cue & Event
@@ -1861,6 +1864,7 @@ export function App() {
         includeCueAppearances,
         baseAppearancePoolId,
         includeMarkerTrack,
+        includeTimecode,
         sections: songSections,
       });
       const url = URL.createObjectURL(zipBlob);
@@ -1883,6 +1887,7 @@ export function App() {
     includeCueAppearances,
     baseAppearancePoolId,
     includeMarkerTrack,
+    includeTimecode,
   ]);
 
   const handleDownloadLtcWav = useCallback(() => {
@@ -1944,7 +1949,7 @@ export function App() {
   function makeProjectSnapshot(project: CueForgeProjectData): ProjectSnapshot {
     return { id: crypto.randomUUID(), updatedAt: new Date().toISOString(), project,
       stems: [], candidates: [], reviewedIds: [], audioName: 'No audio attached', sensitivity: 0.5, analysisMode: 'structure',
-      options: { includeCueAppearances: true, baseAppearancePoolId: 101, includeMarkerTrack: true } };
+      options: { includeCueAppearances: true, baseAppearancePoolId: 101, includeMarkerTrack: true, includeTimecode: true } };
   }
 
   async function applyProject(snapshot: ProjectSnapshot, cancelled = () => false) {
@@ -2006,6 +2011,7 @@ export function App() {
     setIncludeCueAppearances(snapshot.options.includeCueAppearances);
     setBaseAppearancePoolId(snapshot.options.baseAppearancePoolId);
     setIncludeMarkerTrack(snapshot.options.includeMarkerTrack);
+    setIncludeTimecode(snapshot.options.includeTimecode !== false);
     setAudioFileName(snapshot.audioName);
     setActiveTab('markers');
     setProjectStatus(snapshot.audio ? 'Project opened with audio.' : 'Project opened · no audio attached.');
@@ -2015,11 +2021,11 @@ export function App() {
     project: { config, markers, beatGrid, bpm, timeSignature, waveformPeaks },
     stems: stems.map(packStem), candidates: stagedCandidates, reviewedIds: [...reviewedCandidateIds.current],
     audio: playbackBlob.current, audioName: audioFileName, sensitivity: analysisSensitivity, analysisMode,
-    options: { includeCueAppearances, baseAppearancePoolId, includeMarkerTrack },
+    options: { includeCueAppearances, baseAppearancePoolId, includeMarkerTrack, includeTimecode },
     sections: songSections,
     ...(songChart ? { songChart } : {}),
   }), [projectId, config, markers, beatGrid, bpm, timeSignature, waveformPeaks, stems, stagedCandidates, songChart, songSections,
-    audioFileName, analysisSensitivity, analysisMode, includeCueAppearances, baseAppearancePoolId, includeMarkerTrack]);
+    audioFileName, analysisSensitivity, analysisMode, includeCueAppearances, baseAppearancePoolId, includeMarkerTrack, includeTimecode]);
   latestProject.current = snapshot;
   const savedSnapshot = useRef<ProjectSnapshot>();
   const editorOpenRef = useRef(editorOpen);
@@ -2570,15 +2576,19 @@ export function App() {
               isGeneratingLtc={isGeneratingLtc}
               validationReport={validationReport}
               cueCount={compiledShow.cues.length}
+              includeCueAppearances={includeCueAppearances}
+              setIncludeCueAppearances={setIncludeCueAppearances}
+              includeTimecode={includeTimecode}
+              setIncludeTimecode={setIncludeTimecode}
               settings={
                 <ShowSettingsPanel
                   baseAppearancePoolId={baseAppearancePoolId}
                   config={config}
                   includeCueAppearances={includeCueAppearances}
                   includeMarkerTrack={includeMarkerTrack}
+                  includeTimecode={includeTimecode}
                   setBaseAppearancePoolId={setBaseAppearancePoolId}
                   setConfig={setConfig}
-                  setIncludeCueAppearances={setIncludeCueAppearances}
                   setIncludeMarkerTrack={setIncludeMarkerTrack}
                   setSmpteOffsetInput={setSmpteOffsetInput}
                   smpteOffsetInput={smpteOffsetInput}

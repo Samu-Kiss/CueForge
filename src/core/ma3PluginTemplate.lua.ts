@@ -84,28 +84,36 @@ end
 
 -- Ask where to build. Returns seq_no, tc_no, overwrite flags, or nil when cancelled.
 local function choose_slots(seq_used, tc_used)
+  local with_tc = DATA.includeTimecode
   local pref_seq, pref_tc = DATA.sequence.preferredNo, DATA.timecode.preferredNo
   local seq_busy = seq_used[pref_seq] ~= nil
-  local tc_busy = tc_used[pref_tc] ~= nil
+  local tc_busy = with_tc and tc_used[pref_tc] ~= nil
   local free_seq = next_free(seq_used, pref_seq)
   local free_tc = next_free(tc_used, pref_tc)
 
-  local message = describe("Sequence", pref_seq, seq_used) .. "\n" ..
-    describe("Timecode", pref_tc, tc_used) .. "\n\n" ..
-    DATA.cueCount .. " cues y " .. DATA.cueCount .. " eventos " .. DATA.token .. "."
+  local message = describe("Sequence", pref_seq, seq_used) .. "\n"
+  if with_tc then
+    message = message .. describe("Timecode", pref_tc, tc_used) .. "\n\n" ..
+      DATA.cueCount .. " cues y " .. DATA.cueCount .. " eventos " .. DATA.token .. "."
+  else
+    message = message .. "\n" .. DATA.cueCount .. " cues, sin Timecode."
+  end
 
   local commands = { { value = 1, name = "Crear" } }
   if seq_busy or tc_busy then
     message = message .. "\n\nCrear: usa los numeros de abajo (por defecto, el siguiente libre)." ..
-      "\nSobrescribir: borra lo ocupado en " .. pref_seq .. " / " .. pref_tc .. " y lo reemplaza."
+      "\nSobrescribir: borra lo ocupado en " .. pref_seq .. (with_tc and (" / " .. pref_tc) or "") .. " y lo reemplaza."
     table.insert(commands, { value = 2, name = "Sobrescribir" })
   end
   table.insert(commands, { value = 0, name = "Cancelar" })
 
-  local r = show_box(message, commands, {
+  local inputs = {
     { name = "Sequence", value = tostring(seq_busy and free_seq or pref_seq), whiteFilter = "0123456789", vkPlugin = "NumericInput" },
-    { name = "Timecode", value = tostring(tc_busy and free_tc or pref_tc), whiteFilter = "0123456789", vkPlugin = "NumericInput" },
-  })
+  }
+  if with_tc then
+    table.insert(inputs, { name = "Timecode", value = tostring(tc_busy and free_tc or pref_tc), whiteFilter = "0123456789", vkPlugin = "NumericInput" })
+  end
+  local r = show_box(message, commands, inputs)
   if not r or not r.success or r.result == 0 then return nil end
 
   if r.result == 2 then
@@ -113,8 +121,8 @@ local function choose_slots(seq_used, tc_used)
   end
 
   local seq_no = tonumber(r.inputs and r.inputs.Sequence) or free_seq
-  local tc_no = tonumber(r.inputs and r.inputs.Timecode) or free_tc
-  local over_seq, over_tc = seq_used[seq_no] ~= nil, tc_used[tc_no] ~= nil
+  local tc_no = with_tc and (tonumber(r.inputs and r.inputs.Timecode) or free_tc) or nil
+  local over_seq, over_tc = seq_used[seq_no] ~= nil, with_tc and tc_used[tc_no] ~= nil
   if over_seq or over_tc then
     local c = show_box(
       (over_seq and describe("Sequence", seq_no, seq_used) .. "\n" or "") ..
@@ -236,7 +244,8 @@ local function build()
   if over_tc then run("Delete Timecode " .. tc_no .. " /NoConfirm"); tc_used[tc_no] = nil end
 
   local seq_name = unique_sequence_name(seq_used, seq_no)
-  local file, written = prepare_timecode_file(seq_name, dp_name)
+  local file, written = nil, true
+  if DATA.includeTimecode then file, written = prepare_timecode_file(seq_name, dp_name) end
   if not written and (seq_name ~= DATA.sequence.name or dp_name ~= DATA.dataPool) then
     error("No se pudo escribir el Timecode XML y el que viene en el ZIP apunta a " ..
       DATA.dataPool .. " / " .. DATA.sequence.name .. ", no a " .. dp_name .. " / " .. seq_name .. ".", 0)
@@ -252,7 +261,9 @@ local function build()
     if cue.note and cue.note ~= "" then run("Set " .. c .. " Property \"Note\" " .. q(cue.note)) end
   end
 
-  run("Import Timecode Library " .. q(file) .. " At Timecode " .. tc_no)
+  if DATA.includeTimecode then
+    run("Import Timecode Library " .. q(file) .. " At Timecode " .. tc_no)
+  end
 
   local created, reused = {}, {}
   if DATA.includeAppearances then
@@ -263,12 +274,18 @@ local function build()
     end
   end
 
-  local summary = "Sequence " .. seq_no .. " \"" .. seq_name .. "\" con " .. DATA.cueCount .. " cues\n" ..
-    "Timecode " .. tc_no .. " \"" .. DATA.timecode.name .. "\" (DataPool " .. dp_name .. ")"
+  local summary = "Sequence " .. seq_no .. " \"" .. seq_name .. "\" con " .. DATA.cueCount .. " cues"
+  if DATA.includeTimecode then
+    summary = summary .. "\nTimecode " .. tc_no .. " \"" .. DATA.timecode.name .. "\" (DataPool " .. dp_name .. ")"
+  else
+    summary = summary .. " (DataPool " .. dp_name .. "), sin Timecode"
+  end
   if #created > 0 then summary = summary .. "\nAppearances creadas: " .. table.concat(created, ", ") end
   if #reused > 0 then summary = summary .. "\nAppearances reutilizadas: " .. table.concat(reused, ", ") end
   if not written then summary = summary .. "\n\nUse el Timecode XML del ZIP (" .. file .. ")." end
-  summary = summary .. "\n\nRevisa en el Timecode que haya " .. DATA.cueCount .. " eventos."
+  if DATA.includeTimecode then
+    summary = summary .. "\n\nRevisa en el Timecode que haya " .. DATA.cueCount .. " eventos."
+  end
   info(summary)
 end
 

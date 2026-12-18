@@ -21,6 +21,8 @@ import { validateCompiledShow } from './validator';
 
 export interface Ma3PluginOptions {
   includeCueAppearances?: boolean;
+  /** Import the Timecode show; off builds only the Sequence (default: true). */
+  includeTimecode?: boolean;
   baseAppearancePoolId?: number;
   /** Song sections: each cue gets the Appearance of the section it falls in (else its category's). */
   sections?: readonly SongSection[];
@@ -116,6 +118,7 @@ export function buildMa3BuildPlugin(
       generatedFileName: `CueForge_${cleanExportTitle(config) || 'Show'}_build.xml`,
     },
     includeAppearances,
+    includeTimecode: options.includeTimecode ?? true,
     appearanceBaseNo: baseAppearancePoolId,
     appearances: [
       ...ALL_MARKER_CATEGORIES.map((category) => {

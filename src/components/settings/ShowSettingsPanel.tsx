@@ -7,15 +7,15 @@ export interface ShowSettingsPanelProps {
   config: ExportConfiguration;
   includeCueAppearances: boolean;
   includeMarkerTrack: boolean;
+  includeTimecode: boolean;
   setBaseAppearancePoolId: Dispatch<SetStateAction<number>>;
   setConfig: Dispatch<SetStateAction<ExportConfiguration>>;
-  setIncludeCueAppearances: Dispatch<SetStateAction<boolean>>;
   setIncludeMarkerTrack: Dispatch<SetStateAction<boolean>>;
   setSmpteOffsetInput: Dispatch<SetStateAction<string>>;
   smpteOffsetInput: string;
 }
 
-export function ShowSettingsPanel({ baseAppearancePoolId, config, includeCueAppearances, includeMarkerTrack, setBaseAppearancePoolId, setConfig, setIncludeCueAppearances, setIncludeMarkerTrack, setSmpteOffsetInput, smpteOffsetInput }: ShowSettingsPanelProps) {
+export function ShowSettingsPanel({ baseAppearancePoolId, config, includeCueAppearances, includeMarkerTrack, includeTimecode, setBaseAppearancePoolId, setConfig, setIncludeMarkerTrack, setSmpteOffsetInput, smpteOffsetInput }: ShowSettingsPanelProps) {
   return (
             <section className="export-settings" aria-labelledby="export-settings-title">
     <h3 id="export-settings-title" className="export-settings-title">grandMA3 settings</h3><div>
@@ -217,7 +217,7 @@ export function ShowSettingsPanel({ baseAppearancePoolId, config, includeCueAppe
                   </span>
                 </label>
 
-                <div
+                {(includeCueAppearances || includeTimecode) && <div
                   style={{
                     padding: '0.65rem',
                     borderRadius: 'var(--radius-panel)',
@@ -231,15 +231,6 @@ export function ShowSettingsPanel({ baseAppearancePoolId, config, includeCueAppe
                   <span style={{ fontSize: '0.78rem', fontWeight: 600, color: 'var(--accent-ma3)' }}>
                     grandMA3 2.5.x Show Integration Extras
                   </span>
-
-                  <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontSize: '0.75rem', cursor: 'pointer' }}>
-                    <input
-                      type="checkbox"
-                      checked={includeCueAppearances}
-                      onChange={(e) => setIncludeCueAppearances(e.target.checked)}
-                    />
-                    Generate Color-Coded Cue Appearances
-                  </label>
 
                   {includeCueAppearances && (
                     <label className="field-label" style={{ marginTop: '0.15rem' }}>
@@ -259,14 +250,14 @@ export function ShowSettingsPanel({ baseAppearancePoolId, config, includeCueAppe
                     </label>
                   )}
 
-                  <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontSize: '0.75rem', cursor: 'pointer' }}>
+                  {includeTimecode && <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontSize: '0.75rem', cursor: 'pointer' }}>
                     <input
                       type="checkbox"
                       checked={includeMarkerTrack}
                       onChange={(e) => setIncludeMarkerTrack(e.target.checked)}
                     />
                     Generate Timecode MarkerTrack Visual Ribbons
-                  </label>
+                  </label>}
 
                   <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontSize: '0.75rem', cursor: 'pointer' }}
                     title="Cue names go to grandMA3 in capitals. Your names stay as you typed them here.">
@@ -277,7 +268,7 @@ export function ShowSettingsPanel({ baseAppearancePoolId, config, includeCueAppe
                     />
                     Cue names in CAPITALS
                   </label>
-                </div>
+                </div>}
 
                 <div
                   style={{

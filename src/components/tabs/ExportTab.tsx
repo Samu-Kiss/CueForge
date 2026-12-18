@@ -18,6 +18,11 @@ export interface ExportTabProps {
   /** grandMA3 settings, shown beside the summary. */
   settings?: ReactNode;
   cueCount: number;
+  /** What the ZIP builds besides the Sequence, which is always there. */
+  includeCueAppearances: boolean;
+  setIncludeCueAppearances: (on: boolean) => void;
+  includeTimecode: boolean;
+  setIncludeTimecode: (on: boolean) => void;
 }
 
 const ADVANCED_KEY = 'cueforge.exportAdvanced';
@@ -56,7 +61,7 @@ function ImportHelp({ pluginName }: { pluginName: string }) {
               Let it merge: it only adds files.
             </li>
             <li>
-              In grandMA3, import <code>{pluginName}</code> into a free Plugin slot and tap it. It builds the sequence, the timecode and the appearances, and asks before using a busy slot.
+              In grandMA3, import <code>{pluginName}</code> into a free Plugin slot and tap it. It builds what you chose to export, and asks before using a busy slot.
             </li>
           </ol>
         </div>
@@ -65,7 +70,7 @@ function ImportHelp({ pluginName }: { pluginName: string }) {
   );
 }
 
-export function ExportTab({ config, copiedType, copyToClipboard, downloadFile, exportBundle, handleDownloadLtcWav, handleExportUsbZip, isExportingZip, isGeneratingLtc, validationReport, settings, cueCount }: ExportTabProps) {
+export function ExportTab({ config, copiedType, copyToClipboard, downloadFile, exportBundle, handleDownloadLtcWav, handleExportUsbZip, isExportingZip, isGeneratingLtc, validationReport, settings, cueCount, includeCueAppearances, setIncludeCueAppearances, includeTimecode, setIncludeTimecode }: ExportTabProps) {
   const failed = validationReport.checks.filter((chk) => !chk.passed);
   const passed = validationReport.checks.length - failed.length;
   const [advanced, setAdvanced] = useState(() => {
@@ -99,6 +104,21 @@ export function ExportTab({ config, copiedType, copyToClipboard, downloadFile, e
             {isGeneratingLtc ? 'Generating…' : `LTC audio (${config.frameRate} fps)`}
           </button>
         </div>
+        <fieldset className="export-contents">
+          <legend>Export</legend>
+          <label title="Always exported: the cues with their names, fades and notes, without lighting values">
+            <input type="checkbox" checked disabled />
+            Sequence ({cueCount} empty cues)
+          </label>
+          <label title="One Appearance per section or cue type, assigned to each cue">
+            <input type="checkbox" checked={includeCueAppearances} onChange={(e) => setIncludeCueAppearances(e.target.checked)} />
+            Appearances
+          </label>
+          <label title={`Timecode show ${config.timecodeId} with one event per cue`}>
+            <input type="checkbox" checked={includeTimecode} onChange={(e) => setIncludeTimecode(e.target.checked)} />
+            Timecode show
+          </label>
+        </fieldset>
         {failed.length > 0 && (
           <ul className="export-issues">
             {failed.map((chk) => <li key={chk.id}><strong>{chk.title}</strong> {chk.details}</li>)}
@@ -122,7 +142,7 @@ export function ExportTab({ config, copiedType, copyToClipboard, downloadFile, e
                 <Download size={13} />
                 Macro XML
               </button>
-              <button type="button" className="btn btn-sm" onClick={() => downloadFile(exportBundle.timecodeXml, exportBundle.timecodeFileName)}>
+              <button type="button" className="btn btn-sm" disabled={!includeTimecode} onClick={() => downloadFile(exportBundle.timecodeXml, exportBundle.timecodeFileName)}>
                 <FileCode size={13} />
                 Timecode XML
               </button>

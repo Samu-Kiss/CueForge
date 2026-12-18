@@ -507,3 +507,7 @@ table.cue-table td, table.cue-table th { padding-top: 7px; padding-bottom: 7px; 
 }
 .cue-analysis-name { display: flex; align-items: center; gap: 6px; margin-top: 2px; font-size: 11px; color: var(--text-secondary); }
 .cue-analysis-name button { background: none; border: 0; padding: 0; color: var(--border-focus); font: inherit; cursor: pointer; text-decoration: underline; }
+.export-contents { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; flex-basis: 100%; margin: 0; padding: 10px 0 0; border: 0; border-top: 1px solid var(--border-subtle); font-size: 13px; color: var(--text-primary); }
+.export-contents legend { float: left; margin-right: 4px; padding: 0; font-size: 12px; color: var(--text-secondary); }
+.export-contents label { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+.export-contents label:has(input:disabled) { color: var(--text-secondary); cursor: default; }

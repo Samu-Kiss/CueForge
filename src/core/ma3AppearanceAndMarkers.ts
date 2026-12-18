@@ -64,6 +64,8 @@ export interface Ma3ExtrasOptions {
   includeCueAppearances?: boolean;
   /** Whether to populate the Timecode MarkerTrack with visual markers (default: true) */
   includeMarkerTrack?: boolean;
+  /** Whether the macro imports the Timecode show; off builds only the Sequence (default: true) */
+  includeTimecode?: boolean;
   /**
    * Optional category filter for visual MarkerTrack entries (defaults to all 5 categories).
    * Note: Sequence Cues and CmdSubTrack GO events ALWAYS include all exportable markers
@@ -243,7 +245,8 @@ export function generateEnhancedMa3ExportBundle(
 
   const baseAppearancePoolId = options.baseAppearancePoolId ?? 101;
   const includeCueAppearances = options.includeCueAppearances ?? true;
-  const includeMarkerTrack = options.includeMarkerTrack ?? true;
+  const includeTimecode = options.includeTimecode ?? true;
+  const includeMarkerTrack = includeTimecode && (options.includeMarkerTrack ?? true);
 
   const appearances = getCategoryAppearanceSpecs(baseAppearancePoolId);
   const markerTrackEntries = includeMarkerTrack
@@ -251,7 +254,7 @@ export function generateEnhancedMa3ExportBundle(
     : [];
 
   // Start from the validated core export bundle
-  const coreBundle = generateMa3ExportBundle(show);
+  const coreBundle = generateMa3ExportBundle(show, { includeTimecode });
   const combinedMacroLines: Ma3MacroLine[] = coreBundle.macroLines.map((line, idx) => ({
     ...line,
     index: idx + 1,
@@ -266,16 +269,17 @@ export function generateEnhancedMa3ExportBundle(
       const appChecks = ALL_MARKER_CATEGORIES.map(
         (_, offset) => `GetObject('Appearance ${baseAppearancePoolId + offset}')`
       );
+      const pools = includeTimecode ? `Sequence ${seqId}, Timecode ${tcId},` : `Sequence ${seqId}`;
       const safeGuardLua = buildSafetyGuardLua(
         show.config,
-        [`dp.sequences[${seqId}]`, `dp.timecodes[${tcId}]`, ...appChecks],
-        `Sequence ${seqId}, Timecode ${tcId}, or Appearance ${baseAppearancePoolId}-${endAppearancePoolId}`
+        [`dp.sequences[${seqId}]`, ...(includeTimecode ? [`dp.timecodes[${tcId}]`] : []), ...appChecks],
+        `${pools} or Appearance ${baseAppearancePoolId}-${endAppearancePoolId}`
       );
       combinedMacroLines[0] = {
         index: 1,
         command: `Lua "${safeGuardLua}"`,
         wait: '0.05',
-        note: `Abort macro safely if Sequence, Timecode, or Appearance (${baseAppearancePoolId}-${endAppearancePoolId}) pool object already exists (Overwrite not authorized)`,
+        note: `Abort macro safely if ${pools} or Appearance (${baseAppearancePoolId}-${endAppearancePoolId}) pool object already exists (Overwrite not authorized)`,
       };
     }
 

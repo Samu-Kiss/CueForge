@@ -10,7 +10,7 @@ function project(id: string): ProjectSnapshot {
       executionMode: 'Go+', allowOverwriteExistingObjects: false, songDurationSeconds: 60 },
       markers: [], beatGrid: [], bpm: 128, timeSignature: { beats: 3, unit: 4 }, waveformPeaks: [0.2, 0.8] },
     stems: [], candidates: [], reviewedIds: ['reviewed'], audioName: 'mix.wav', sensitivity: 0.7,
-    options: { includeCueAppearances: false, baseAppearancePoolId: 201, includeMarkerTrack: true } };
+    options: { includeCueAppearances: false, baseAppearancePoolId: 201, includeMarkerTrack: true, includeTimecode: true } };
 }
 
 describe('Project library and portable archives', () => {

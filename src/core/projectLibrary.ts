@@ -18,7 +18,7 @@ export interface ProjectSnapshot {
   audioName: string;
   sensitivity: number;
   analysisMode?: 'structure' | 'accents';
-  options: { includeCueAppearances: boolean; baseAppearancePoolId: number; includeMarkerTrack: boolean };
+  options: { includeCueAppearances: boolean; baseAppearancePoolId: number; includeMarkerTrack: boolean; includeTimecode: boolean };
   /** The chord chart, as read from its PDF and corrected by hand. */
   songChart?: ParsedChart;
   sections?: import('./sectionColors').SongSection[];
@@ -251,6 +251,7 @@ export async function importProjectArchive(file: Blob): Promise<ProjectSnapshot>
     analysisMode: raw.analysisMode === 'accents' ? 'accents' : 'structure',
     options: { includeCueAppearances: raw.options?.includeCueAppearances !== false,
       includeMarkerTrack: raw.options?.includeMarkerTrack !== false,
+      includeTimecode: raw.options?.includeTimecode !== false,
       baseAppearancePoolId: Math.max(1, Math.floor(Number(raw.options?.baseAppearancePoolId) || 101)) },
     ...(sanitizeChart(raw.songChart) ? { songChart: sanitizeChart(raw.songChart) } : {}),
   };
