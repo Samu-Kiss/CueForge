@@ -2077,17 +2077,27 @@ export function App() {
     return () => window.removeEventListener('beforeunload', warn);
   }, [projectReady]);
 
+  // Ctrl+S / Cmd+S saves now. Listened in the capture phase so a field that keeps its keys to
+  // itself (a cue being renamed on the timeline) cannot hide it, and the browser's
+  // "Save page" never opens. A name or time still being typed is committed first.
   useEffect(() => {
     const handleSaveShortcut = (event: KeyboardEvent) => {
-      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
-        event.preventDefault();
-        if (!projectReady || projectBusy || !editorOpenRef.current) return;
-        if (event.shiftKey) void handleDownloadProject();
-        else void runProjectAction(() => persistCurrentProject());
-      }
+      if (!(event.ctrlKey || event.metaKey) || event.altKey || event.code !== 'KeyS' && event.key.toLowerCase() !== 's') return;
+      event.preventDefault();
+      if (event.repeat || !projectReady || !editorOpenRef.current) return;
+      if (event.shiftKey) { void handleDownloadProject(); return; }
+      if (projectBusy || isAnalyzingStems) { setProjectStatus('Busy · it saves by itself when this finishes'); return; }
+      const field = document.activeElement as HTMLElement | null;
+      if (isTextEntryTarget(field as HTMLInputElement | null)) field?.blur();
+      void runProjectAction(async () => {
+        // Let React apply what the blur committed before taking the project.
+        await new Promise((resolve) => window.setTimeout(resolve, 0));
+        await persistCurrentProject(latestProject.current!);
+        setAgentAction({ project: projectId, text: 'Saved' });
+      });
     };
-    window.addEventListener('keydown', handleSaveShortcut);
-    return () => window.removeEventListener('keydown', handleSaveShortcut);
+    window.addEventListener('keydown', handleSaveShortcut, true);
+    return () => window.removeEventListener('keydown', handleSaveShortcut, true);
   });
 
   const openProjectFile = (file: File) => runProjectAction(async () => {

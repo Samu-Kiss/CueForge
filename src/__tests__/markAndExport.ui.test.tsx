@@ -6,6 +6,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../App';
+import { readLibraryProject } from '../core/projectLibrary';
 
 /**
  * UI tests for the core "mark → export" flow: drop confirmed markers on the
@@ -278,6 +279,23 @@ describe('Mark and export flow', () => {
     await user.click(name);
     await user.keyboard('{Home}');
     expect(timecode()).toBe(end);
+  });
+
+  it('saves with Ctrl+S, even while a cue name is being typed, without the browser save dialog', async () => {
+    const user = userEvent.setup();
+    await renderApp();
+    const flag = document.querySelector<HTMLElement>('.marker-pin-flag')!;
+    fireEvent.doubleClick(flag);
+    const name = within(flag).getByRole('textbox');
+    await user.clear(name);
+    await user.type(name, 'Snare Hit');
+
+    const notCancelled = fireEvent.keyDown(name, { key: 's', code: 'KeyS', ctrlKey: true });
+    expect(notCancelled).toBe(false);
+    await waitFor(() => expect(screen.getByText('Saved')).toBeInTheDocument());
+    expect(flag).toHaveTextContent('Snare Hit');
+    const saved = await readLibraryProject();
+    expect(saved?.project.markers.some((m) => m.label === 'Snare Hit')).toBe(true);
   });
 
   it('exports a grandMA3 USB ZIP containing the new marker', async () => {
