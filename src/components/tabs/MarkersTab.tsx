@@ -73,7 +73,25 @@ export function MarkersTab({ sections, addManualMarkerAtPlayhead, bulkCustomDela
   const [tool, setTool] = useState('Fade');
   // The cue that is running at the playhead: the last one that started at or before it.
   const [liveId, setLiveId] = useState<string | null>(null);
-  usePlayheadEffect((seconds) => setLiveId(activeCueIdAt(sortedMarkers, seconds)));
+  // The strip over the list: which cue fired, which one is next and how far along the gap we are.
+  // The bar and countdown are written straight to the DOM every frame, without re-rendering the list.
+  const exported = sortedMarkers.filter((m) => m.exportEnabled);
+  const liveIndex = exported.findIndex((m) => m.id === liveId);
+  const live = liveIndex >= 0 ? exported[liveIndex] : null;
+  const next = exported[liveIndex + 1] ?? null;
+  const progressRef = useRef<HTMLDivElement>(null);
+  const countdownRef = useRef<HTMLSpanElement>(null);
+  usePlayheadEffect((seconds) => {
+    setLiveId(activeCueIdAt(sortedMarkers, seconds));
+    const from = live?.timestampSeconds ?? 0;
+    const to = next?.timestampSeconds;
+    if (progressRef.current) {
+      const ratio = to !== undefined && to > from ? Math.max(0, Math.min(1, (seconds - from) / (to - from))) : 1;
+      progressRef.current.style.transform = `scaleX(${ratio})`;
+    }
+    if (countdownRef.current) countdownRef.current.textContent = to !== undefined ? `in ${Math.max(0, to - seconds).toFixed(1)} s` : '';
+  });
+  const cueLabel = (m: Marker) => { const c = compiledByMarkerId.get(m.id); return `${c ? 'Q' + c.cueNumber + ' · ' : ''}${m.label}`; };
   const tableRef = useRef<HTMLDivElement>(null);
   // A wheel, drag or touch on the list pauses the follow for a moment so it does not fight the user.
   const manualScrollUntil = useRef(0);
@@ -323,6 +341,18 @@ export function MarkersTab({ sections, addManualMarkerAtPlayhead, bulkCustomDela
                       ))}
                     </div>
                       </div>
+                  <div className="live-cue-strip" data-playing={playing ? 'true' : undefined} aria-live="polite">
+                    <div className="live-cue-now" key={live?.id ?? 'none'}>
+                      <span className="live-cue-tag">{playing ? 'Now' : 'At playhead'}</span>
+                      <strong>{live ? cueLabel(live) : 'Before the first cue'}</strong>
+                    </div>
+                    <div className="live-cue-next">
+                      <span className="live-cue-tag">Next</span>
+                      <span>{next ? cueLabel(next) : 'End of the song'}</span>
+                      <span ref={countdownRef} className="live-cue-countdown mono" />
+                    </div>
+                    <div className="live-cue-progress" aria-hidden="true"><div ref={progressRef} /></div>
+                  </div>
                   <div className="cue-summary">
                     <span>Sequence <b>{config.sequenceId}</b> {config.sequenceName}</span>
                     <span>Timecode <b>{config.timecodeId}</b> {config.timecodeName}</span>
@@ -379,7 +409,8 @@ export function MarkersTab({ sections, addManualMarkerAtPlayhead, bulkCustomDela
                             <tr
                               key={marker.id}
                               data-marker-id={marker.id}
-                              data-live={liveId === marker.id && playing ? 'true' : undefined}
+                              data-live={liveId === marker.id ? (playing ? 'true' : 'paused') : undefined}
+                              data-past={playing && live && marker.exportEnabled && marker.timestampSeconds < live.timestampSeconds ? 'true' : undefined}
                               style={{ '--cue-tint': tint, '--cue-type': CATEGORY_COLORS[marker.category] } as CSSProperties}
                               className={`${marker.exportEnabled ? '' : 'row-disabled'} ${selectedMarkerIds.has(marker.id) ? 'row-selected' : ''} ${focusedMarkerId === marker.id ? 'row-focused' : ''}`}
                               aria-current={focusedMarkerId === marker.id ? 'true' : undefined}

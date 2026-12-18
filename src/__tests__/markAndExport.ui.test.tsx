@@ -298,6 +298,30 @@ describe('Mark and export flow', () => {
     expect(saved?.project.markers.some((m) => m.label === 'Snare Hit')).toBe(true);
   });
 
+  it('zooms the timeline with Ctrl + wheel anywhere over it, without a click first, and leaves the page alone elsewhere', async () => {
+    await renderApp();
+    const zoom = () => document.querySelector('.daw-zoom-value')!.textContent;
+    const before = zoom();
+    const lane = document.querySelector('.daw-timeline .daw-lane')!;
+    const overTimeline = new WheelEvent('wheel', { deltaY: -100, ctrlKey: true, bubbles: true, cancelable: true });
+    act(() => { lane.dispatchEvent(overTimeline); });
+    expect(overTimeline.defaultPrevented).toBe(true);
+    await waitFor(() => expect(zoom()).not.toBe(before));
+
+    const outside = new WheelEvent('wheel', { deltaY: -100, ctrlKey: true, bubbles: true, cancelable: true });
+    act(() => { document.querySelector('.cue-summary')!.dispatchEvent(outside); });
+    expect(outside.defaultPrevented).toBe(false);
+  });
+
+  it('shows the cue that fired and the next one above the list', async () => {
+    await renderApp();
+    const strip = document.querySelector('.live-cue-strip')!;
+    expect(strip).toHaveTextContent(/Next/);
+    act(() => { fireEvent.keyDown(window, { key: 'End', code: 'End' }); });
+    expect(strip).toHaveTextContent(/End of the song/);
+    expect(document.querySelector('tr[data-live]')).not.toBeNull();
+  });
+
   it('exports a grandMA3 USB ZIP containing the new marker', async () => {
     const user = userEvent.setup();
     await renderApp();

@@ -985,8 +985,35 @@ table.cue-table input:focus, table.cue-table select:focus { border-color: var(--
 table.cue-table tbody tr { cursor: default; }
 table.cue-table tbody tr.row-focused { background: var(--accent-soft); box-shadow: inset 3px 0 0 var(--accent-ma3); }
 /* The cue running at the playhead while the song plays. */
-table.cue-table tbody tr[data-live='true'] { background: rgba(74, 222, 128, 0.12); box-shadow: inset 4px 0 0 #4ade80; }
-table.cue-table tbody tr[data-live='true'] .cue-id { color: #86efac; }
+table.cue-table tbody tr[data-live] { box-shadow: inset 4px 0 0 #4ade80; }
+table.cue-table tbody tr[data-live='paused'] { background: rgba(74, 222, 128, 0.07); }
+table.cue-table tbody tr[data-live='true'] { background: rgba(74, 222, 128, 0.2); animation: cue-fire 900ms ease-out; }
+table.cue-table tbody tr[data-live] .cue-id { color: #86efac; }
+table.cue-table tbody tr[data-live='true'] .cue-id::before { content: '▶ '; }
+table.cue-table tbody tr[data-past='true'] { opacity: 0.55; }
+@keyframes cue-fire {
+  0% { background: rgba(134, 239, 172, 0.75); box-shadow: inset 12px 0 0 #bbf7d0; }
+  100% { background: rgba(74, 222, 128, 0.2); box-shadow: inset 4px 0 0 #4ade80; }
+}
+/* Which cue fired, which is next and the time to it. */
+.live-cue-strip {
+  position: relative; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 4px 16px; align-items: center;
+  margin: 8px 0; padding: 10px 14px 14px; border: 1px solid var(--border-subtle); border-radius: var(--radius-panel);
+  background: var(--bg-panel); overflow: hidden; font-size: 13px;
+}
+.live-cue-strip > div { display: flex; gap: 8px; align-items: baseline; min-width: 0; white-space: nowrap; }
+.live-cue-strip strong, .live-cue-next > span:nth-child(2) { overflow: hidden; text-overflow: ellipsis; }
+.live-cue-tag { flex: none; font-size: 10px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--text-secondary); }
+.live-cue-strip[data-playing='true'] .live-cue-now .live-cue-tag { color: #4ade80; }
+.live-cue-strip[data-playing='true'] .live-cue-now { animation: cue-now 900ms ease-out; }
+.live-cue-strip[data-playing='true'] .live-cue-now strong { color: #bbf7d0; font-size: 15px; }
+.live-cue-countdown { margin-left: auto; color: var(--text-secondary); }
+.live-cue-progress { position: absolute; left: 0; right: 0; bottom: 0; height: 4px; background: var(--border-subtle); }
+.live-cue-progress > div { height: 100%; background: #4ade80; transform-origin: left; transform: scaleX(0); }
+@keyframes cue-now { 0% { transform: scale(1.06); filter: brightness(1.8); } 100% { transform: none; filter: none; } }
+@media (prefers-reduced-motion: reduce) {
+  table.cue-table tbody tr[data-live='true'], .live-cue-strip[data-playing='true'] .live-cue-now { animation: none; }
+}
 
 /* Export step: a summary with one main action, settings beside it, details folded away. */
 .export-layout { display: flex; gap: 16px; align-items: flex-start; flex-wrap: wrap; }

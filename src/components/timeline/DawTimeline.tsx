@@ -56,6 +56,8 @@ export interface DawTimelineProps {
   /** Shows the cue in the Review & edit list (from the right-click menu). */
   onRenameMarker?: (markerId: string) => void;
   onDeleteMarker?: (markerId: string) => void;
+  /** Adds a cue at a time (right-click on an empty part of the timeline). */
+  onAddCueAt?: (seconds: number) => void;
   onSelectMarker?: (markerId: string) => void;
   /** Highlight the flag of the focused cue. */
   focusedMarkerId?: string | null;
@@ -262,6 +264,22 @@ export function DawTimeline(props: DawTimelineProps) {
             style={{ gridRow: '1 / -1' }}
             onMouseDownCapture={(e) => { if (e.button === 1) e.preventDefault(); }}
             onAuxClickCapture={(e) => { if (e.button === 1) e.preventDefault(); }}
+            onContextMenu={(e) => {
+              // Cue flags open their own menu; anywhere else on the timeline gets this one.
+              e.preventDefault();
+              if ((e.target as HTMLElement).closest('.section-menu, input')) return;
+              const at = pointerTime(e.clientX, e.currentTarget, true);
+              const stamp = `${Math.floor(at / 60)}:${(at % 60).toFixed(2).padStart(5, '0')}`;
+              setCueMenu({
+                x: e.clientX, y: e.clientY, title: `Timeline · ${stamp}`,
+                items: [
+                  ...(props.onAddCueAt ? [{ label: 'Add cue here', hint: 'M', onSelect: () => props.onAddCueAt!(at) }] : []),
+                  { label: 'Move playhead here', onSelect: () => seekPlayheadTo(at, false) },
+                  { label: 'Fit the whole song', hint: '0', disabled: viewport.zoomFactor <= 1.001,
+                    onSelect: () => setViewport({ startSeconds: 0, visibleDurationSeconds: config.songDurationSeconds, zoomFactor: 1 }) },
+                ],
+              });
+            }}
             onPointerDownCapture={(e) => {
               if (e.button !== 1) return;
               e.preventDefault();
@@ -314,7 +332,7 @@ export function DawTimeline(props: DawTimelineProps) {
               if (suppressNextWaveformClickRef.current) { suppressNextWaveformClickRef.current = false; return; }
               seekPlayheadTo(pointerTime(e.clientX, e.currentTarget, e.altKey));
             }}
-            title="Click or drag to move the playhead (Alt bypasses snap) · Ctrl + wheel to zoom · Shift + wheel to scroll"
+            title="Click or drag to move the playhead (Alt bypasses snap) · Ctrl or Alt + wheel to zoom · Shift + wheel or middle-button drag to scroll"
           >
             {trim && <div className="trim-overlay">
               <div className="trim-shade" style={{right: (100-percent(trim.start))+'%'}} />

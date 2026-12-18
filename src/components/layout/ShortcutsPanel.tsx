@@ -12,8 +12,8 @@ const GROUPS: { title: string; keys: [string, string][] }[] = [
   { title: 'Timeline', keys: [
     ['+ / −', 'Zoom in / out'],
     ['0', 'Fit the whole song'],
-    ['Alt or Ctrl + wheel', 'Zoom at the pointer'],
-    ['Shift + wheel', 'Scroll'],
+    ['Ctrl or Alt + wheel over the timeline', 'Zoom at the pointer (not the page)'],
+    ['Shift + wheel or trackpad swipe', 'Scroll'],
     ['Hold the middle button and drag', 'Scroll (hand)'],
     ['Drag a section edge', 'Move where the section starts (arrow keys when focused)'],
     ['S', 'Snap playhead and cues on / off'],

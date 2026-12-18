@@ -788,7 +788,10 @@ export function App() {
 
     const handleWheel = (e: WheelEvent) => {
       const container = waveformContainerRef.current;
-      if (!container || !(e.target instanceof Node) || !container.contains(e.target)) return;
+      // Anywhere over the timeline (track names and ruler included), with no click or focus needed.
+      // Ctrl + wheel would zoom the whole page in the browser; over the timeline it zooms the song instead.
+      const area = container?.closest('.daw-timeline') ?? container;
+      if (!container || !area || !(e.target instanceof Node) || !area.contains(e.target)) return;
       const current = viewportRef.current;
       if (e.ctrlKey || e.metaKey || e.altKey) {
         const zoomDelta = e.deltaY !== 0 ? e.deltaY : e.deltaX;
@@ -2253,6 +2256,7 @@ export function App() {
           masterDetail={masterDetail}
           onRenameMarker={handleRenameMarker}
           onDeleteMarker={deleteMarker}
+          onAddCueAt={(seconds) => { seekPlayheadTo(seconds); addManualMarkerAtPlayhead('Structure'); }}
           onSelectMarker={setFocusedMarkerId}
           cueColor={cueColor}
           onRenameStem={(id, name) => setStems((prev) => prev.map((s) => (s.id === id ? { ...s, name } : s)))}
