@@ -260,6 +260,26 @@ describe('Mark and export flow', () => {
     expect(box).toBeChecked();
   });
 
+  it('moves the playhead to the start and end of the song with Home and End, also from a checkbox', async () => {
+    const user = userEvent.setup();
+    await renderApp();
+    const timecode = () => screen.getByLabelText('Timecode').textContent;
+    const start = timecode();
+    await user.click(screen.getAllByRole('checkbox', { name: /Select marker/ })[0]);
+    await user.keyboard('{End}');
+    const end = timecode();
+    expect(end).not.toBe(start);
+    await user.keyboard('{Home}');
+    expect(timecode()).toBe(start);
+    await user.keyboard('{End}');
+    expect(timecode()).toBe(end);
+    // Typing in a name field keeps Home and End for the text cursor.
+    const name = screen.getByRole('textbox', { name: 'Name of cue 1' });
+    await user.click(name);
+    await user.keyboard('{Home}');
+    expect(timecode()).toBe(end);
+  });
+
   it('exports a grandMA3 USB ZIP containing the new marker', async () => {
     const user = userEvent.setup();
     await renderApp();

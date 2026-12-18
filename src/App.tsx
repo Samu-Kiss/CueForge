@@ -687,6 +687,8 @@ export function App() {
       const target = e.target as HTMLElement | null;
       // Keys that a focused control handles itself (a cue flag nudges with arrows, a slider moves).
       const ownsArrows = !!target?.closest?.('.marker-pin-flag, [role="slider"], [role="scrollbar"], [role="radiogroup"], [role="menu"], select, input[type=range], input[type=radio]');
+      // Sliders, scrollbars and selects use Home and End for their own first and last value.
+      const ownsHomeEnd = !!target?.closest?.('select, input[type=range], [role="slider"], [role="scrollbar"], [role="menu"]');
       const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
       const beatJump = (direction: 1 | -1, bar: boolean) => {
         const now = currentPlayhead();
@@ -715,10 +717,10 @@ export function App() {
       } else if (key === 'c') {
         e.preventDefault();
         setMetronomeEnabled((v) => !v);
-      } else if (key === 'Home') {
+      } else if (key === 'Home' && !ownsHomeEnd) {
         e.preventDefault();
         seekPlayheadTo(0, true);
-      } else if (key === 'End') {
+      } else if (key === 'End' && !ownsHomeEnd) {
         e.preventDefault();
         seekPlayheadTo(config.songDurationSeconds, true);
       } else if ((key === 'ArrowLeft' || key === 'ArrowRight') && !ownsArrows) {
