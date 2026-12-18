@@ -101,6 +101,8 @@ import {
   viewportRatioToTime,
 } from './core/timelineNavigation';
 import { ShowSettingsPanel } from './components/settings/ShowSettingsPanel';
+import { TimecodeOutPanel } from './components/playback/TimecodeOutPanel';
+import { useTimecodeOutput } from './components/playback/useTimecodeOutput';
 import { ExportTab } from './components/tabs/ExportTab';
 import { AnalysisTab } from './components/tabs/AnalysisTab';
 import { MixerTab } from './components/tabs/MixerTab';
@@ -795,6 +797,15 @@ export function App() {
   useEffect(() => {
     engine.setDuration(config.songDurationSeconds);
   }, [engine, config.songDurationSeconds]);
+
+  // Art-Net timecode to grandMA3 while the song plays, sent by the local server.
+  const timecodeOut = useTimecodeOutput({
+    baseUrl: location.origin === LOCAL_ANALYSIS_URL ? '' : LOCAL_ANALYSIS_URL,
+    isPlaying,
+    position: () => engine.position(),
+    frameRate: config.frameRate,
+    offsetSeconds: config.timecodeOffsetSeconds,
+  });
 
   // What the engine plays: each stem through its own gain, or the full mix.
   useEffect(() => {
@@ -2153,6 +2164,19 @@ export function App() {
           snapMode={snapMode}
           timeSignature={timeSignature}
           viewport={viewport}
+          timecodeOut={{
+            enabled: timecodeOut.settings.enabled,
+            state: timecodeOut.status.kind,
+            panel: (
+              <TimecodeOutPanel
+                settings={timecodeOut.settings}
+                setSettings={timecodeOut.setSettings}
+                status={timecodeOut.status}
+                frameRate={config.frameRate}
+                offsetLabel={formatSecondsToSmpte(config.timecodeOffsetSeconds, config.frameRate)}
+              />
+            ),
+          }}
           tempoPanel={
             <TempoBar
               bpm={bpm}

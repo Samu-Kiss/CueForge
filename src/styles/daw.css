@@ -125,6 +125,21 @@ body.is-resizing { cursor: row-resize; user-select: none; }
 }
 .daw-popover-panel .tempo-transport-bar { display: flex; flex-direction: column; align-items: stretch; gap: 10px; padding: 0; border: 0; background: none; }
 .daw-popover-panel .tempo-item { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.daw-btn.is-on { color: var(--accent-ma3); }
+
+/* Timecode out */
+.tc-out-panel { display: flex; flex-direction: column; gap: 10px; width: 340px; font-size: 12px; color: var(--text-secondary); }
+.tc-out-row { display: flex; align-items: center; gap: 8px; color: var(--text-primary); cursor: pointer; }
+.tc-out-field { display: flex; flex-direction: column; gap: 4px; }
+.tc-out-field input { height: 28px; padding: 0 8px; }
+.tc-out-field input[aria-invalid="true"] { border-color: var(--danger, #ef4444); }
+.tc-out-panel .field-hint { margin: 0; }
+.tc-out-status { display: flex; align-items: center; gap: 8px; color: var(--text-primary); }
+.tc-out-dot { width: 7px; height: 7px; border-radius: 50%; flex: 0 0 auto; background: var(--text-muted, #6b7280); }
+.daw-btn .tc-out-dot { margin-left: 2px; }
+.tc-out-dot.is-ready { background: #10b981; }
+.tc-out-dot.is-sending { background: #10b981; box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.25); }
+.tc-out-dot.is-offline, .tc-out-dot.is-error { background: #f59e0b; }
 
 /* Lanes */
 .daw-timeline { flex: 1 1 auto; display: flex; flex-direction: column; min-height: 0; }
