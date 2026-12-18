@@ -1232,3 +1232,8 @@ table.cue-table tbody tr[data-past='true'] { opacity: 0.55; }
 .playhead-track { position: absolute; inset: 0; pointer-events: none; z-index: 15; }
 .playhead-track > .playhead-line { left: 0; margin-left: -1px; will-change: transform; }
 .stem-waveform-box .playhead-track > .playhead-line { background: #ffffff; }
+.cue-trigger { white-space: nowrap; }
+.cue-trigger select { width: 84px; }
+.cue-trigger small { display: block; margin-top: 2px; font-size: 11px; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+.cue-trigger small.is-late { color: var(--accent-amber, #f59e0b); }
+.cue-trigger-fixed { display: inline-block; padding: 0 6px; color: var(--text-secondary); }

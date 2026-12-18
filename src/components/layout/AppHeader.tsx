@@ -24,7 +24,7 @@ export function AppHeader({ compiledShow, projectMenu, children, agentAction }: 
       <div className="visually-hidden" role="group" aria-label="Core Invariant Status">
         <div><span>Markers</span> <strong>{compiledShow.exportableMarkers.length}</strong></div>
         <div><span>Cues</span> <strong>{compiledShow.cues.length}</strong></div>
-        <div><span>Events</span> <strong>{compiledShow.events.length}</strong></div>
+        <div><span>Events</span> <strong>{compiledShow.events.filter((e) => e.inTimecode).length}</strong></div>
       </div>
       {agentAction && <div className="agent-notice" role="status">{agentAction}</div>}
     </header>

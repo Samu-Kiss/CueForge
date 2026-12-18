@@ -94,7 +94,7 @@ local function choose_slots(seq_used, tc_used)
   local message = describe("Sequence", pref_seq, seq_used) .. "\n"
   if with_tc then
     message = message .. describe("Timecode", pref_tc, tc_used) .. "\n\n" ..
-      DATA.cueCount .. " cues y " .. DATA.cueCount .. " eventos " .. DATA.token .. "."
+      DATA.cueCount .. " cues y " .. DATA.eventCount .. " eventos " .. DATA.token .. "."
   else
     message = message .. "\n" .. DATA.cueCount .. " cues, sin Timecode."
   end
@@ -196,11 +196,14 @@ local function timecode_xml(seq_name, dp_name, dp_no, seq_no)
     '                    <CmdSubTrack>',
   }
   for _, cue in ipairs(DATA.cues) do
+    -- Cues that start by Time or Follow have no event: the cue before them sets them off.
+    if cue.inTimecode then
     table.insert(lines, '                        <CmdEvent Name="' .. xml(DATA.token) .. '" Time="' .. cue.time ..
       '" CueDestination="' .. xml(cue.name) .. '">')
     table.insert(lines, '                            <RealtimeCmd ' .. DATA.realtimeCmdAttrs ..
       ' ExecToken="' .. xml(DATA.token) .. '" ValCueDestination="' .. cue_address(dp_no, seq_no, cue.no) .. '"/>')
     table.insert(lines, '                        </CmdEvent>')
+    end
   end
   for _, l in ipairs({ '                    </CmdSubTrack>', '                </TimeRange>', '            </Track>',
     '        </TrackGroup>', '    </Timecode>', '</GMA3>' }) do
@@ -263,7 +266,8 @@ local function build()
   for _, cue in ipairs(DATA.cues) do
     local c = "Sequence " .. seq_no .. " Cue " .. cue.no
     run("Store " .. c .. " " .. q(cue.name) .. " /NoConfirm")
-    run("Set " .. c .. " Property \"TrigType\" \"Go\"")
+    run("Set " .. c .. " Property \"TrigType\" \"" .. cue.trig .. "\"")
+    if cue.trigTime ~= "" then run("Set " .. c .. " Property \"TrigTime\" \"" .. cue.trigTime .. "\"") end
     run("Set " .. c .. " CueFade \"" .. cue.fade .. "\" CueDelay \"" .. cue.delay .. "\"")
     if cue.note and cue.note ~= "" then run("Set " .. c .. " Property \"Note\" " .. q(cue.note)) end
   end
@@ -291,7 +295,7 @@ local function build()
   if #reused > 0 then summary = summary .. "\nAppearances reutilizadas: " .. table.concat(reused, ", ") end
   if not written then summary = summary .. "\n\nUse el Timecode XML del ZIP (" .. file .. ")." end
   if DATA.includeTimecode then
-    summary = summary .. "\n\nRevisa en el Timecode que haya " .. DATA.cueCount .. " eventos."
+    summary = summary .. "\n\nRevisa en el Timecode que haya " .. DATA.eventCount .. " eventos."
   end
   info(summary)
 end

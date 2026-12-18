@@ -17,8 +17,10 @@ import { computeTimecodeTimestamp } from './timecodeMath';
  *   (Structure, Hit, Effect, Note, Custom are NEVER silently excluded).
  * - Markers are sorted chronologically.
  * - Sequentially numbered cues (Cue 1 -> First marker, Cue 2 -> Second marker, ...).
- * - Trigger type is always 'Go' (never 'Follow' or 'Time').
- * - 1-to-1-to-1 mapping: 1 Marker = 1 Cue = 1 Timecode Event targeting that Cue.
+ * - Each cue starts by Go (default), Time or Follow. Time and Follow cues get the trigger time that
+ *   keeps their distance to the previous cue, and their event stays out of the timecode show
+ *   (`inTimecode: false`) so they never fire twice. The first cue is always Go.
+ * - 1-to-1 mapping: 1 Marker = 1 Cue = 1 compiled event targeting that Cue.
  */
 export function compileShow(
   markers: Marker[],
@@ -49,17 +51,35 @@ export function compileShow(
   const token: 'Go+' | 'Goto' =
     config.executionMode === 'Goto(Status)' ? 'Goto' : 'Go+';
 
+  const round3 = (n: number) => Math.round(n * 1000) / 1000;
+
   exportableMarkers.forEach((marker, idx) => {
     const cueNumber = idx + 1; // Sequential 1-based numbering: Cue 1, Cue 2, ...
     const typedLabel = marker.label.trim() || `Cue ${cueNumber}`;
     const cleanLabel = config.uppercaseCueNames ? typedLabel.toUpperCase() : typedLabel;
+
+    const previousMarker = idx > 0 ? exportableMarkers[idx - 1] : undefined;
+    const previousCue = cues[idx - 1];
+    const trigType = previousMarker ? marker.trigger ?? 'Go' : 'Go';
+    const distance = previousMarker ? Math.max(0, marker.timestampSeconds - previousMarker.timestampSeconds) : 0;
+    let trigTimeSeconds: number | undefined;
+    let followLateSeconds: number | undefined;
+    if (trigType === 'Time') trigTimeSeconds = round3(distance);
+    if (trigType === 'Follow' && previousCue) {
+      // grandMA3 starts the wait once the previous cue's whole transition (delay + longest fade) ends.
+      const previousDuration = previousCue.cueDelay + Math.max(previousCue.cueFadeIn, previousCue.cueFadeOut ?? 0);
+      trigTimeSeconds = round3(Math.max(0, distance - previousDuration));
+      if (previousDuration > distance + 1e-6) followLateSeconds = round3(previousDuration - distance);
+    }
 
     const cue: CompiledCue = {
       cueNumber,
       sourceMarkerId: marker.id,
       name: cleanLabel,
       category: marker.category,
-      trigType: 'Go', // Mandatory: GO, never Follow or Time
+      trigType,
+      ...(trigTimeSeconds !== undefined ? { trigTimeSeconds } : {}),
+      ...(followLateSeconds !== undefined ? { followLateSeconds } : {}),
       cueFadeIn: Math.max(0, marker.fadeInSeconds),
       cueFadeOut:
         marker.fadeOutSeconds !== undefined
@@ -94,6 +114,7 @@ export function compileShow(
       cueDestinationName: cleanLabel,
       timing,
       fadeOverrideSeconds,
+      inTimecode: trigType === 'Go',
     };
 
     cues.push(cue);

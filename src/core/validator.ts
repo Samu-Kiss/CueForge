@@ -89,10 +89,16 @@ export function validateCompiledShow(show: CompiledShow): ExportValidationReport
         `Event #${ev.eventIndex} targets Cue ${ev.cueDestinationNumber} instead of Cue ${cue.cueNumber}.`
       );
     }
-    if (cue.trigType !== 'Go') {
+    if (i === 0 && cue.trigType !== 'Go') {
+      allReferencesCorrect = false;
+      refMismatchReasons.push(`Cue ${cue.cueNumber} is the first cue and must start by Go, not "${cue.trigType}".`);
+    }
+    if (ev.inTimecode !== (cue.trigType === 'Go')) {
       allReferencesCorrect = false;
       refMismatchReasons.push(
-        `Cue ${cue.cueNumber} has TrigType "${cue.trigType}" instead of mandatory "Go".`
+        cue.trigType === 'Go'
+          ? `Cue ${cue.cueNumber} starts by Go but has no timecode event.`
+          : `Cue ${cue.cueNumber} starts by ${cue.trigType} and would also fire from the timecode.`
       );
     }
     const expectedToken = config.executionMode === 'Goto(Status)' ? 'Goto' : 'Go+';
@@ -108,13 +114,26 @@ export function validateCompiledShow(show: CompiledShow): ExportValidationReport
     title: 'Explicit Sequence & Cue Destination References',
     passed: allReferencesCorrect,
     details: allReferencesCorrect
-      ? `All ${events.length} events explicitly target Sequence ${config.sequenceId} and their corresponding Cue 1..${cues.length} with ${config.executionMode} and Cue TrigType=Go.`
+      ? `All ${events.length} events explicitly target Sequence ${config.sequenceId} and their corresponding Cue 1..${cues.length} with ${config.executionMode}; ${events.filter((e) => e.inTimecode).length} go into the timecode, the rest start by Time or Follow.`
       : refMismatchReasons.join(' '),
     severity: 'error',
   });
   if (!allReferencesCorrect) {
     errors.push(...refMismatchReasons);
   }
+
+  // 3b. Follow cues that cannot keep their time because the previous cue's fade is longer
+  const lateFollows = cues.filter((cue) => cue.followLateSeconds !== undefined);
+  checks.push({
+    id: 'follow-timing',
+    title: 'Follow Cues Land On Their Time',
+    passed: lateFollows.length === 0,
+    details: lateFollows.length === 0
+      ? 'Every Follow cue fires on its marker time.'
+      : lateFollows.map((cue) => `Cue ${cue.cueNumber} "${cue.name}" fires ${cue.followLateSeconds} s late: the previous cue's fade and delay last longer than the gap. Use Time instead.`).join(' '),
+    severity: 'warning',
+  });
+  if (lateFollows.length) warnings.push(...lateFollows.map((cue) => `Cue ${cue.cueNumber} (Follow) fires ${cue.followLateSeconds} s late.`));
 
   // 4. Every marker label is preserved
   let allLabelsPreserved = true;

@@ -112,7 +112,7 @@ ${includeTimecode ? `     gma3_library/datapools/timecodes/${bundle.timecodeFile
      a) checks Sequence ${config.sequenceId}${includeTimecode ? ` and Timecode ${config.timecodeId}` : ''}; if a slot is busy it asks
         whether to overwrite it, use the next free slot, or a number you type;
      b) creates the Sequence with all ${show.cues.length} cues (trigger Go, fade, delay);
-${includeTimecode ? `     c) writes and imports the Timecode for the active DataPool, with ${show.events.length} events;\n` : ''}${includeAppearances ? '     d) reuses CueForge Appearances that already exist and creates only the missing ones;\n' : ''}     e) shows a summary of the slots it used.
+${includeTimecode ? `     c) writes and imports the Timecode for the active DataPool, with ${show.events.filter((e) => e.inTimecode).length} events;\n` : ''}${includeAppearances ? '     d) reuses CueForge Appearances that already exist and creates only the missing ones;\n' : ''}     e) shows a summary of the slots it used.
 
 3. ALTERNATIVE: THE BUILD MACRO (only for empty slots, no questions asked)
 ${includeTimecode ? `   The timecode track targets ShowData.DataPools.${dataPool}.Sequences; run it with

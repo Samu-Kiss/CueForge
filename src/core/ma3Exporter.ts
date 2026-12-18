@@ -158,7 +158,8 @@ export function buildMa3TimecodeXml(show: CompiledShow): string {
   const target = `ShowData.DataPools.${resolveMa3DataPoolName(config)}.Sequences.${seqName}`;
   const duration = formatMa3Seconds(computeTimecodeShowDurationSeconds(show));
 
-  const cmdEvents = events.flatMap((ev, i) => buildMa3CmdEventLines(
+  // Cues that start by Time or Follow have no event: the cue before them sets them off.
+  const cmdEvents = events.flatMap((ev, i) => !ev.inTimecode ? [] : buildMa3CmdEventLines(
     ev.token,
     formatMa3Seconds(ev.timing.absoluteSeconds),
     ev.cueDestinationName,
@@ -314,9 +315,19 @@ export function generateMa3ExportBundle(show: CompiledShow, options: { includeTi
       `Cue ${cue.cueNumber} -> Marker "${cue.name}" (${cue.category})`
     );
     pushLine(
-      `Set Sequence ${seqId} Cue ${cue.cueNumber} Property "TrigType" "Go"`,
-      `Configure Cue ${cue.cueNumber} Trigger Type strictly as Go (not Follow or Time)`
+      `Set Sequence ${seqId} Cue ${cue.cueNumber} Property "TrigType" "${cue.trigType}"`,
+      cue.trigType === 'Go'
+        ? `Cue ${cue.cueNumber} starts by Go (timecode event)`
+        : `Cue ${cue.cueNumber} starts by ${cue.trigType}, not from the timecode`
     );
+    if (cue.trigTimeSeconds !== undefined) {
+      pushLine(
+        `Set Sequence ${seqId} Cue ${cue.cueNumber} Property "TrigTime" "${cue.trigTimeSeconds}"`,
+        cue.trigType === 'Time'
+          ? `Cue ${cue.cueNumber} fires ${cue.trigTimeSeconds}s after the previous cue`
+          : `Cue ${cue.cueNumber} waits ${cue.trigTimeSeconds}s after the previous cue finishes`
+      );
+    }
 
     const fadeCmdValue =
       cue.cueFadeOut !== undefined
@@ -339,14 +350,14 @@ export function generateMa3ExportBundle(show: CompiledShow, options: { includeTi
   if (includeTimecode) {
     pushLine(
       `Import Timecode Library "${timecodeFileName}" At Timecode ${tcId}`,
-      `Import Timecode ${tcId} with ${events.length} ${events[0]?.token ?? 'Go+'} events targeting Sequence ${seqId}`,
+      `Import Timecode ${tcId} with ${events.filter((e) => e.inTimecode).length} ${events[0]?.token ?? 'Go+'} events targeting Sequence ${seqId}`,
       '0.5'
     );
   }
 
   // 5. Build grandMA3 2.5.x Macro XML
   const macroName = getMa3MacroName(config);
-  const macroXml = buildMa3MacroXml(macroName, macroLines, cues.length, events.length);
+  const macroXml = buildMa3MacroXml(macroName, macroLines, cues.length, events.filter((e) => e.inTimecode).length);
 
   // 6. Build plain-text Command Script reference
   const macroCommandText = macroLines

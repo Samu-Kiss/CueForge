@@ -108,6 +108,7 @@ export function buildMa3BuildPlugin(
     token: events[0]?.token ?? 'Goto',
     realtimeCmdAttrs: MA3_REALTIME_CMD_ATTRS,
     cueCount: cues.length,
+    eventCount: events.filter((e) => e.inTimecode).length,
     sequence: { preferredNo: config.sequenceId, name: resolveMa3SequenceName(config) },
     timecode: {
       preferredNo: config.timecodeId,
@@ -134,6 +135,9 @@ export function buildMa3BuildPlugin(
       no: cue.cueNumber,
       name: cue.name,
       category: cue.category,
+      trig: cue.trigType,
+      trigTime: cue.trigTimeSeconds !== undefined ? `${cue.trigTimeSeconds}` : '',
+      inTimecode: events[i].inTimecode,
       fade: cue.cueFadeOut !== undefined ? `${cue.cueFadeIn}/${cue.cueFadeOut}` : `${cue.cueFadeIn}`,
       delay: `${cue.cueDelay}`,
       note: cue.note ?? '',

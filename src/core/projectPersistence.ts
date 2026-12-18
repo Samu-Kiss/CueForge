@@ -173,6 +173,9 @@ export function sanitizeMarker(raw: unknown, fallbackIndex: number): Marker {
   if (comment !== undefined) {
     marker.comment = comment;
   }
+  if (raw.trigger === 'Time' || raw.trigger === 'Follow') {
+    marker.trigger = raw.trigger;
+  }
   if (analysisLabel !== undefined) {
     marker.analysisLabel = analysisLabel;
   }

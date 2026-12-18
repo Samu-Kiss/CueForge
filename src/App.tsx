@@ -7,7 +7,7 @@ import { detailFromBuffer, WaveformDetail } from './core/waveformDetail';
 import { clearFeedback, type Verdict } from './core/ml/feedback';
 import { sliceAudioBuffer, trimBeatGrid, trimCandidates, trimMarkers, trimSections, wavFromChannels, type TrimRange } from './core/audioTrim';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import {
+import { CueTrigger,
   BeatGridPoint,
   ExportConfiguration,
   Marker,
@@ -349,6 +349,10 @@ export function App() {
         absoluteSmpte: string;
         ma3Time: string;
         totalFrames: number;
+        trigType: CueTrigger;
+        trigTimeSeconds?: number;
+        followLateSeconds?: number;
+        inTimecode: boolean;
       }
     >();
     compiledShow.cues.forEach((cue, i) => {
@@ -362,6 +366,10 @@ export function App() {
           absoluteSmpte: ev.timing.formattedAbsoluteSmpte,
           ma3Time: ev.timing.formattedMa3Time,
           totalFrames: ev.timing.totalFrames,
+          trigType: cue.trigType,
+          trigTimeSeconds: cue.trigTimeSeconds,
+          followLateSeconds: cue.followLateSeconds,
+          inTimecode: ev.inTimecode,
         });
       }
     });
@@ -486,6 +494,13 @@ export function App() {
   const handleBulkDelay = useCallback(
     (seconds: number) => {
       setMarkers((prev) => bulkUpdateDelay(prev, selectedMarkerIds, seconds));
+    },
+    [selectedMarkerIds]
+  );
+
+  const handleBulkTrigger = useCallback(
+    (trigger: CueTrigger) => {
+      setMarkers((prev) => prev.map((m) => (selectedMarkerIds.has(m.id) ? { ...m, trigger: trigger === 'Go' ? undefined : trigger } : m)));
     },
     [selectedMarkerIds]
   );
@@ -2465,6 +2480,7 @@ export function App() {
               deleteMarker={deleteMarker}
               handleBulkCategory={handleBulkCategory}
               handleBulkDelay={handleBulkDelay}
+              handleBulkTrigger={handleBulkTrigger}
               handleBulkDelete={handleBulkDelete}
               handleBulkExportEnabled={handleBulkExportEnabled}
               handleBulkFade={handleBulkFade}

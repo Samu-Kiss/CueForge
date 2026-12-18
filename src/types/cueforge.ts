@@ -21,6 +21,17 @@ export type MarkerCategory =
 export type MarkerOrigin = 'manual' | 'analysis';
 
 /**
+ * How a cue starts in grandMA3.
+ * - 'Go': a timecode event (or the operator) fires it. The default.
+ * - 'Time': fires a set time after the previous cue fired; CueForge sets that time to the
+ *   distance between the two cues, so the sequence keeps the song's timing without timecode.
+ * - 'Follow': fires when the previous cue finishes its fade; CueForge adds the wait that still
+ *   lands it on its time.
+ * Time and Follow cues have no timecode event, so they never fire twice.
+ */
+export type CueTrigger = 'Go' | 'Time' | 'Follow';
+
+/**
  * A confirmed marker in the CueForge timeline editor.
  * Markers are the single source of truth for both sequences and timecode events.
  */
@@ -52,6 +63,8 @@ export interface Marker {
   comment?: string;
   /** The name the analysis gave this cue. Kept when the user renames it, so it can be restored. */
   analysisLabel?: string;
+  /** How the cue starts in grandMA3 (default 'Go'). */
+  trigger?: CueTrigger;
 }
 
 /**
@@ -133,8 +146,15 @@ export interface CompiledCue {
   name: string;
   /** Source marker category */
   category: MarkerCategory;
-  /** Always 'Go' per core requirement (never Follow or Time) */
-  trigType: 'Go';
+  /** How the cue starts. The first cue is always 'Go'. */
+  trigType: CueTrigger;
+  /**
+   * grandMA3 TrigTime in seconds. Time: the distance to the previous cue. Follow: the wait after
+   * the previous cue's fade and delay. Absent for Go.
+   */
+  trigTimeSeconds?: number;
+  /** Follow only: how much later than its marker the cue lands because the previous fade is longer. */
+  followLateSeconds?: number;
   /** Cue in-fade time in seconds */
   cueFadeIn: number;
   /** Optional cue out-fade time in seconds */
@@ -201,6 +221,8 @@ export interface CompiledTimecodeEvent {
   timing: TimecodeTimestamp;
   /** Optional fade override in seconds */
   fadeOverrideSeconds?: number;
+  /** False when the cue starts by Time or Follow: it is left out of the timecode show. */
+  inTimecode: boolean;
 }
 
 /**

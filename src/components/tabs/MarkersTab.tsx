@@ -5,7 +5,7 @@ import { usePlayheadEffect } from '../playback/PlayheadContext';
 import { activeCueIdAt } from '../../core/activeCue';
 import { ContextMenu, type ContextMenuState } from '../common/ContextMenu';
 import { Play, Plus, Trash2 } from 'lucide-react';
-import { ExportConfiguration, Marker, MarkerCategory } from '../../types/cueforge';
+import { CueTrigger, ExportConfiguration, Marker, MarkerCategory } from '../../types/cueforge';
 import { clampMarkerTime } from '../../core/timelineNavigation';
 
 function CueSeconds({ value, label, onCommit }: {
@@ -48,11 +48,12 @@ export interface MarkersTabProps {
   addManualMarkerAtPlayhead: (category?: MarkerCategory) => void;
   bulkCustomDelay: string;
   bulkCustomFade: string;
-  compiledByMarkerId: Map<string, { cueNumber: number; eventIndex: number; token: string; relativeTime: string; absoluteSmpte: string; ma3Time: string; totalFrames: number; }>;
+  compiledByMarkerId: Map<string, { cueNumber: number; eventIndex: number; token: string; relativeTime: string; absoluteSmpte: string; ma3Time: string; totalFrames: number; trigType?: CueTrigger; trigTimeSeconds?: number; followLateSeconds?: number; inTimecode?: boolean }>;
   config: ExportConfiguration;
   deleteMarker: (id: string) => void;
   handleBulkCategory: (category: MarkerCategory) => void;
   handleBulkDelay: (seconds: number) => void;
+  handleBulkTrigger?: (trigger: CueTrigger) => void;
   handleBulkDelete: () => void;
   handleBulkExportEnabled: (exportEnabled: boolean) => void;
   handleBulkFade: (seconds: number) => void;
@@ -73,7 +74,13 @@ export interface MarkersTabProps {
   updateMarker: (id: string, patch: Partial<Marker>) => void;
 }
 
-export function MarkersTab({ sections, addManualMarkerAtPlayhead, bulkCustomDelay, bulkCustomFade, compiledByMarkerId, config, deleteMarker, handleBulkCategory, handleBulkDelay, handleBulkDelete, handleBulkExportEnabled, handleBulkFade, handleBulkNudge, handleClearMarkerSelection, handleInvertMarkerSelection, handleSelectAllMarkers, handleSelectByCategory, markers, seekPlayheadTo, selectedMarkerIds, setBulkCustomDelay, setBulkCustomFade, setShowMarkerDetails, showMarkerDetails, sortedMarkers, toggleMarkerSelection, updateMarker, focusedMarkerId, onFocusMarker, playing = false, clipSize = 0, onCopyCue, onDuplicateCue, onPasteAtPlayhead }: MarkersTabProps) {
+const TRIGGER_HINTS: Record<CueTrigger, string> = {
+  Go: 'Fired by its timecode event',
+  Time: 'Fires after the previous cue by the gap between them, with no timecode event',
+  Follow: 'Fires when the previous cue finishes, plus the wait that keeps the gap, with no timecode event',
+};
+
+export function MarkersTab({ sections, addManualMarkerAtPlayhead, bulkCustomDelay, bulkCustomFade, compiledByMarkerId, config, deleteMarker, handleBulkCategory, handleBulkDelay, handleBulkTrigger, handleBulkDelete, handleBulkExportEnabled, handleBulkFade, handleBulkNudge, handleClearMarkerSelection, handleInvertMarkerSelection, handleSelectAllMarkers, handleSelectByCategory, markers, seekPlayheadTo, selectedMarkerIds, setBulkCustomDelay, setBulkCustomFade, setShowMarkerDetails, showMarkerDetails, sortedMarkers, toggleMarkerSelection, updateMarker, focusedMarkerId, onFocusMarker, playing = false, clipSize = 0, onCopyCue, onDuplicateCue, onPasteAtPlayhead }: MarkersTabProps) {
   const [tool, setTool] = useState('Fade');
   // The cue that is running at the playhead: the last one that started at or before it.
   const [liveId, setLiveId] = useState<string | null>(null);
@@ -148,7 +155,7 @@ export function MarkersTab({ sections, addManualMarkerAtPlayhead, bulkCustomDela
                     <div className="bulk-action-bar" aria-label="Bulk Marker Actions">
                       <strong>{selectedMarkerIds.size} selected</strong>
                       <select aria-label="Edit selected cues" value={tool} onChange={e => setTool(e.target.value)}>
-                        {['Fade', 'Delay', 'Nudge', 'Category'].map(name => <option key={name}>{name}</option>)}
+                        {['Fade', 'Delay', 'Trigger', 'Nudge', 'Category'].map(name => <option key={name}>{name}</option>)}
                       </select>
                       <div className="bulk-action-group" hidden={tool !== 'Fade'}>
 
@@ -267,6 +274,14 @@ export function MarkersTab({ sections, addManualMarkerAtPlayhead, bulkCustomDela
                         </button>
                       </div>
 
+                      <div className="bulk-action-group" hidden={tool !== 'Trigger'}>
+                        {(['Go', 'Time', 'Follow'] as const).map((t) => (
+                          <button key={t} type="button" className="bulk-chip" onClick={() => handleBulkTrigger?.(t)}
+                            title={TRIGGER_HINTS[t]}>
+                            {t}
+                          </button>
+                        ))}
+                      </div>
                       <div className="bulk-action-group" hidden={tool !== 'Category'}>
                         <select
                           className="bulk-input"
@@ -401,6 +416,7 @@ export function MarkersTab({ sections, addManualMarkerAtPlayhead, bulkCustomDela
                           <th data-technical="">Final Relative / Absolute SMPTE</th>
                           <th>Fade (s)</th>
                           <th>Delay (s)</th>
+                          <th>Trigger</th>
                           <th data-technical="">MA3 Event Target</th>
                           <th>Note</th>
                           <th>Actions</th>
@@ -545,8 +561,37 @@ export function MarkersTab({ sections, addManualMarkerAtPlayhead, bulkCustomDela
                                 <CueSeconds value={marker.delaySeconds} label={'Delay seconds for ' + cueName}
                                   onCommit={delaySeconds => updateMarker(marker.id, { delaySeconds })} />
                               </td>
+                              <td data-field="Trigger" className="cue-trigger">
+                                {compiled && compiled.cueNumber === 1 ? (
+                                  <span className="cue-trigger-fixed" title="The first cue always starts by Go">Go</span>
+                                ) : (
+                                  <select
+                                    aria-label={'Trigger of ' + cueName}
+                                    value={marker.trigger ?? 'Go'}
+                                    title={TRIGGER_HINTS[marker.trigger ?? 'Go']}
+                                    onChange={(e) => {
+                                      const trigger = e.target.value as CueTrigger;
+                                      updateMarker(marker.id, { trigger: trigger === 'Go' ? undefined : trigger });
+                                    }}
+                                  >
+                                    <option value="Go">Go</option>
+                                    <option value="Time">Time</option>
+                                    <option value="Follow">Follow</option>
+                                  </select>
+                                )}
+                                {compiled?.trigTimeSeconds !== undefined && (
+                                  <small className={compiled.followLateSeconds ? 'is-late' : undefined}
+                                    title={compiled.followLateSeconds
+                                      ? `The previous cue's fade and delay last longer than the gap, so this cue fires ${compiled.followLateSeconds} s late. Use Time to keep the timing.`
+                                      : compiled.trigType === 'Time' ? 'Fires this long after the previous cue fires' : 'Waits this long after the previous cue finishes'}>
+                                    {compiled.trigType === 'Time' ? `+${compiled.trigTimeSeconds} s` : compiled.followLateSeconds ? `${compiled.followLateSeconds} s late` : `wait ${compiled.trigTimeSeconds} s`}
+                                  </small>
+                                )}
+                              </td>
                               <td data-technical="" data-field="MA3 Event Target" className="mono" style={{ fontSize: '0.75rem' }}>
-                                {compiled ? (
+                                {compiled && compiled.inTimecode === false ? (
+                                  <span>No timecode event · {compiled.trigType} → Seq {config.sequenceId} Cue {compiled.cueNumber}</span>
+                                ) : compiled ? (
                                   <span>
                                     Go · Ev#{compiled.eventIndex}{' '}
                                     <strong style={{ color: '#f59e0b' }}>{compiled.token}</strong> → Seq{' '}
