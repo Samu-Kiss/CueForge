@@ -531,7 +531,7 @@
     },
     {
       "name": "set_export_settings",
-      "description": "Change grandMA3 export settings: pool numbers, names, frame rate, timecode start, latency, execution mode.",
+      "description": "Change grandMA3 export settings: pool numbers, names, frame rate, timecode start, latency, execution mode, cue names in capitals.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -582,6 +582,10 @@
               "Goto(Status)",
               "Go+"
             ]
+          },
+          "uppercaseCueNames": {
+            "type": "boolean",
+            "description": "Export cue names in capitals."
           }
         },
         "additionalProperties": false

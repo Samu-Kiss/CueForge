@@ -267,6 +267,16 @@ export function ShowSettingsPanel({ baseAppearancePoolId, config, includeCueAppe
                     />
                     Generate Timecode MarkerTrack Visual Ribbons
                   </label>
+
+                  <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontSize: '0.75rem', cursor: 'pointer' }}
+                    title="Cue names go to grandMA3 in capitals. Your names stay as you typed them here.">
+                    <input
+                      type="checkbox"
+                      checked={config.uppercaseCueNames ?? false}
+                      onChange={(e) => setConfig((prev) => ({ ...prev, uppercaseCueNames: e.target.checked }))}
+                    />
+                    Cue names in CAPITALS
+                  </label>
                 </div>
 
                 <div

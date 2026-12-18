@@ -50,6 +50,8 @@ export interface Marker {
   notes?: string;
   /** Comment written by the user that is exported as the MA3 cue Note */
   comment?: string;
+  /** The name the analysis gave this cue. Kept when the user renames it, so it can be restored. */
+  analysisLabel?: string;
 }
 
 /**
@@ -114,6 +116,8 @@ export interface ExportConfiguration {
    * Used in the Timecode track Target path: ShowData.DataPools.<pool>.Sequences.<name>.
    */
   ma3DataPoolName?: string;
+  /** Export every cue name in capitals (sequence cues, timecode events, markers). The project keeps the names as typed. */
+  uppercaseCueNames?: boolean;
 }
 
 /**

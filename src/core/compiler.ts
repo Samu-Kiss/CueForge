@@ -51,7 +51,8 @@ export function compileShow(
 
   exportableMarkers.forEach((marker, idx) => {
     const cueNumber = idx + 1; // Sequential 1-based numbering: Cue 1, Cue 2, ...
-    const cleanLabel = marker.label.trim() || `Cue ${cueNumber}`;
+    const typedLabel = marker.label.trim() || `Cue ${cueNumber}`;
+    const cleanLabel = config.uppercaseCueNames ? typedLabel.toUpperCase() : typedLabel;
 
     const cue: CompiledCue = {
       cueNumber,

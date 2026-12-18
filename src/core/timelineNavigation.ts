@@ -47,6 +47,45 @@ export function computeZoomedViewport(
 }
 
 /**
+ * Zooms keeping `anchorSeconds` at the same place on screen (`anchorRatio`, 0 = left edge,
+ * 1 = right edge), as a DAW does under the pointer. Without a ratio the anchor keeps the
+ * place it has now, or goes to the middle when it is off screen.
+ */
+export function zoomViewportAround(
+  viewport: TimelineViewport,
+  songDurationSeconds: number,
+  targetZoomFactor: number,
+  anchorSeconds: number,
+  anchorRatio?: number
+): TimelineViewport {
+  const safeTotal = Math.max(1, Number.isFinite(songDurationSeconds) ? songDurationSeconds : 1);
+  const zoomFactor = Math.max(1, Math.min(256, Number.isFinite(targetZoomFactor) ? targetZoomFactor : 1));
+  if (zoomFactor <= 1.0001) return { startSeconds: 0, visibleDurationSeconds: safeTotal, zoomFactor: 1 };
+  const anchor = Math.max(0, Math.min(safeTotal, Number.isFinite(anchorSeconds) ? anchorSeconds : 0));
+  let ratio = anchorRatio;
+  if (ratio === undefined || !Number.isFinite(ratio)) {
+    const onScreen = (anchor - viewport.startSeconds) / Math.max(1e-6, viewport.visibleDurationSeconds);
+    ratio = onScreen >= 0 && onScreen <= 1 ? onScreen : 0.5;
+  }
+  ratio = Math.max(0, Math.min(1, ratio));
+  const visibleDurationSeconds = safeTotal / zoomFactor;
+  const maxStart = Math.max(0, safeTotal - visibleDurationSeconds);
+  const startSeconds = Math.max(0, Math.min(maxStart, anchor - ratio * visibleDurationSeconds));
+  // No rounding of the zoom factor: rounded steps made small wheel moves stall.
+  return { startSeconds, visibleDurationSeconds, zoomFactor };
+}
+
+/** Zoom multiplier for one wheel event, proportional to how far the wheel or trackpad moved. */
+export function wheelZoomMultiplier(deltaY: number, deltaMode = 0): number {
+  if (!Number.isFinite(deltaY) || deltaY === 0) return 1;
+  // Lines and pages to pixels, so a mouse notch is about 100 px either way.
+  const pixels = deltaY * (deltaMode === 1 ? 33 : deltaMode === 2 ? 800 : 1);
+  // One mouse notch (100 px) zooms 1.25×; a trackpad's small deltas zoom a little each.
+  const clamped = Math.max(-300, Math.min(300, pixels));
+  return Math.pow(1.25, -clamped / 100);
+}
+
+/**
  * Pans an existing viewport by a delta in seconds, clamping to [0, songDurationSeconds].
  */
 export function panViewport(
@@ -214,14 +253,41 @@ export function ensureTimeVisibleInViewport(
   return viewport;
 }
 
+/** Inputs that take a click but no typing: shortcuts still work while one has focus. */
+const NON_TEXT_INPUT_TYPES = new Set(['checkbox', 'radio', 'range', 'button', 'submit', 'reset', 'color', 'file', 'image']);
+
+/** Keys that keep acting while held: moving by beats and zooming. */
+const REPEATABLE_CODES = new Set(['ArrowLeft', 'ArrowRight', 'Equal', 'Minus', 'NumpadAdd', 'NumpadSubtract', 'BracketRight', 'Slash']);
+
+/** Whether `target` is somewhere the user types text, so letters, Space and Delete belong to it. */
+export function isTextEntryTarget(
+  target:
+    | { tagName?: string; type?: string; isContentEditable?: boolean; closest?: (selector: string) => unknown }
+    | null
+    | undefined
+): boolean {
+  if (!target) return false;
+  if (target.isContentEditable) return true;
+  const tag = (target.tagName || '').toUpperCase();
+  if (tag === 'TEXTAREA') return true;
+  if (tag === 'INPUT') return !NON_TEXT_INPUT_TYPES.has((target.type || 'text').toLowerCase());
+  if (typeof target.closest === 'function' && target.closest('textarea, [contenteditable="true"], [contenteditable=""]')) return true;
+  return false;
+}
+
 /**
- * Determines whether a global keyboard shortcut (such as Space or M) should be ignored
- * because focus is inside an interactive form control, editable element, or is a key-repeat event.
+ * Determines whether a global keyboard shortcut (such as Space or M) should be ignored.
+ *
+ * Only places where the user types text keep the keys. A checkbox, slider, select or button
+ * that kept focus after a click does not: before, clicking a cue's checkbox or a fader left
+ * every shortcut dead until the user clicked an empty spot. Held keys repeat only for
+ * moving by beats and zooming; holding Space or M must not toggle or add cues again and again.
  */
 export function shouldIgnoreGlobalShortcut(
   target:
     | {
         tagName?: string;
+        type?: string;
         isContentEditable?: boolean;
         closest?: (selector: string) => unknown;
       }
@@ -230,24 +296,9 @@ export function shouldIgnoreGlobalShortcut(
   keyCode?: string,
   isRepeat: boolean = false
 ): boolean {
-  if (isRepeat) return true;
-  if (!target) return false;
-  if (target.isContentEditable) return true;
-  const tag = (target.tagName || '').toUpperCase();
-  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') {
-    return true;
-  }
-  if (typeof target.closest === 'function') {
-    if (target.closest('input, textarea, select, [contenteditable="true"]')) {
-      return true;
-    }
-  }
-  // Space is always play/pause, as in a DAW, even when a button kept focus after a click.
-  // The caller prevents the default so the focused button is not pressed again.
-  void keyCode;
-  return false;
+  if (isRepeat && !(keyCode && REPEATABLE_CODES.has(keyCode))) return true;
+  return isTextEntryTarget(target);
 }
-
 
 /**
  * Page-style follow during playback: when the playhead runs past `edge` of a zoomed view
@@ -272,6 +323,7 @@ export function followPlayheadViewport(
   if (Math.abs(startSeconds - viewport.startSeconds) < 1e-4) return null;
   return { ...viewport, startSeconds };
 }
+
 
 // Pointer navigation only. Explicit jumps to cues, sections and suggestions
 // retain their exact timestamps, including pickups between beats.

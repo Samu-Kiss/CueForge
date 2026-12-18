@@ -7,13 +7,14 @@ import { CountInMode, getCountInBeatInfo } from '../../core/countIn';
 import { AudioStem } from '../../core/stemManager';
 import { TimeSignature } from '../../core/metronome';
 import { detailFromBuffer, WaveformDetail } from '../../core/waveformDetail';
-import { TimelineViewport, ensureTimeVisibleInViewport, nudgeMarkerTimestamp, snapPlayhead, snapTimeToBeatGrid, timeToViewportPercent, viewportRatioToTime } from '../../core/timelineNavigation';
+import { TimelineViewport, ensureTimeVisibleInViewport, panViewport, nudgeMarkerTimestamp, snapPlayhead, snapTimeToBeatGrid, timeToViewportPercent, viewportRatioToTime } from '../../core/timelineNavigation';
 import { CATEGORY_COLORS } from '../categoryColors';
 import { WaveformLaneCanvas } from '../waveform/WaveformLaneCanvas';
 import { PlayheadCursor } from '../playback/PlayheadCursor';
 import { BarRuler } from './BarRuler';
 import { TimelineScrollbar } from './TimelineScrollbar';
 import type { SnapMode } from './DawToolbar';
+import { ContextMenu, type ContextMenuState } from '../common/ContextMenu';
 
 export interface DawTimelineProps {
   audioFileName: string;
@@ -52,7 +53,9 @@ export interface DawTimelineProps {
   viewport: TimelineViewport;
   waveformContainerRef: MutableRefObject<HTMLDivElement | null>;
   waveformPeaks: number[];
+  /** Shows the cue in the Review & edit list (from the right-click menu). */
   onRenameMarker?: (markerId: string) => void;
+  onDeleteMarker?: (markerId: string) => void;
   onSelectMarker?: (markerId: string) => void;
   /** Highlight the flag of the focused cue. */
   focusedMarkerId?: string | null;
@@ -80,7 +83,43 @@ export function DawTimeline(props: DawTimelineProps) {
   const { beatGrid, beginScrub, cancelCountIn, compiledByMarkerId, config, countInMode, countInState, draggingMarkerState, dragPointerRef, endScrub,
     markers, masterDetail, seekPlayheadTo, setDraggingMarkerState, setViewport, showBeatGridOverlay, snapMode, stems,
     suppressNextWaveformClickRef, timeSignature, updateMarker, viewport, waveformContainerRef, waveformPeaks, suggestionLayer,
-    onRenameMarker, onSelectMarker, focusedMarkerId } = props;
+    onRenameMarker, onSelectMarker, focusedMarkerId, onDeleteMarker } = props;
+  // A cue renamed in place on its flag (double-click, F2 or Enter), and the right-click menu.
+  const [renamingId, setRenamingId] = useState<string | null>(null);
+  // Middle-button drag pans the timeline like a hand tool; the browser's own autoscroll is suppressed.
+  const handPan = useRef<{ pointerId: number; startX: number; start: TimelineViewport; width: number } | null>(null);
+  const [handPanning, setHandPanning] = useState(false);
+  const endHandPan = (el: HTMLElement, pointerId: number) => {
+    if (handPan.current?.pointerId !== pointerId) return false;
+    handPan.current = null;
+    setHandPanning(false);
+    if (el.hasPointerCapture?.(pointerId)) el.releasePointerCapture(pointerId);
+    return true;
+  };
+  const [cueMenu, setCueMenu] = useState<ContextMenuState | null>(null);
+  const commitRename = (marker: Marker, typed: string) => {
+    setRenamingId(null);
+    // Clearing the name gives back the one the analysis chose.
+    const label = typed.trim() || marker.analysisLabel || marker.label;
+    if (label !== marker.label) updateMarker(marker.id, { label });
+  };
+  const openCueMenu = (marker: Marker, x: number, y: number, cueNumber?: number) => {
+    onSelectMarker?.(marker.id);
+    const restorable = !!marker.analysisLabel && marker.analysisLabel !== marker.label;
+    setCueMenu({
+      x, y,
+      title: `${cueNumber ? `Q${cueNumber} · ` : ''}${marker.label}`,
+      items: [
+        { label: 'Rename', hint: 'F2', onSelect: () => setRenamingId(marker.id) },
+        { label: restorable ? `Restore analysis name “${marker.analysisLabel}”` : 'Restore analysis name', disabled: !restorable,
+          onSelect: () => updateMarker(marker.id, { label: marker.analysisLabel! }) },
+        { label: 'Jump here', onSelect: () => seekPlayheadTo(marker.timestampSeconds, true) },
+        { label: marker.exportEnabled ? 'Leave out of export' : 'Include in export', onSelect: () => updateMarker(marker.id, { exportEnabled: !marker.exportEnabled }) },
+        ...(onRenameMarker ? [{ label: 'Show in cue list', onSelect: () => onRenameMarker(marker.id) }] : []),
+        ...(onDeleteMarker ? [{ label: 'Delete', hint: 'Del', danger: true, onSelect: () => onDeleteMarker(marker.id) }] : []),
+      ],
+    });
+  };
   const stemDetails = useRef(new WeakMap<AudioBuffer, WaveformDetail>());
   const detailFor = (stem: AudioStem) => {
     if (!stem.audioBuffer) return undefined;
@@ -219,8 +258,38 @@ export function DawTimeline(props: DawTimelineProps) {
           {/* One layer over every lane: scrubbing, sections, cue flags and the playhead share its x scale. */}
           <div
             ref={waveformContainerRef}
-            className="daw-overlay"
+            className={`daw-overlay ${handPanning ? 'is-hand-panning' : ''}`}
             style={{ gridRow: '1 / -1' }}
+            onMouseDownCapture={(e) => { if (e.button === 1) e.preventDefault(); }}
+            onAuxClickCapture={(e) => { if (e.button === 1) e.preventDefault(); }}
+            onPointerDownCapture={(e) => {
+              if (e.button !== 1) return;
+              e.preventDefault();
+              e.stopPropagation();
+              handPan.current = { pointerId: e.pointerId, startX: e.clientX, start: viewport, width: Math.max(1, e.currentTarget.clientWidth) };
+              setHandPanning(true);
+              try { e.currentTarget.setPointerCapture?.(e.pointerId); } catch { /* pointer already gone */ }
+            }}
+            onPointerMoveCapture={(e) => {
+              const pan = handPan.current;
+              if (!pan || pan.pointerId !== e.pointerId) return;
+              e.stopPropagation();
+              // Grab the song: dragging right shows what comes before.
+              const clientX = e.clientX;
+              setViewport((prev) => {
+                // Zoomed while holding the button: carry on from the new view.
+                if (Math.abs(prev.visibleDurationSeconds - pan.start.visibleDurationSeconds) > 1e-6) {
+                  pan.start = prev;
+                  pan.startX = clientX;
+                  return prev;
+                }
+                const seconds = -((clientX - pan.startX) / pan.width) * pan.start.visibleDurationSeconds;
+                return panViewport(pan.start, seconds, config.songDurationSeconds);
+              });
+            }}
+            onPointerUpCapture={(e) => { if (endHandPan(e.currentTarget, e.pointerId)) e.stopPropagation(); }}
+            onPointerCancelCapture={(e) => { if (endHandPan(e.currentTarget, e.pointerId)) e.stopPropagation(); }}
+            onLostPointerCaptureCapture={(e) => { if (endHandPan(e.currentTarget, e.pointerId)) e.stopPropagation(); }}
             onPointerDown={(e) => {
               if (e.button !== 0) return;
               const target = e.target as HTMLElement;
@@ -326,7 +395,7 @@ export function DawTimeline(props: DawTimelineProps) {
                       compiledInfo ? `Cue ${compiledInfo.cueNumber}: ` : ''
                     }${m.label} at ${m.timestampSeconds.toFixed(
                       3
-                    )} seconds. Drag handle or use Left and Right arrow keys to move marker. Double-click or press F2 to rename.`}
+                    )} seconds. Drag handle or use Left and Right arrow keys to move marker. Double-click or press F2 to rename. Right-click or the Menu key for more.`}
                     style={{
                       backgroundColor: m.exportEnabled ? color : '#64748b',
                     }}
@@ -423,13 +492,26 @@ export function DawTimeline(props: DawTimelineProps) {
                     }}
                     onDoubleClick={(ev) => {
                       ev.stopPropagation();
-                      onRenameMarker?.(m.id);
+                      setRenamingId(m.id);
+                    }}
+                    onContextMenu={(ev) => {
+                      ev.preventDefault();
+                      ev.stopPropagation();
+                      openCueMenu(m, ev.clientX, ev.clientY, compiledInfo?.cueNumber);
                     }}
                     onKeyDown={(ev) => {
+                      if (renamingId === m.id) return;
                       if (ev.key === 'F2' || ev.key === 'Enter') {
                         ev.preventDefault();
                         ev.stopPropagation();
-                        onRenameMarker?.(m.id);
+                        setRenamingId(m.id);
+                        return;
+                      }
+                      if (ev.key === 'ContextMenu' || (ev.shiftKey && ev.key === 'F10')) {
+                        ev.preventDefault();
+                        ev.stopPropagation();
+                        const box = ev.currentTarget.getBoundingClientRect();
+                        openCueMenu(m, box.left, box.bottom + 2, compiledInfo?.cueNumber);
                         return;
                       }
                       if (ev.key === 'ArrowLeft' || ev.key === 'ArrowRight') {
@@ -453,7 +535,31 @@ export function DawTimeline(props: DawTimelineProps) {
                       }
                     }}
                   >
-                    {compiledInfo ? `Q${compiledInfo.cueNumber}: ${m.label}` : `[OFF] ${m.label}`}
+                    {renamingId === m.id ? (
+                      <>
+                        {compiledInfo ? `Q${compiledInfo.cueNumber}: ` : '[OFF] '}
+                        <input className="marker-pin-rename" aria-label={`New name for ${m.label}`} defaultValue={m.label} autoFocus
+                          placeholder={m.analysisLabel}
+                          onFocus={(ev) => ev.currentTarget.select()}
+                          onPointerDown={(ev) => ev.stopPropagation()}
+                          onPointerMove={(ev) => ev.stopPropagation()}
+                          onPointerUp={(ev) => ev.stopPropagation()}
+                          onClick={(ev) => ev.stopPropagation()}
+                          onDoubleClick={(ev) => ev.stopPropagation()}
+                          onBlur={(ev) => commitRename(m, ev.currentTarget.value)}
+                          onKeyDown={(ev) => {
+                            ev.stopPropagation();
+                            if (ev.key === 'Enter') { ev.preventDefault(); ev.currentTarget.blur(); }
+                            else if (ev.key === 'Escape') {
+                              ev.preventDefault();
+                              // Put the old name back first: moving focus away commits what the field holds.
+                              ev.currentTarget.value = m.label;
+                              ev.currentTarget.closest<HTMLElement>('.marker-pin-flag')?.focus();
+                              setRenamingId(null);
+                            }
+                          }} />
+                      </>
+                    ) : compiledInfo ? `Q${compiledInfo.cueNumber}: ${m.label}` : `[OFF] ${m.label}`}
                   </div>
 
                   {isThisDragging && (
@@ -503,6 +609,7 @@ export function DawTimeline(props: DawTimelineProps) {
         </div>
       </div>
       <TimelineScrollbar viewport={viewport} songDurationSeconds={config.songDurationSeconds} setViewport={setViewport} />
+      {cueMenu && <ContextMenu menu={cueMenu} onClose={() => setCueMenu(null)} />}
     </div>
   );
 }

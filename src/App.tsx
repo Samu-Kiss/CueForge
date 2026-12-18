@@ -93,10 +93,13 @@ import {
   TimelineViewport,
   clampMarkerTime,
   computeZoomedViewport,
+  zoomViewportAround,
+  wheelZoomMultiplier,
   ensureTimeVisibleInViewport,
   followPlayheadViewport,
   panViewport,
   shouldIgnoreGlobalShortcut,
+  isTextEntryTarget,
   snapTimeToBeatGrid,
   viewportRatioToTime,
 } from './core/timelineNavigation';
@@ -232,6 +235,7 @@ export function App() {
     executionMode: initialSavedProject?.config?.executionMode ?? 'Goto(Status)',
     allowOverwriteExistingObjects: initialSavedProject?.config?.allowOverwriteExistingObjects ?? false,
     ma3DataPoolName: initialSavedProject?.config?.ma3DataPoolName ?? 'Default',
+    uppercaseCueNames: initialSavedProject?.config?.uppercaseCueNames ?? false,
     songDurationSeconds: initialSavedProject?.config?.songDurationSeconds ?? defaultDemo.durationSeconds,
   }));
 
@@ -263,6 +267,9 @@ export function App() {
   const [audioFileName, setAudioFileName] = useState<string>('Solaris — Demo Track (Built-in)');
   const viewportRef = useRef(viewport);
   viewportRef.current = viewport;
+  // A page turn gliding during playback. Zooming or scrolling by hand cancels it.
+  const followAnimationRef = useRef<{ from: number; to: number; startMs: number } | null>(null);
+  const spaceTookOverRef = useRef(false);
   const isScrubbingRef = useRef(false);
   const scrubResumeRef = useRef(false);
   const waveformContainerRef = useRef<HTMLDivElement | null>(null);
@@ -510,17 +517,28 @@ export function App() {
     new Set(markers.filter((m) => m.timestampSeconds >= start - 1e-6 && m.timestampSeconds < end - 1e-6).map((m) => m.id));
 
   // Zoom & Pan helpers
-  const handleZoom = useCallback(
-    (targetZoom: number, anchorSeconds: number = currentPlayhead()) => {
-      setViewport(
-        computeZoomedViewport(config.songDurationSeconds, targetZoom, anchorSeconds)
-      );
+  // Zoom from the viewport React holds now (never a copy from the last render, which lost
+  // steps when several came in one frame) and stop any page turn that is still gliding.
+  const zoomBy = useCallback(
+    (multiplier: number | ((zoom: number) => number), anchorSeconds?: number, anchorRatio?: number) => {
+      followAnimationRef.current = null;
+      const anchor = anchorSeconds ?? currentPlayhead();
+      setViewport((prev) => {
+        const target = typeof multiplier === 'function' ? multiplier(prev.zoomFactor) : prev.zoomFactor * multiplier;
+        return zoomViewportAround(prev, config.songDurationSeconds, target, anchor, anchorRatio);
+      });
     },
     [config.songDurationSeconds, currentPlayhead]
   );
 
+  const handleZoom = useCallback(
+    (targetZoom: number, anchorSeconds?: number) => zoomBy(() => targetZoom, anchorSeconds),
+    [zoomBy]
+  );
+
   const handlePan = useCallback(
     (deltaSeconds: number) => {
+      followAnimationRef.current = null;
       setViewport((prev) => panViewport(prev, deltaSeconds, config.songDurationSeconds));
     },
     [config.songDurationSeconds]
@@ -640,12 +658,14 @@ export function App() {
       const mod = e.ctrlKey || e.metaKey;
       const modShortcut = mod && !e.altKey && ['a', 'z', 'y'].includes(e.key.toLowerCase());
       if (showHome || !editorOpen || projectBusy || !projectReady || (mod && !modShortcut) || e.altKey) return;
-      // The section menu on the timeline is a popover: Space still plays (and closes it) instead of pressing its first name.
-      const popover = document.querySelector('dialog[open], [role="dialog"], [role="alertdialog"], [role="menu"]');
+      // A modal (the shortcut list, the analysis overlay) keeps every key.
+      if (document.querySelector('dialog[open], [aria-modal="true"]')) return;
+      // A small popover keeps the keys only while focus is in it. The section menu on the
+      // timeline is the exception: Space still plays (and closes it) instead of pressing its first name.
+      const popover = (e.target as HTMLElement | null)?.closest?.('[role="dialog"], [role="alertdialog"], [role="menu"]');
       if (popover && !(e.code === 'Space' && popover.classList.contains('section-menu'))) return;
       const control = e.target as HTMLInputElement | null;
-      if (modShortcut && !e.repeat && !control?.isContentEditable &&
-          !control?.closest?.('textarea, select, input:not([type=range]):not([type=radio]):not([type=checkbox])')) {
+      if (modShortcut && !e.repeat && !isTextEntryTarget(control)) {
         e.preventDefault();
         if (e.key.toLowerCase() === 'a') setSelectedMarkerIds(new Set(markers.map(m => m.id)));
         else {
@@ -666,7 +686,7 @@ export function App() {
 
       const target = e.target as HTMLElement | null;
       // Keys that a focused control handles itself (a cue flag nudges with arrows, a slider moves).
-      const ownsArrows = !!target?.closest?.('.marker-pin-flag, [role="slider"], [role="scrollbar"], [role="radiogroup"], [role="menu"]');
+      const ownsArrows = !!target?.closest?.('.marker-pin-flag, [role="slider"], [role="scrollbar"], [role="radiogroup"], [role="menu"], select, input[type=range], input[type=radio]');
       const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
       const beatJump = (direction: 1 | -1, bar: boolean) => {
         const now = currentPlayhead();
@@ -680,6 +700,8 @@ export function App() {
 
       if (e.code === 'Space') {
         e.preventDefault();
+        // A focused button or checkbox would also be pressed on key up; that is cancelled below.
+        spaceTookOverRef.current = true;
         handleTogglePlay();
       } else if (key === 'm') {
         e.preventDefault();
@@ -702,13 +724,13 @@ export function App() {
       } else if ((key === 'ArrowLeft' || key === 'ArrowRight') && !ownsArrows) {
         e.preventDefault();
         beatJump(key === 'ArrowRight' ? 1 : -1, e.shiftKey);
-      } else if (key === '+' || key === '=') {
+      } else if (key === '+' || key === '=' || e.code === 'NumpadAdd') {
         e.preventDefault();
-        handleZoom(viewportRef.current.zoomFactor * 1.5);
-      } else if (key === '-') {
+        zoomBy(1.5);
+      } else if (key === '-' || e.code === 'NumpadSubtract') {
         e.preventDefault();
-        handleZoom(viewportRef.current.zoomFactor / 1.5);
-      } else if (key === '0') {
+        zoomBy(1 / 1.5);
+      } else if (key === '0' || e.code === 'Numpad0') {
         e.preventDefault();
         handleZoom(1, 0);
       } else if ((key === 'Delete' || key === 'Backspace') && selectedMarkerIds.size > 0) {
@@ -729,12 +751,24 @@ export function App() {
     return () => window.removeEventListener('keydown', handleGlobalKeyDown);
   });
 
+  // Space played or paused on key down; stop the focused button or checkbox from also
+  // being pressed when the key comes up.
+  useEffect(() => {
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (e.code !== 'Space' || !spaceTookOverRef.current) return;
+      spaceTookOverRef.current = false;
+      e.preventDefault();
+    };
+    window.addEventListener('keyup', onKeyUp, true);
+    return () => window.removeEventListener('keyup', onKeyUp, true);
+  }, []);
+
   // Non-passive wheel listener on waveform container for Ctrl/Alt+Wheel zoom and Shift+Wheel pan.
   // Wheel events can arrive several times per frame, so they are summed and applied once per frame.
+  // Listened on the window and matched to the timeline's current element, so a timeline that
+  // re-mounts (project switch, layout change) never keeps a listener on a node that is gone.
   useEffect(() => {
-    const container = waveformContainerRef.current;
-    if (!container) return;
-    let pending: { zoom: number; anchorRatio: number; panRatio: number } | null = null;
+    let pending: { zoom: number; anchorRatio: number; anchorTime: number; panRatio: number } | null = null;
     let rafId = 0;
 
     const flush = () => {
@@ -742,27 +776,31 @@ export function App() {
       const step = pending;
       pending = null;
       if (!step) return;
-      const current = viewportRef.current;
-      if (step.zoom !== 1) {
-        const anchorTime = viewportRatioToTime(step.anchorRatio, current, config.songDurationSeconds);
-        handleZoom(current.zoomFactor * step.zoom, anchorTime);
-      }
-      if (step.panRatio !== 0) handlePan(step.panRatio * current.visibleDurationSeconds);
+      // The time under the pointer stays under the pointer.
+      if (step.zoom !== 1) zoomBy(step.zoom, step.anchorTime, step.anchorRatio);
+      if (step.panRatio !== 0) handlePan(step.panRatio * viewportRef.current.visibleDurationSeconds);
     };
     const queue = () => {
       if (!rafId) rafId = requestAnimationFrame(flush);
     };
 
     const handleWheel = (e: WheelEvent) => {
+      const container = waveformContainerRef.current;
+      if (!container || !(e.target instanceof Node) || !container.contains(e.target)) return;
       const current = viewportRef.current;
       if (e.ctrlKey || e.metaKey || e.altKey) {
         const zoomDelta = e.deltaY !== 0 ? e.deltaY : e.deltaX;
         if (zoomDelta === 0) return;
         e.preventDefault();
         const rect = container.getBoundingClientRect();
-        pending ??= { zoom: 1, anchorRatio: 0, panRatio: 0 };
-        pending.anchorRatio = (e.clientX - rect.left) / Math.max(1, rect.width);
-        pending.zoom *= zoomDelta < 0 ? 1.25 : 1 / 1.25;
+        const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / Math.max(1, rect.width)));
+        if (!pending || pending.zoom === 1) {
+          // Fix the time under the pointer once per frame, from the view on screen.
+          pending ??= { zoom: 1, anchorRatio: ratio, anchorTime: 0, panRatio: 0 };
+          pending.anchorRatio = ratio;
+          pending.anchorTime = viewportRatioToTime(ratio, current, config.songDurationSeconds);
+        }
+        pending.zoom *= wheelZoomMultiplier(zoomDelta, e.deltaMode);
         queue();
       } else if (
         current.zoomFactor > 1 &&
@@ -771,19 +809,18 @@ export function App() {
         const rawDelta = Math.abs(e.deltaX) > 0 ? e.deltaX : e.deltaY;
         if (rawDelta === 0) return;
         e.preventDefault();
-        pending ??= { zoom: 1, anchorRatio: 0, panRatio: 0 };
-        pending.panRatio += rawDelta / 320;
+        pending ??= { zoom: 1, anchorRatio: 0, anchorTime: 0, panRatio: 0 };
+        pending.panRatio += (rawDelta * (e.deltaMode === 1 ? 33 : 1)) / 320;
         queue();
       }
     };
 
-    container.addEventListener('wheel', handleWheel, { passive: false });
+    window.addEventListener('wheel', handleWheel, { passive: false });
     return () => {
-      container.removeEventListener('wheel', handleWheel);
+      window.removeEventListener('wheel', handleWheel);
       if (rafId) cancelAnimationFrame(rafId);
     };
-    // The timeline mounts only once a project is open, so re-attach when the editor appears.
-  }, [config.songDurationSeconds, handleZoom, handlePan, editorOpen, showHome]);
+  }, [config.songDurationSeconds, zoomBy, handlePan]);
 
   // Keep the engine in step with isPlaying for callers that only flip the state
   // (Return button, loading audio or a project).
@@ -828,7 +865,6 @@ export function App() {
 
   // One animation-frame loop publishes the audio position to the playhead store and turns
   // the page of a zoomed timeline when the playhead reaches its edge.
-  const followAnimationRef = useRef<{ from: number; to: number; startMs: number } | null>(null);
   useEffect(() => {
     if (!isPlaying && !countInState?.active) return;
     let rafId = 0;
@@ -850,7 +886,10 @@ export function App() {
         const t = frameGap > 28 ? 1 : Math.min(1, (now - follow.startMs) / 240);
         const eased = 1 - Math.pow(1 - t, 3);
         const startSeconds = follow.from + (follow.to - follow.from) * eased;
-        setViewport((prev) => ({ ...prev, startSeconds }));
+        setViewport((prev) => ({
+          ...prev,
+          startSeconds: Math.max(0, Math.min(Math.max(0, config.songDurationSeconds - prev.visibleDurationSeconds), startSeconds)),
+        }));
         if (t >= 1) followAnimationRef.current = null;
       } else if (isPlaying && !isScrubbingRef.current && !dragPointerRef.current) {
         const next = followPlayheadViewport(viewportRef.current, previous, position, config.songDurationSeconds);
@@ -1242,13 +1281,18 @@ export function App() {
         prev = prev.map((m) => {
           if (!isSectionCue(m)) return m;
           const cue = sectionCues.find((c) => Math.abs(m.timestampSeconds - c.timestampSeconds) < 0.1);
-          const label = cue?.suggestedLabel.replace(/ \(suggested\)$/, '');
+          const fromAnalysis = cue?.suggestedLabel.replace(/ \(suggested\)$/, '');
           const timestampSeconds = cue?.openingKick ? cue.timestampSeconds : m.timestampSeconds;
-          return label && (label !== m.label || timestampSeconds !== m.timestampSeconds) ? { ...m, label, timestampSeconds } : m;
+          if (!fromAnalysis) return m;
+          // A name the user typed stays; only the remembered analysis name follows.
+          const renamedByUser = m.analysisLabel !== undefined && m.label !== m.analysisLabel;
+          const label = renamedByUser ? m.label : fromAnalysis;
+          return label !== m.label || timestampSeconds !== m.timestampSeconds || m.analysisLabel !== fromAnalysis
+            ? { ...m, label, timestampSeconds, analysisLabel: fromAnalysis } : m;
         });
         const fresh = pendingSections
           .filter((c) => !prev.some(m => Math.abs(m.timestampSeconds - c.timestampSeconds) < 0.1 || (isSectionCue(m) && m.label === c.suggestedLabel.replace(/ \(suggested\)$/, '') && Math.abs(m.timestampSeconds - c.timestampSeconds) < 0.35)))
-          .map((c) => promoteCandidateToMarker(c, c.suggestedLabel.replace(/ \(suggested\)$/, '')));
+          .map((c) => promoteCandidateToMarker(c));
         return fresh.length ? [...prev, ...fresh].sort((x, y) => x.timestampSeconds - y.timestampSeconds) : prev;
       });
     }
@@ -2196,6 +2240,7 @@ export function App() {
           markers={markers}
           masterDetail={masterDetail}
           onRenameMarker={handleRenameMarker}
+          onDeleteMarker={deleteMarker}
           onSelectMarker={setFocusedMarkerId}
           cueColor={cueColor}
           onRenameStem={(id, name) => setStems((prev) => prev.map((s) => (s.id === id ? { ...s, name } : s)))}
@@ -2251,6 +2296,7 @@ export function App() {
           {/* TAB 1: MARKER & CUE EDITOR */}
           {activeTab === 'markers' && (
             <MarkersTab
+              playing={isPlaying}
               sections={songSections}
               addManualMarkerAtPlayhead={addManualMarkerAtPlayhead}
               bulkCustomDelay={bulkCustomDelay}

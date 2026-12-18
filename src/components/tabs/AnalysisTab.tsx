@@ -3,10 +3,11 @@ import { momentLoop, sourceFor } from '../../core/playback/momentLoop';
 import { Fragment, useEffect, useRef, useState, type MutableRefObject, type Dispatch, type SetStateAction } from 'react';
 import { CheckCircle2, FileText, Pencil, Repeat2, Square, Sparkles, Trash2, X } from 'lucide-react';
 import { ChartEditor } from '../chart/ChartEditor';
+import { ContextMenu, type ContextMenuState } from '../common/ContextMenu';
 import { Marker } from '../../types/cueforge';
 import { sectionAt, sectionColor, type SongSection } from '../../core/sectionColors';
 import { AudioStem } from '../../core/stemManager';
-import { promoteCandidateToMarker, TransientCandidate } from '../../core/multiBandAnalysis';
+import { cueNameFromSuggestion, promoteCandidateToMarker, TransientCandidate } from '../../core/multiBandAnalysis';
 import { TimeSignature } from '../../core/metronome';
 import type { ActiveTab } from '../activeTab';
 import { MODEL_ATTRIBUTION } from '../../core/ml/musicAnalysis';
@@ -69,6 +70,7 @@ export function AnalysisTab({
   const stopAudio = useRef<(() => void) | null>(null);
   const [loop, setLoop] = useState<{ id:string; solo:boolean } | null>(null);
   const [audioError,setAudioError] = useState(false);
+  const [momentMenu, setMomentMenu] = useState<ContextMenuState | null>(null);
   function stop() {
     stopAudio.current?.();
     stopAudio.current = null;
@@ -210,7 +212,7 @@ export function AnalysisTab({
           <div className="desk-scroll">
             {!shown.length && <p>{selected ? 'No pending suggestions here.' : 'No suggestions waiting.'}</p>}
             {shown.map((c,index) => {
-              const label = c.suggestedLabel.replace(/ \(suggested\)$/, '');
+              const label = cueNameFromSuggestion(c.suggestedLabel, c.suggestedCategory !== 'Structure');
               const section = sectionAt(form,c.timestampSeconds);
               const group = !selected && form.length > 0 && (!index || sectionAt(form,shown[index-1].timestampSeconds)!==section);
               const source = sourceFor(c,stems);
@@ -222,7 +224,22 @@ export function AnalysisTab({
                 {section?.label ?? 'Between sections'}
                 {section && <time>{stamp(section.start).slice(0,-4)} - {stamp(section.end).slice(0,-4)}</time>}
               </div>}
-              <div className="desk-moment" data-playing={active}>
+              {/* The whole row jumps to the moment; its own buttons keep their action. The time button stays the keyboard route. */}
+              <div className="desk-moment" data-playing={active} title="Jump to moment"
+                onClick={(e)=>{
+                  if ((e.target as HTMLElement).closest('button, a, input, select, textarea, label')) return;
+                  if (window.getSelection()?.toString()) return;
+                  stop(); seekPlayheadTo(c.timestampSeconds,true);
+                }}
+                onContextMenu={(e)=>{
+                  e.preventDefault();
+                  setMomentMenu({ x:e.clientX, y:e.clientY, title:label, items:[
+                    { label:'Jump here', onSelect:()=>{ stop(); seekPlayheadTo(c.timestampSeconds,true); } },
+                    { label:active ? 'Stop loop' : 'Loop preview', disabled:!mixTracks || !previewContext || isAnalyzingStems, onSelect:()=>active ? stop() : listen(c,buffer) },
+                    { label:'Accept as cue', disabled:isAnalyzingStems, onSelect:()=>accept([c]) },
+                    { label:'Dismiss', danger:true, disabled:isAnalyzingStems, onSelect:()=>removeCandidates(new Set([c.id]),'dismissed') },
+                  ]});
+                }}>
                 <button className="desk-seek" title="Jump to moment" onClick={()=>{stop(); seekPlayheadTo(c.timestampSeconds,true);}}>
                   <time>{stamp(c.timestampSeconds)}</time>
                 </button>
@@ -252,6 +269,7 @@ export function AnalysisTab({
           </div>
         </section>
       </div>
+      {momentMenu && <ContextMenu menu={momentMenu} onClose={()=>setMomentMenu(null)} />}
     </section>
   );
 }

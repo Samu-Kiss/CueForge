@@ -345,7 +345,11 @@ describe('Interactive Timeline UX: Zoom/Pan, Marker Dragging, Snap-to-Beat-Grid 
   it('filters global keyboard shortcut targets and key-repeat events so typing, holding keys, or activating buttons is not hijacked', () => {
     expect(shouldIgnoreGlobalShortcut({ tagName: 'INPUT' }, 'Space')).toBe(true);
     expect(shouldIgnoreGlobalShortcut({ tagName: 'TEXTAREA' }, 'KeyM')).toBe(true);
-    expect(shouldIgnoreGlobalShortcut({ tagName: 'SELECT' }, 'Space')).toBe(true);
+    // Controls that take no typing keep the shortcuts working after a click.
+    expect(shouldIgnoreGlobalShortcut({ tagName: 'SELECT' }, 'Space')).toBe(false);
+    expect(shouldIgnoreGlobalShortcut({ tagName: 'INPUT', type: 'checkbox' }, 'Space')).toBe(false);
+    expect(shouldIgnoreGlobalShortcut({ tagName: 'INPUT', type: 'range' }, 'KeyM')).toBe(false);
+    expect(shouldIgnoreGlobalShortcut({ tagName: 'INPUT', type: 'number' }, 'Minus')).toBe(true);
     expect(shouldIgnoreGlobalShortcut({ tagName: 'DIV', isContentEditable: true }, 'KeyM')).toBe(true);
     expect(shouldIgnoreGlobalShortcut({ tagName: 'BUTTON' }, 'Space')).toBe(false);
     expect(shouldIgnoreGlobalShortcut({ tagName: 'BUTTON' }, 'KeyM')).toBe(false);
@@ -355,6 +359,9 @@ describe('Interactive Timeline UX: Zoom/Pan, Marker Dragging, Snap-to-Beat-Grid 
     // Key-repeat events (e.g., holding down Space or M) must be ignored
     expect(shouldIgnoreGlobalShortcut({ tagName: 'DIV' }, 'Space', true)).toBe(true);
     expect(shouldIgnoreGlobalShortcut(null, 'KeyM', true)).toBe(true);
+    // ...but holding an arrow keeps stepping by beats and holding +/- keeps zooming.
+    expect(shouldIgnoreGlobalShortcut(null, 'ArrowRight', true)).toBe(false);
+    expect(shouldIgnoreGlobalShortcut(null, 'NumpadAdd', true)).toBe(false);
 
     // Nested child elements inside a button or input are detected via closest()
     const nestedInButton = {

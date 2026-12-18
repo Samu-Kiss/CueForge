@@ -2,6 +2,7 @@ import { useEffect, type Dispatch, type SetStateAction } from 'react';
 import { Check } from 'lucide-react';
 import { ActiveTab } from '../activeTab';
 import { WORKFLOW_STEPS, WorkflowStepId, stepForTab } from './workflowSteps';
+import { isTextEntryTarget } from '../../core/timelineNavigation';
 
 export type StepState = 'done' | 'current' | 'todo' | 'attention';
 
@@ -17,11 +18,6 @@ export interface StepBarProps {
   summaries: Record<WorkflowStepId, StepSummary>;
 }
 
-function isTypingTarget(target: EventTarget | null): boolean {
-  const el = target as HTMLElement | null;
-  if (!el) return false;
-  return el.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName);
-}
 
 /** The four-step workflow (Import, Analyze, Review & edit, Export). Keys 1 to 4 switch steps. */
 export function StepBar({ activeTab, setActiveTab, summaries }: StepBarProps) {
@@ -29,7 +25,7 @@ export function StepBar({ activeTab, setActiveTab, summaries }: StepBarProps) {
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.ctrlKey || e.metaKey || e.altKey || e.repeat || isTypingTarget(e.target)) return;
+      if (e.ctrlKey || e.metaKey || e.altKey || e.repeat || isTextEntryTarget(e.target as HTMLInputElement | null)) return;
       if (document.querySelector('dialog[open], [aria-modal="true"]')) return;
       const step = WORKFLOW_STEPS.find((s) => String(s.number) === e.key);
       if (!step) return;

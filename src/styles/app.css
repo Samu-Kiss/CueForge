@@ -984,6 +984,9 @@ table.cue-table input:focus, table.cue-table select:focus { border-color: var(--
 
 table.cue-table tbody tr { cursor: default; }
 table.cue-table tbody tr.row-focused { background: var(--accent-soft); box-shadow: inset 3px 0 0 var(--accent-ma3); }
+/* The cue running at the playhead while the song plays. */
+table.cue-table tbody tr[data-live='true'] { background: rgba(74, 222, 128, 0.12); box-shadow: inset 4px 0 0 #4ade80; }
+table.cue-table tbody tr[data-live='true'] .cue-id { color: #86efac; }
 
 /* Export step: a summary with one main action, settings beside it, details folded away. */
 .export-layout { display: flex; gap: 16px; align-items: flex-start; flex-wrap: wrap; }

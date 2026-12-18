@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Check, X } from 'lucide-react';
-import type { TransientCandidate } from '../../core/multiBandAnalysis';
+import { cueNameFromSuggestion, type TransientCandidate } from '../../core/multiBandAnalysis';
 import { TimelineViewport, timeToViewportPercent } from '../../core/timelineNavigation';
 
 export type { SongSection as TimelineSection } from '../../core/sectionColors';
@@ -146,7 +146,7 @@ export function SuggestionLayer({ sections, suggestions, viewport, onConfirm, on
       {suggestions.map((c) => {
         const pct = timeToViewportPercent(c.timestampSeconds, viewport);
         if (pct === null) return null;
-        const label = c.suggestedLabel.replace(/ \(suggested\)$/, '');
+        const label = cueNameFromSuggestion(c.suggestedLabel, c.suggestedCategory !== 'Structure');
         return (
           <div key={c.id} className="ghost-pin" style={{ left: `${pct}%` }} onClick={(e) => e.stopPropagation()}>
             <div className="ghost-pin-flag" title={c.explanation ?? label}>

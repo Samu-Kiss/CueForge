@@ -122,7 +122,7 @@ describe('Mark and export flow', () => {
     expect(screen.getAllByDisplayValue(`Structure Cue ${before.markers + 1}`).length).toBeGreaterThan(0);
   });
 
-  it('renames a cue from its timeline flag and changes its type in the list', async () => {
+  it('renames a cue in place on its timeline flag without leaving the current step', async () => {
     const user = userEvent.setup();
     await renderApp();
     await user.click(screen.getByRole('tab', { name: /^Export/ }));
@@ -130,12 +130,45 @@ describe('Mark and export flow', () => {
     const flag = document.querySelector<HTMLElement>('.marker-pin-flag')!;
     fireEvent.doubleClick(flag);
 
-    const name = screen.getByRole('textbox', { name: 'Name of cue 1' });
+    const name = within(flag).getByRole('textbox');
     await waitFor(() => expect(name).toHaveFocus());
     await user.clear(name);
-    await user.type(name, 'House lights out');
-    expect(name).toHaveValue('House lights out');
+    await user.type(name, 'Kick Pulse{Enter}');
 
+    expect(screen.getByRole('tab', { name: /^Export/ })).toHaveAttribute('aria-selected', 'true');
+    expect(within(flag).queryByRole('textbox')).toBeNull();
+    expect(flag).toHaveTextContent('Kick Pulse');
+
+    // Escape leaves the name as it was.
+    fireEvent.doubleClick(flag);
+    const again = within(flag).getByRole('textbox');
+    await user.clear(again);
+    await user.type(again, 'Nope{Escape}');
+    expect(flag).toHaveTextContent('Kick Pulse');
+  });
+
+  it('opens a right-click menu on a cue flag to rename, jump or delete it', async () => {
+    const user = userEvent.setup();
+    await renderApp();
+    const before = invariantCounts();
+    const flag = document.querySelector<HTMLElement>('.marker-pin-flag')!;
+
+    fireEvent.contextMenu(flag, { clientX: 200, clientY: 200 });
+    const menu = screen.getByRole('menu');
+    expect(within(menu).getByRole('menuitem', { name: /Restore analysis name/ })).toBeDisabled();
+    await user.click(within(menu).getByRole('menuitem', { name: /Rename/ }));
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(within(flag).getByRole('textbox')).toBeInTheDocument();
+    await user.keyboard('{Escape}');
+
+    fireEvent.contextMenu(flag, { clientX: 200, clientY: 200 });
+    await user.click(within(screen.getByRole('menu')).getByRole('menuitem', { name: /Delete/ }));
+    expect(invariantCounts().markers).toBe(before.markers - 1);
+  });
+
+  it('changes a cue type in the list', async () => {
+    const user = userEvent.setup();
+    await renderApp();
     await user.selectOptions(screen.getByRole('combobox', { name: 'Type of cue 1' }), 'Hit');
     expect(screen.getByRole('combobox', { name: 'Type of cue 1' })).toHaveValue('Hit');
   });
@@ -194,6 +227,37 @@ describe('Mark and export flow', () => {
     expect(timecode).toContain(newLabel);
     // The downloaded macro is exactly what the preview shows.
     expect(document.querySelector('pre.code-preview')!.textContent).toBe(macro);
+  });
+
+  it('exports cue names in capitals when that option is on, keeping the typed names', async () => {
+    const user = userEvent.setup();
+    await renderApp();
+    const { markers } = invariantCounts();
+    const typed = `Structure Cue ${markers + 1}`;
+    await user.click(screen.getByRole('button', { name: 'Add cue' }));
+    await user.click(screen.getByRole('tab', { name: /^Export/ }));
+    await user.click(screen.getByRole('checkbox', { name: /Cue names in CAPITALS/ }));
+    if (!screen.queryByRole('button', { name: 'Macro XML' })) await user.click(screen.getByRole('checkbox', { name: /Debug tools/ }));
+    await user.click(screen.getByRole('button', { name: 'Macro XML' }));
+    const macro = await blobText(downloads[0].blob);
+    expect(macro).toContain(typed.toUpperCase());
+    expect(macro).not.toContain(typed);
+    await user.click(screen.getByRole('tab', { name: /^Review & edit/ }));
+    expect(screen.getAllByDisplayValue(typed).length).toBeGreaterThan(0);
+  });
+
+  it('keeps shortcuts working after clicking a checkbox, and Space does not toggle it', async () => {
+    const user = userEvent.setup();
+    await renderApp();
+    const before = invariantCounts();
+    const box = screen.getAllByRole('checkbox', { name: /Select marker/ })[0];
+    await user.click(box);
+    expect(box).toBeChecked();
+    expect(box).toHaveFocus();
+    await user.keyboard('m');
+    expect(invariantCounts().markers).toBe(before.markers + 1);
+    await user.keyboard(' ');
+    expect(box).toBeChecked();
   });
 
   it('exports a grandMA3 USB ZIP containing the new marker', async () => {

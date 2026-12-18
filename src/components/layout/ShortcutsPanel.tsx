@@ -14,6 +14,7 @@ const GROUPS: { title: string; keys: [string, string][] }[] = [
     ['0', 'Fit the whole song'],
     ['Alt or Ctrl + wheel', 'Zoom at the pointer'],
     ['Shift + wheel', 'Scroll'],
+    ['Hold the middle button and drag', 'Scroll (hand)'],
     ['Drag a section edge', 'Move where the section starts (arrow keys when focused)'],
     ['S', 'Snap playhead and cues on / off'],
     ['Alt + click or drag', 'Move the playhead freely'],
@@ -21,7 +22,8 @@ const GROUPS: { title: string; keys: [string, string][] }[] = [
   ] },
   { title: 'Cues', keys: [
     ['M', 'Add a cue at the playhead'],
-    ['F2 or double-click', 'Rename the cue'],
+    ['F2 or double-click', 'Rename the cue in place'],
+    ['Right-click a cue', 'Rename, restore the analysis name, jump, delete'],
     ['← / → on a flag', 'Nudge the cue'],
     ['Alt while dragging', 'Move without snapping'],
     ['Shift / Ctrl + click a flag', 'Add the cue to the selection'],

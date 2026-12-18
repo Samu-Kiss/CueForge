@@ -144,6 +144,11 @@ export function sanitizeMarker(raw: unknown, fallbackIndex: number): Marker {
       ? raw.comment
       : undefined;
 
+  const analysisLabel =
+    typeof raw.analysisLabel === 'string' && raw.analysisLabel.trim().length > 0
+      ? raw.analysisLabel.trim()
+      : undefined;
+
   const marker: Marker = {
     id,
     label,
@@ -167,6 +172,9 @@ export function sanitizeMarker(raw: unknown, fallbackIndex: number): Marker {
   }
   if (comment !== undefined) {
     marker.comment = comment;
+  }
+  if (analysisLabel !== undefined) {
+    marker.analysisLabel = analysisLabel;
   }
 
   return marker;
@@ -283,6 +291,8 @@ export function sanitizeExportConfiguration(raw: unknown): ExportConfiguration {
       ? raw.allowOverwriteExistingObjects
       : false;
 
+  const uppercaseCueNames = raw.uppercaseCueNames === true;
+
   const ma3DataPoolName =
     typeof raw.ma3DataPoolName === 'string' && raw.ma3DataPoolName.trim()
       ? raw.ma3DataPoolName.trim()
@@ -310,6 +320,7 @@ export function sanitizeExportConfiguration(raw: unknown): ExportConfiguration {
     allowOverwriteExistingObjects,
     songDurationSeconds,
     ...(ma3DataPoolName ? { ma3DataPoolName } : {}),
+    ...(uppercaseCueNames ? { uppercaseCueNames } : {}),
   };
 
   if (globalEventFadeOverrideSeconds !== undefined) {

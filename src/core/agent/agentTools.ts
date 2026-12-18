@@ -650,6 +650,10 @@ export async function runAgentTool(host: AgentHost, tool: string, args: Args = {
       const latency = num(args, 'latencyMs'); if (latency !== undefined) patch.latencyCompensationMs = latency;
       const mode = str(args, 'executionMode');
       if (mode !== undefined) { if (mode !== 'Go+' && mode !== 'Goto(Status)') throw new AgentToolError('executionMode must be Goto(Status) or Go+'); patch.executionMode = mode; }
+      if (args.uppercaseCueNames !== undefined) {
+        if (typeof args.uppercaseCueNames !== 'boolean') throw new AgentToolError('uppercaseCueNames must be true or false');
+        patch.uppercaseCueNames = args.uppercaseCueNames;
+      }
       const start = str(args, 'timecodeStart');
       if (start !== undefined) {
         if (!/^\d{1,2}[:;.]\d{2}[:;.]\d{2}[:;.]\d{2}$/.test(start.trim())) throw new AgentToolError('timecodeStart must be HH:MM:SS:FF');
@@ -730,5 +734,6 @@ function exportSettings(c: ExportConfiguration) {
     timecodeStart: formatSecondsToSmpte(c.timecodeOffsetSeconds, c.frameRate),
     latencyMs: c.latencyCompensationMs,
     executionMode: c.executionMode,
+    uppercaseCueNames: c.uppercaseCueNames ?? false,
   };
 }

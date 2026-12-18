@@ -127,7 +127,8 @@ export function validateCompiledShow(show: CompiledShow): ExportValidationReport
     if (!trimmed) {
       allLabelsPreserved = false;
       labelErrors.push(`Marker #${i + 1} (${marker.id}) has an empty label.`);
-    } else if (cue?.name !== trimmed || ev?.cueDestinationName !== trimmed) {
+    } else if (cue?.name !== (config.uppercaseCueNames ? trimmed.toUpperCase() : trimmed) ||
+      ev?.cueDestinationName !== cue?.name) {
       allLabelsPreserved = false;
       labelErrors.push(
         `Marker "${trimmed}" label was not preserved on Cue ${cue?.cueNumber} ("${cue?.name}").`

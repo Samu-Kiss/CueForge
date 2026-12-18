@@ -180,6 +180,7 @@ body.is-resizing { cursor: row-resize; user-select: none; }
 /* The overlay spans every lane in column 2: scrubbing, sections, cues and playhead live here */
 .daw-overlay { grid-column: 2; position: relative; z-index: 2; min-width: 0; cursor: crosshair; overflow: hidden; }
 .daw-overlay.is-scrubbing { cursor: ew-resize; }
+.daw-overlay.is-hand-panning, .daw-overlay.is-hand-panning * { cursor: grabbing !important; }
 .daw-overlay .playhead-track { z-index: 25; }
 .daw-overlay .playhead-line { background: #ff4d55; width: 1.5px; box-shadow: 0 0 6px rgba(255, 77, 85, 0.5); }
 

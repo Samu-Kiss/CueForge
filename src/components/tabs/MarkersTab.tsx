@@ -1,6 +1,9 @@
 import { sectionAt, sectionColor, type SongSection } from '../../core/sectionColors';
 import { CATEGORY_COLORS } from '../categoryColors';
-import { useState, type CSSProperties, type Dispatch, SetStateAction } from 'react';
+import { useEffect, useRef, useState, type CSSProperties, type Dispatch, SetStateAction } from 'react';
+import { usePlayheadEffect } from '../playback/PlayheadContext';
+import { activeCueIdAt } from '../../core/activeCue';
+import { ContextMenu, type ContextMenuState } from '../common/ContextMenu';
 import { Play, Plus, Trash2 } from 'lucide-react';
 import { ExportConfiguration, Marker, MarkerCategory } from '../../types/cueforge';
 import { clampMarkerTime } from '../../core/timelineNavigation';
@@ -33,6 +36,8 @@ function CueSeconds({ value, label, onCommit }: {
 
 export interface MarkersTabProps {
   sections: SongSection[];
+  /** While the song plays the list follows the cue that is running. */
+  playing?: boolean;
   /** Highlight the same cue in the list and timeline. */
   focusedMarkerId?: string | null;
   onFocusMarker?: (markerId: string) => void;
@@ -64,8 +69,53 @@ export interface MarkersTabProps {
   updateMarker: (id: string, patch: Partial<Marker>) => void;
 }
 
-export function MarkersTab({ sections, addManualMarkerAtPlayhead, bulkCustomDelay, bulkCustomFade, compiledByMarkerId, config, deleteMarker, handleBulkCategory, handleBulkDelay, handleBulkDelete, handleBulkExportEnabled, handleBulkFade, handleBulkNudge, handleClearMarkerSelection, handleInvertMarkerSelection, handleSelectAllMarkers, handleSelectByCategory, markers, seekPlayheadTo, selectedMarkerIds, setBulkCustomDelay, setBulkCustomFade, setShowMarkerDetails, showMarkerDetails, sortedMarkers, toggleMarkerSelection, updateMarker, focusedMarkerId, onFocusMarker }: MarkersTabProps) {
+export function MarkersTab({ sections, addManualMarkerAtPlayhead, bulkCustomDelay, bulkCustomFade, compiledByMarkerId, config, deleteMarker, handleBulkCategory, handleBulkDelay, handleBulkDelete, handleBulkExportEnabled, handleBulkFade, handleBulkNudge, handleClearMarkerSelection, handleInvertMarkerSelection, handleSelectAllMarkers, handleSelectByCategory, markers, seekPlayheadTo, selectedMarkerIds, setBulkCustomDelay, setBulkCustomFade, setShowMarkerDetails, showMarkerDetails, sortedMarkers, toggleMarkerSelection, updateMarker, focusedMarkerId, onFocusMarker, playing = false }: MarkersTabProps) {
   const [tool, setTool] = useState('Fade');
+  // The cue that is running at the playhead: the last one that started at or before it.
+  const [liveId, setLiveId] = useState<string | null>(null);
+  usePlayheadEffect((seconds) => setLiveId(activeCueIdAt(sortedMarkers, seconds)));
+  const tableRef = useRef<HTMLDivElement>(null);
+  // A wheel, drag or touch on the list pauses the follow for a moment so it does not fight the user.
+  const manualScrollUntil = useRef(0);
+  useEffect(() => {
+    const wrapper = tableRef.current;
+    if (!playing || !liveId || !wrapper || Date.now() < manualScrollUntil.current) return;
+    // Do not move the list under someone typing in it.
+    if (wrapper.contains(document.activeElement) && document.activeElement?.matches('input:not([type=checkbox]), textarea, select')) return;
+    const row = wrapper.querySelector<HTMLElement>(`tr[data-marker-id="${CSS.escape(liveId)}"]`);
+    if (!row) return;
+    const head = wrapper.querySelector('thead')?.getBoundingClientRect().height ?? 0;
+    const view = wrapper.getBoundingClientRect();
+    const box = row.getBoundingClientRect();
+    if (box.top >= view.top + head && box.bottom <= view.bottom) return;
+    // Keep the running cue in the upper third so the next ones are visible.
+    const target = wrapper.scrollTop + (box.top - view.top) - head - (view.height - head) / 3;
+    const still = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    wrapper.scrollTo({ top: Math.max(0, target), behavior: still ? 'auto' : 'smooth' });
+  }, [liveId, playing]);
+  const pauseFollow = () => { manualScrollUntil.current = Date.now() + 2500; };
+  const [rowMenu, setRowMenu] = useState<ContextMenuState | null>(null);
+  const focusName = (id: string) => {
+    const input = tableRef.current?.querySelector<HTMLInputElement>(`[data-marker-name="${CSS.escape(id)}"]`);
+    input?.focus();
+    input?.select();
+  };
+  const openRowMenu = (marker: Marker, x: number, y: number, cueNumber?: number) => {
+    onFocusMarker?.(marker.id);
+    const restorable = !!marker.analysisLabel && marker.analysisLabel !== marker.label;
+    setRowMenu({
+      x, y,
+      title: `${cueNumber ? `Q${cueNumber} · ` : ''}${marker.label}`,
+      items: [
+        { label: 'Rename', hint: 'F2', onSelect: () => focusName(marker.id) },
+        { label: restorable ? `Restore analysis name “${marker.analysisLabel}”` : 'Restore analysis name', disabled: !restorable,
+          onSelect: () => updateMarker(marker.id, { label: marker.analysisLabel! }) },
+        { label: 'Jump here', onSelect: () => seekPlayheadTo(marker.timestampSeconds, true) },
+        { label: marker.exportEnabled ? 'Leave out of export' : 'Include in export', onSelect: () => updateMarker(marker.id, { exportEnabled: !marker.exportEnabled }) },
+        { label: 'Delete', danger: true, onSelect: () => deleteMarker(marker.id) },
+      ],
+    });
+  };
   return (
                 <div>
                   {/* Bulk Action Bar (Rendered when markers are selected) */}
@@ -280,6 +330,10 @@ export function MarkersTab({ sections, addManualMarkerAtPlayhead, bulkCustomDela
                     <button type="button" className="detail-toggle" aria-pressed={showMarkerDetails} onClick={() => setShowMarkerDetails((value) => !value)}>{showMarkerDetails ? "Hide technical columns" : "Show technical columns"}</button>
                   </div>
                   <div
+                    ref={tableRef}
+                    onWheel={pauseFollow}
+                    onTouchMove={pauseFollow}
+                    onPointerDown={(e) => { if (e.target === e.currentTarget) pauseFollow(); }}
                     tabIndex={0}
                     role="region"
                     aria-labelledby="marker-editor-table-caption"
@@ -324,11 +378,27 @@ export function MarkersTab({ sections, addManualMarkerAtPlayhead, bulkCustomDela
                           return (
                             <tr
                               key={marker.id}
+                              data-marker-id={marker.id}
+                              data-live={liveId === marker.id && playing ? 'true' : undefined}
                               style={{ '--cue-tint': tint, '--cue-type': CATEGORY_COLORS[marker.category] } as CSSProperties}
                               className={`${marker.exportEnabled ? '' : 'row-disabled'} ${selectedMarkerIds.has(marker.id) ? 'row-selected' : ''} ${focusedMarkerId === marker.id ? 'row-focused' : ''}`}
                               aria-current={focusedMarkerId === marker.id ? 'true' : undefined}
                               onClick={() => onFocusMarker?.(marker.id)}
                               onFocusCapture={() => onFocusMarker?.(marker.id)}
+                              onContextMenu={(e) => {
+                                // Text fields keep the browser's own menu (copy, paste).
+                                if ((e.target as HTMLElement).closest('input[type=text], input[type=number], textarea')) return;
+                                e.preventDefault();
+                                openRowMenu(marker, e.clientX, e.clientY, compiled?.cueNumber);
+                              }}
+                              onKeyDown={(e) => {
+                                if (e.key === 'F2') { e.preventDefault(); focusName(marker.id); }
+                                else if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) {
+                                  e.preventDefault();
+                                  const box = e.currentTarget.getBoundingClientRect();
+                                  openRowMenu(marker, box.left + 40, box.bottom, compiled?.cueNumber);
+                                }
+                              }}
                             >
                               <td data-field="Select" style={{ textAlign: 'center' }}>
                                 <input
@@ -360,11 +430,23 @@ export function MarkersTab({ sections, addManualMarkerAtPlayhead, bulkCustomDela
                                   aria-label={`Name of ${compiled ? `cue ${compiled.cueNumber}` : 'marker'}`}
                                   data-marker-name={marker.id}
                                   value={marker.label}
+                                  placeholder={marker.analysisLabel}
                                   onChange={(e) =>
                                     updateMarker(marker.id, { label: e.target.value })
                                   }
+                                  onBlur={(e) => {
+                                    // An empty name gives back the one the analysis chose.
+                                    if (!e.currentTarget.value.trim() && marker.analysisLabel) updateMarker(marker.id, { label: marker.analysisLabel });
+                                  }}
                                   style={{ minWidth: '170px' }}
                                 />
+                                {marker.analysisLabel && marker.label.trim() && marker.analysisLabel !== marker.label && (
+                                  <div className="cue-analysis-name">
+                                    <span title="Name from the analysis">Analysis: {marker.analysisLabel}</span>
+                                    <button type="button" onClick={() => updateMarker(marker.id, { label: marker.analysisLabel! })}
+                                      aria-label={`Restore the analysis name ${marker.analysisLabel}`}>Restore</button>
+                                  </div>
+                                )}
                               </td>
                               <td data-field="Type">
                                 <select
@@ -475,6 +557,7 @@ export function MarkersTab({ sections, addManualMarkerAtPlayhead, bulkCustomDela
                       </tbody>
                     </table>
                   </div>
+                  {rowMenu && <ContextMenu menu={rowMenu} onClose={() => setRowMenu(null)} />}
                 </div>
   );
 }

@@ -152,14 +152,26 @@ export function detectBandTransients(
  * Promotes a TransientCandidate from the review shelf into a confirmed Marker.
  * Strictly guarantees the invariant: 1 Confirmed Marker = 1 grandMA3 Cue = 1 Timecode Event.
  */
+/**
+ * A suggestion's name as a cue name, in the "what plays + what it does" style used on the
+ * console (e.g. "Kick Hit", "Drums In · Crash"): no "(suggested)" tag, words capitalised.
+ */
+export function cueNameFromSuggestion(suggestedLabel: string, capitalise = true): string {
+  const name = suggestedLabel.replace(/\s*\(suggested\)\s*$/i, '').trim();
+  return capitalise ? name.replace(/(^|[\s+/(])([a-zà-ÿ])/g, (_, lead: string, letter: string) => lead + letter.toUpperCase()) : name;
+}
+
 export function promoteCandidateToMarker(
   candidate: TransientCandidate,
   customLabel?: string,
   customCategory?: MarkerCategory
 ): Marker {
+  // Section names stay as the analysis wrote them: the timeline's sections are read back from them.
+  const analysisLabel = cueNameFromSuggestion(candidate.suggestedLabel, candidate.suggestedCategory !== 'Structure') || candidate.suggestedLabel;
   return {
     id: `m-cand-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-    label: customLabel?.trim() || candidate.suggestedLabel,
+    label: customLabel?.trim() || analysisLabel,
+    analysisLabel,
     timestampSeconds: candidate.timestampSeconds,
     category: customCategory || candidate.suggestedCategory,
     origin: 'analysis',
