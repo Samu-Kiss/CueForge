@@ -322,6 +322,29 @@ describe('Mark and export flow', () => {
     expect(document.querySelector('tr[data-live]')).not.toBeNull();
   });
 
+  it('copies a cue with Ctrl+C and pastes it at the playhead with Ctrl+V, undoable, without touching text copy in fields', async () => {
+    const user = userEvent.setup();
+    await renderApp();
+    const before = invariantCounts();
+    const flag = document.querySelector<HTMLElement>('.marker-pin-flag')!;
+    const name = flag.textContent!.replace(/^Q\d+: /, '');
+    fireEvent.click(flag);
+    await user.keyboard('{Control>}c{/Control}');
+    await user.keyboard('{End}');
+    await user.keyboard('{Control>}v{/Control}');
+    expect(invariantCounts().markers).toBe(before.markers + 1);
+    expect(screen.getAllByDisplayValue(`${name} 2`).length).toBeGreaterThan(0);
+
+    await user.keyboard('{Control>}z{/Control}');
+    expect(invariantCounts().markers).toBe(before.markers);
+
+    // In a name field Ctrl+C / Ctrl+V are the text's.
+    const field = screen.getByRole('textbox', { name: 'Name of cue 1' });
+    await user.click(field);
+    await user.keyboard('{Control>}v{/Control}');
+    expect(invariantCounts().markers).toBe(before.markers);
+  });
+
   it('exports a grandMA3 USB ZIP containing the new marker', async () => {
     const user = userEvent.setup();
     await renderApp();

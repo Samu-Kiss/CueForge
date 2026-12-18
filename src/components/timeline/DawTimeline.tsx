@@ -58,6 +58,11 @@ export interface DawTimelineProps {
   onDeleteMarker?: (markerId: string) => void;
   /** Adds a cue at a time (right-click on an empty part of the timeline). */
   onAddCueAt?: (seconds: number) => void;
+  /** Copy and paste (Ctrl+C / Ctrl+V); clipSize is how many cues are on the clipboard. */
+  clipSize?: number;
+  onCopyCue?: (markerId: string) => void;
+  onDuplicateCue?: (markerId: string) => void;
+  onPasteAt?: (seconds: number) => void;
   onSelectMarker?: (markerId: string) => void;
   /** Highlight the flag of the focused cue. */
   focusedMarkerId?: string | null;
@@ -116,6 +121,8 @@ export function DawTimeline(props: DawTimelineProps) {
         { label: restorable ? `Restore analysis name “${marker.analysisLabel}”` : 'Restore analysis name', disabled: !restorable,
           onSelect: () => updateMarker(marker.id, { label: marker.analysisLabel! }) },
         { label: 'Jump here', onSelect: () => seekPlayheadTo(marker.timestampSeconds, true) },
+        ...(props.onCopyCue ? [{ label: props.selectedMarkerIds?.has(marker.id) && props.selectedMarkerIds.size > 1 ? `Copy ${props.selectedMarkerIds.size} cues` : 'Copy', hint: 'Ctrl+C', onSelect: () => props.onCopyCue!(marker.id) }] : []),
+        ...(props.onDuplicateCue ? [{ label: 'Duplicate', hint: 'Ctrl+D', onSelect: () => props.onDuplicateCue!(marker.id) }] : []),
         { label: marker.exportEnabled ? 'Leave out of export' : 'Include in export', onSelect: () => updateMarker(marker.id, { exportEnabled: !marker.exportEnabled }) },
         ...(onRenameMarker ? [{ label: 'Show in cue list', onSelect: () => onRenameMarker(marker.id) }] : []),
         ...(onDeleteMarker ? [{ label: 'Delete', hint: 'Del', danger: true, onSelect: () => onDeleteMarker(marker.id) }] : []),
@@ -274,6 +281,7 @@ export function DawTimeline(props: DawTimelineProps) {
                 x: e.clientX, y: e.clientY, title: `Timeline · ${stamp}`,
                 items: [
                   ...(props.onAddCueAt ? [{ label: 'Add cue here', hint: 'M', onSelect: () => props.onAddCueAt!(at) }] : []),
+                  ...(props.onPasteAt ? [{ label: props.clipSize ? `Paste ${props.clipSize} cue${props.clipSize === 1 ? '' : 's'} here` : 'Paste here', disabled: !props.clipSize, onSelect: () => props.onPasteAt!(at) }] : []),
                   { label: 'Move playhead here', onSelect: () => seekPlayheadTo(at, false) },
                   { label: 'Fit the whole song', hint: '0', disabled: viewport.zoomFactor <= 1.001,
                     onSelect: () => setViewport({ startSeconds: 0, visibleDurationSeconds: config.songDurationSeconds, zoomFactor: 1 }) },

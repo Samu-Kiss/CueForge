@@ -1,6 +1,7 @@
 import { TrimPanel, useTrimRange } from './components/tabs/TrimPanel';
 import { instrumentalSections } from './core/ml/detail';
 import { cueHistory, editCues, stepCues, isSectionCue, sectionsFromCues } from './core/cueHistory';
+import { copyCues, pasteCues, type CueClip } from './core/cueClipboard';
 import { detailFromBuffer, WaveformDetail } from './core/waveformDetail';
 import { clearFeedback, type Verdict } from './core/ml/feedback';
 import { sliceAudioBuffer, trimBeatGrid, trimCandidates, trimMarkers, trimSections, wavFromChannels, type TrimRange } from './core/audioTrim';
@@ -183,6 +184,9 @@ export function App() {
   const [activeTab, setActiveTab] = useState<ActiveTab>('markers');
   const [showMarkerDetails, setShowMarkerDetails] = useState(false);
   const [focusedMarkerId, setFocusedMarkerId] = useState<string | null>(null);
+  // Cues copied with Ctrl+C or Ctrl+X, pasted at the playhead with Ctrl+V.
+  const cueClipRef = useRef<CueClip | null>(null);
+  const [clipSize, setClipSize] = useState(0);
   const focusedMarkerIdRef = useRef<string | null>(null);
   focusedMarkerIdRef.current = focusedMarkerId;
   const [trimOpen, setTrimOpen] = useState(false);
@@ -503,6 +507,36 @@ export function App() {
     setSelectedMarkerIds(new Set());
     setFocusedMarkerId((current) => (current && ids.has(current) ? null : current));
   };
+  /** The selected cues, or the focused one when nothing is selected. */
+  const cueTargets = (): Set<string> =>
+    selectedMarkerIds.size ? new Set(selectedMarkerIds) : focusedMarkerIdRef.current ? new Set([focusedMarkerIdRef.current]) : new Set();
+  const copyCueSelection = (ids: Set<string>, cut = false): boolean => {
+    const clip = copyCues(markers, ids);
+    if (!clip) return false;
+    cueClipRef.current = clip;
+    setClipSize(clip.cues.length);
+    if (cut) deleteMarkers(ids);
+    setAgentAction({ project: projectId, text: `${cut ? 'Cut' : 'Copied'} ${clip.cues.length} cue${clip.cues.length === 1 ? '' : 's'} · Ctrl+V pastes at the playhead` });
+    return true;
+  };
+  const pasteCueClip = (atSeconds: number, clip = cueClipRef.current): boolean => {
+    if (!clip) return false;
+    const pasted = pasteCues(clip, atSeconds, markers, config.songDurationSeconds);
+    if (!pasted.length) return false;
+    setMarkers((prev) => [...prev, ...pasted].sort((a, b) => a.timestampSeconds - b.timestampSeconds));
+    setSelectedMarkerIds(new Set(pasted.map((m) => m.id)));
+    setFocusedMarkerId(pasted[0].id);
+    setViewport((prev) => ensureTimeVisibleInViewport(prev, pasted[0].timestampSeconds, config.songDurationSeconds));
+    setAgentAction({ project: projectId, text: `Pasted ${pasted.length} cue${pasted.length === 1 ? '' : 's'}` });
+    return true;
+  };
+  /** Copies right after themselves: the copy starts one beat after the last cue. */
+  const duplicateCues = (ids: Set<string>): boolean => {
+    const clip = copyCues(markers, ids);
+    if (!clip) return false;
+    const last = clip.cues[clip.cues.length - 1].timestampSeconds;
+    return pasteCueClip(last + getSecondsPerBeat(bpm, timeSignature.unit), clip);
+  };
   const undoDelete = useCallback(() => {
     if (!lastDeleted) return;
     setMarkers((prev) => {
@@ -656,7 +690,7 @@ export function App() {
   useEffect(() => {
     const handleGlobalKeyDown = (e: KeyboardEvent) => {
       const mod = e.ctrlKey || e.metaKey;
-      const modShortcut = mod && !e.altKey && ['a', 'z', 'y'].includes(e.key.toLowerCase());
+      const modShortcut = mod && !e.altKey && ['a', 'z', 'y', 'c', 'x', 'v', 'd'].includes(e.key.toLowerCase());
       if (showHome || !editorOpen || projectBusy || !projectReady || (mod && !modShortcut) || e.altKey) return;
       // A modal (the shortcut list, the analysis overlay) keeps every key.
       if (document.querySelector('dialog[open], [aria-modal="true"]')) return;
@@ -666,8 +700,18 @@ export function App() {
       if (popover && !(e.code === 'Space' && popover.classList.contains('section-menu'))) return;
       const control = e.target as HTMLInputElement | null;
       if (modShortcut && !e.repeat && !isTextEntryTarget(control)) {
+        const letter = e.key.toLowerCase();
+        if (letter === 'c' || letter === 'x' || letter === 'v' || letter === 'd') {
+          // Selected text on the page keeps the browser's own copy.
+          if ((letter === 'c' || letter === 'x') && window.getSelection()?.toString()) return;
+          const handled = letter === 'v' ? pasteCueClip(currentPlayhead())
+            : letter === 'd' ? duplicateCues(cueTargets())
+            : copyCueSelection(cueTargets(), letter === 'x');
+          if (handled || letter === 'd') e.preventDefault();
+          return;
+        }
         e.preventDefault();
-        if (e.key.toLowerCase() === 'a') setSelectedMarkerIds(new Set(markers.map(m => m.id)));
+        if (letter === 'a') setSelectedMarkerIds(new Set(markers.map(m => m.id)));
         else {
           setHistory(h => stepCues(h, e.shiftKey || e.key.toLowerCase() === 'y'));
           setLastDeleted(null);
@@ -2257,6 +2301,10 @@ export function App() {
           onRenameMarker={handleRenameMarker}
           onDeleteMarker={deleteMarker}
           onAddCueAt={(seconds) => { seekPlayheadTo(seconds); addManualMarkerAtPlayhead('Structure'); }}
+          clipSize={clipSize}
+          onCopyCue={(id) => copyCueSelection(selectedMarkerIds.has(id) ? new Set(selectedMarkerIds) : new Set([id]))}
+          onDuplicateCue={(id) => duplicateCues(selectedMarkerIds.has(id) ? new Set(selectedMarkerIds) : new Set([id]))}
+          onPasteAt={(seconds) => pasteCueClip(seconds)}
           onSelectMarker={setFocusedMarkerId}
           cueColor={cueColor}
           onRenameStem={(id, name) => setStems((prev) => prev.map((s) => (s.id === id ? { ...s, name } : s)))}
@@ -2313,6 +2361,10 @@ export function App() {
           {activeTab === 'markers' && (
             <MarkersTab
               playing={isPlaying}
+              clipSize={clipSize}
+              onCopyCue={(id) => copyCueSelection(selectedMarkerIds.has(id) ? new Set(selectedMarkerIds) : new Set([id]))}
+              onDuplicateCue={(id) => duplicateCues(selectedMarkerIds.has(id) ? new Set(selectedMarkerIds) : new Set([id]))}
+              onPasteAtPlayhead={() => pasteCueClip(currentPlayhead())}
               sections={songSections}
               addManualMarkerAtPlayhead={addManualMarkerAtPlayhead}
               bulkCustomDelay={bulkCustomDelay}

@@ -38,6 +38,10 @@ export interface MarkersTabProps {
   sections: SongSection[];
   /** While the song plays the list follows the cue that is running. */
   playing?: boolean;
+  clipSize?: number;
+  onCopyCue?: (markerId: string) => void;
+  onDuplicateCue?: (markerId: string) => void;
+  onPasteAtPlayhead?: () => void;
   /** Highlight the same cue in the list and timeline. */
   focusedMarkerId?: string | null;
   onFocusMarker?: (markerId: string) => void;
@@ -69,7 +73,7 @@ export interface MarkersTabProps {
   updateMarker: (id: string, patch: Partial<Marker>) => void;
 }
 
-export function MarkersTab({ sections, addManualMarkerAtPlayhead, bulkCustomDelay, bulkCustomFade, compiledByMarkerId, config, deleteMarker, handleBulkCategory, handleBulkDelay, handleBulkDelete, handleBulkExportEnabled, handleBulkFade, handleBulkNudge, handleClearMarkerSelection, handleInvertMarkerSelection, handleSelectAllMarkers, handleSelectByCategory, markers, seekPlayheadTo, selectedMarkerIds, setBulkCustomDelay, setBulkCustomFade, setShowMarkerDetails, showMarkerDetails, sortedMarkers, toggleMarkerSelection, updateMarker, focusedMarkerId, onFocusMarker, playing = false }: MarkersTabProps) {
+export function MarkersTab({ sections, addManualMarkerAtPlayhead, bulkCustomDelay, bulkCustomFade, compiledByMarkerId, config, deleteMarker, handleBulkCategory, handleBulkDelay, handleBulkDelete, handleBulkExportEnabled, handleBulkFade, handleBulkNudge, handleClearMarkerSelection, handleInvertMarkerSelection, handleSelectAllMarkers, handleSelectByCategory, markers, seekPlayheadTo, selectedMarkerIds, setBulkCustomDelay, setBulkCustomFade, setShowMarkerDetails, showMarkerDetails, sortedMarkers, toggleMarkerSelection, updateMarker, focusedMarkerId, onFocusMarker, playing = false, clipSize = 0, onCopyCue, onDuplicateCue, onPasteAtPlayhead }: MarkersTabProps) {
   const [tool, setTool] = useState('Fade');
   // The cue that is running at the playhead: the last one that started at or before it.
   const [liveId, setLiveId] = useState<string | null>(null);
@@ -129,6 +133,9 @@ export function MarkersTab({ sections, addManualMarkerAtPlayhead, bulkCustomDela
         { label: restorable ? `Restore analysis name “${marker.analysisLabel}”` : 'Restore analysis name', disabled: !restorable,
           onSelect: () => updateMarker(marker.id, { label: marker.analysisLabel! }) },
         { label: 'Jump here', onSelect: () => seekPlayheadTo(marker.timestampSeconds, true) },
+        ...(onCopyCue ? [{ label: selectedMarkerIds.has(marker.id) && selectedMarkerIds.size > 1 ? `Copy ${selectedMarkerIds.size} cues` : 'Copy', hint: 'Ctrl+C', onSelect: () => onCopyCue(marker.id) }] : []),
+        ...(onPasteAtPlayhead ? [{ label: clipSize ? `Paste ${clipSize} cue${clipSize === 1 ? '' : 's'} at the playhead` : 'Paste at the playhead', hint: 'Ctrl+V', disabled: !clipSize, onSelect: onPasteAtPlayhead }] : []),
+        ...(onDuplicateCue ? [{ label: 'Duplicate', hint: 'Ctrl+D', onSelect: () => onDuplicateCue(marker.id) }] : []),
         { label: marker.exportEnabled ? 'Leave out of export' : 'Include in export', onSelect: () => updateMarker(marker.id, { exportEnabled: !marker.exportEnabled }) },
         { label: 'Delete', danger: true, onSelect: () => deleteMarker(marker.id) },
       ],
