@@ -120,12 +120,23 @@ export function computeTimecodeShowDurationSeconds(show: CompiledShow): number {
 export const MA3_REALTIME_CMD_ATTRS =
   'Type="Key" Source="Original" UserProfile="0" Environment="0" User="0" Status="On" IsRealtime="0" IsXFade="0" IgnoreFollow="0" IgnoreCommand="0" Assert="0" IgnoreNetwork="0" FromTriggerNode="0" IgnoreExecTime="0" IssuedByTimecode="0" IgnoreExecXFade="0" IsExecXFade="0"';
 
+/**
+ * The cue an imported timecode event points at, as grandMA3 2.5.1 writes it in
+ * `RealtimeCmd ValCueDestination`: "<DataPool no - 1>.6.<Sequence no - 1>.<Cue no * 1000>"
+ * (6 is the Sequences pool inside a DataPool). On import grandMA3 resolves the cue only from this
+ * address: the `CueDestination` name alone leaves the event without a cue (verified on onPC 2.5.1).
+ */
+export function ma3CueDestinationAddress(dataPoolNo: number, sequenceNo: number, cueNo: number): string {
+  return `${dataPoolNo - 1}.6.${sequenceNo - 1}.${Math.round(cueNo * 1000)}`;
+}
+
 /** One timecode CmdEvent in the native grandMA3 2.5.1 layout (Name + RealtimeCmd ExecToken). */
-export function buildMa3CmdEventLines(token: string, timeSeconds: string, cueDestination: string): string[] {
+export function buildMa3CmdEventLines(token: string, timeSeconds: string, cueDestination: string, cueAddress?: string): string[] {
   const indent = '                        ';
+  const val = cueAddress ? ` ValCueDestination="${escapeXml(cueAddress)}"` : '';
   return [
     `${indent}<CmdEvent Name="${escapeXml(token)}" Time="${timeSeconds}" CueDestination="${escapeXml(cueDestination)}">`,
-    `${indent}    <RealtimeCmd ${MA3_REALTIME_CMD_ATTRS} ExecToken="${escapeXml(token)}"/>`,
+    `${indent}    <RealtimeCmd ${MA3_REALTIME_CMD_ATTRS} ExecToken="${escapeXml(token)}"${val}/>`,
     `${indent}</CmdEvent>`,
   ];
 }
@@ -135,16 +146,24 @@ export function buildMa3CmdEventLines(token: string, timeSeconds: string, cueDes
  * times in seconds, one `CmdEvent` per cue with `CueDestination` (cue name) and the token in a
  * `RealtimeCmd ExecToken` child (the native layout; a `Token` attribute is ignored by MA3),
  * and a Track whose `Target` is the full Sequence path in the configured DataPool.
- * grandMA3 resolves `CueDestination` against the Track's target Sequence on import.
+ * Each event also carries the cue's address (`ValCueDestination`), which is what grandMA3 resolves
+ * on import. The address needs the DataPool number, which this file only knows for "Default"
+ * (DataPool 1); the build plugin writes its own XML with the real numbers.
  */
 export function buildMa3TimecodeXml(show: CompiledShow): string {
-  const { config, events } = show;
+  const { config, events, cues } = show;
+  const dataPoolNo = resolveMa3DataPoolName(config).toLowerCase() === 'default' ? 1 : null;
   const seqName = resolveMa3SequenceName(config);
   const tcName = resolveMa3TimecodeName(config);
   const target = `ShowData.DataPools.${resolveMa3DataPoolName(config)}.Sequences.${seqName}`;
   const duration = formatMa3Seconds(computeTimecodeShowDurationSeconds(show));
 
-  const cmdEvents = events.flatMap((ev) => buildMa3CmdEventLines(ev.token, formatMa3Seconds(ev.timing.absoluteSeconds), ev.cueDestinationName));
+  const cmdEvents = events.flatMap((ev, i) => buildMa3CmdEventLines(
+    ev.token,
+    formatMa3Seconds(ev.timing.absoluteSeconds),
+    ev.cueDestinationName,
+    dataPoolNo && cues[i] ? ma3CueDestinationAddress(dataPoolNo, config.sequenceId, cues[i].cueNumber) : undefined
+  ));
 
   return [
     `<?xml version="1.0" encoding="UTF-8"?>`,

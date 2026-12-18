@@ -175,7 +175,13 @@ local function xml(s)
   return (tostring(s):gsub("&", "&amp;"):gsub("<", "&lt;"):gsub(">", "&gt;"):gsub('"', "&quot;"):gsub("'", "&apos;"))
 end
 
-local function timecode_xml(seq_name, dp_name)
+-- The cue address grandMA3 resolves on import (RealtimeCmd ValCueDestination):
+-- <DataPool no - 1>.6.<Sequence no - 1>.<Cue no * 1000>. The CueDestination name alone is ignored.
+local function cue_address(dp_no, seq_no, cue_no)
+  return (dp_no - 1) .. ".6." .. (seq_no - 1) .. "." .. math.floor(cue_no * 1000 + 0.5)
+end
+
+local function timecode_xml(seq_name, dp_name, dp_no, seq_no)
   local lines = {
     '<?xml version="1.0" encoding="UTF-8"?>',
     '<GMA3 DataVersion="2.5.1.0">',
@@ -193,7 +199,7 @@ local function timecode_xml(seq_name, dp_name)
     table.insert(lines, '                        <CmdEvent Name="' .. xml(DATA.token) .. '" Time="' .. cue.time ..
       '" CueDestination="' .. xml(cue.name) .. '">')
     table.insert(lines, '                            <RealtimeCmd ' .. DATA.realtimeCmdAttrs ..
-      ' ExecToken="' .. xml(DATA.token) .. '"/>')
+      ' ExecToken="' .. xml(DATA.token) .. '" ValCueDestination="' .. cue_address(dp_no, seq_no, cue.no) .. '"/>')
     table.insert(lines, '                        </CmdEvent>')
   end
   for _, l in ipairs({ '                    </CmdSubTrack>', '                </TimeRange>', '            </Track>',
@@ -216,14 +222,14 @@ local function timecode_library_folder()
 end
 
 -- Write the Timecode XML with the final names; fall back to the file shipped in the ZIP.
-local function prepare_timecode_file(seq_name, dp_name)
+local function prepare_timecode_file(seq_name, dp_name, dp_no, seq_no)
   local folder = timecode_library_folder()
   if folder then
     local sep = folder:find("\\", 1, true) and "\\" or "/"
     local path = folder .. sep .. DATA.timecode.generatedFileName
     local f = io.open(path, "wb")
     if f then
-      f:write(timecode_xml(seq_name, dp_name))
+      f:write(timecode_xml(seq_name, dp_name, dp_no, seq_no))
       f:close()
       return DATA.timecode.generatedFileName, true
     end
@@ -234,6 +240,7 @@ end
 local function build()
   local dp = DataPool()
   local dp_name = tostring(dp.Name or "Default")
+  local dp_no = tonumber(dp.No) or tonumber(tostring(dp.No or ""):match("^%d+")) or 1
   local seq_used = pool_usage(dp.Sequences)
   local tc_used = pool_usage(dp.Timecodes)
 
@@ -245,8 +252,8 @@ local function build()
 
   local seq_name = unique_sequence_name(seq_used, seq_no)
   local file, written = nil, true
-  if DATA.includeTimecode then file, written = prepare_timecode_file(seq_name, dp_name) end
-  if not written and (seq_name ~= DATA.sequence.name or dp_name ~= DATA.dataPool) then
+  if DATA.includeTimecode then file, written = prepare_timecode_file(seq_name, dp_name, dp_no, seq_no) end
+  if not written and (seq_name ~= DATA.sequence.name or dp_name ~= DATA.dataPool or seq_no ~= DATA.sequence.preferredNo) then
     error("No se pudo escribir el Timecode XML y el que viene en el ZIP apunta a " ..
       DATA.dataPool .. " / " .. DATA.sequence.name .. ", no a " .. dp_name .. " / " .. seq_name .. ".", 0)
   end

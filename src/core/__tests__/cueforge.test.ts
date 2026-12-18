@@ -169,7 +169,7 @@ describe('CueForge Core Requirement: One Marker = One Cue = One Timecode Event',
     expect(compiled.events.every((e) => e.token === 'Goto')).toBe(true);
 
     const bundle = generateMa3ExportBundle(compiled);
-    expect(bundle.timecodeXml).toContain('ExecToken="Goto"/>');
+    expect(bundle.timecodeXml).toContain('ExecToken="Goto" ValCueDestination="0.6.100.1000"/>');
     expect(bundle.timecodeXml).toContain('<CmdEvent Name="Goto"');
     expect(bundle.timecodeXml).not.toContain('Token="Go+"');
   });
@@ -188,7 +188,7 @@ describe('CueForge Core Requirement: One Marker = One Cue = One Timecode Event',
     expect(bundle.macroXml).toContain('CueForge Safety Stop');
     expect(bundle.timecodeXml).toContain('<CmdEvent Name="Go+" Time="');
     expect(bundle.timecodeXml).toContain('CueDestination="Intro Wash">');
-    expect(bundle.timecodeXml).toContain('ExecToken="Go+"/>');
+    expect(bundle.timecodeXml).toContain('ExecToken="Go+" ValCueDestination="0.6.100.1000"/>');
     expect(bundle.macroCommandText).toContain(
       `Import Timecode Library "${bundle.timecodeFileName}" At Timecode ${baseConfig.timecodeId}`
     );

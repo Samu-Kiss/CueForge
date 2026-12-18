@@ -56,7 +56,9 @@ describe('grandMA3 onPC 2.5.1 validated fixture', () => {
     const xml = buildMa3TimecodeXml(gotoShow);
     const ours = xml.split('\n').map((l) => l.trim());
     expect(ours).toContain('<CmdEvent Name="Goto" Time="2.000" CueDestination="Intro">');
-    expect(ours).toContain(nativeGoto);
+    // Same RealtimeCmd as MA3's own export, plus the cue address it resolves on import.
+    expect(ours.some((l) => l.startsWith(nativeGoto!.replace(/\/>$/, ' ValCueDestination="')))).toBe(true);
+    expect(xml).toContain(`ValCueDestination="0.6.${config.sequenceId - 1}.1000"`);
     expect(xml).not.toContain(' Token=');
     expect(xml).not.toContain('ExecuteCommand');
   });
@@ -77,6 +79,7 @@ describe('grandMA3 onPC 2.5.1 validated fixture', () => {
     expect(lua).toContain('duration = "30.000"');
     expect(lua).toContain('frameReadout = "30 fps"');
     expect(lua).toContain('token = "Go+"');
+    expect(lua).toContain('ValCueDestination=');
     expect(lua).toContain('ExecToken=');
   });
 });
