@@ -386,3 +386,4 @@ body.is-resizing { cursor: row-resize; user-select: none; }
 .daw-popover-panel .btn { height: 26px; padding: 0 8px; font-size: 11px; }
 .visual-sync { display: flex; align-items: center; gap: 8px; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--border-subtle); font-size: 12px; color: var(--text-secondary); }
 .visual-sync input { width: 72px; height: 26px; padding: 0 6px; font-variant-numeric: tabular-nums; }
+.daw-marquee { position: absolute; z-index: 6; pointer-events: none; border: 1px solid var(--accent-ma3, #4da3ff); background: color-mix(in srgb, var(--accent-ma3, #4da3ff) 14%, transparent); border-radius: 2px; }

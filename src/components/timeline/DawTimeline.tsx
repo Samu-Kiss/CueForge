@@ -14,6 +14,7 @@ import { PlayheadCursor } from '../playback/PlayheadCursor';
 import { BarRuler } from './BarRuler';
 import { TimelineScrollbar } from './TimelineScrollbar';
 import type { SnapMode } from './DawToolbar';
+import { clickMode, type ClickMode } from '../../core/cueSelection';
 import { ContextMenu, type ContextMenuState } from '../common/ContextMenu';
 
 export interface DawTimelineProps {
@@ -63,6 +64,11 @@ export interface DawTimelineProps {
   onCopyCue?: (markerId: string) => void;
   onDuplicateCue?: (markerId: string) => void;
   onPasteAt?: (seconds: number) => void;
+  /** DAW selection: click, Ctrl+click, Shift+click, and a marquee drag. */
+  onSelectCue?: (markerId: string, mode: ClickMode) => void;
+  onSelectRange?: (fromSeconds: number, toSeconds: number, add: boolean) => void;
+  /** Moves several cues at once (dragging one of the selected cues). */
+  onMoveMarkers?: (moves: { id: string; timestampSeconds: number }[], gesture?: string) => void;
   onSelectMarker?: (markerId: string) => void;
   /** Highlight the flag of the focused cue. */
   focusedMarkerId?: string | null;
@@ -96,6 +102,11 @@ export function DawTimeline(props: DawTimelineProps) {
   // Middle-button drag pans the timeline like a hand tool; the browser's own autoscroll is suppressed.
   const handPan = useRef<{ pointerId: number; startX: number; start: TimelineViewport; width: number } | null>(null);
   const [handPanning, setHandPanning] = useState(false);
+  // Marquee: drag in the Cues lane, or Ctrl/Shift + drag anywhere empty, selects the cues inside.
+  const marqueeRef = useRef<{ pointerId: number; startX: number; startY: number; startTime: number; add: boolean; moved: boolean } | null>(null);
+  const [marquee, setMarquee] = useState<{ left: number; top: number; width: number; height: number } | null>(null);
+  // Dragging one of several selected cues moves them all; the times they started from.
+  const groupDragRef = useRef<{ markerId: string; origin: Map<string, number>; modifier: boolean; moved: boolean; gesture: string } | null>(null);
   const endHandPan = (el: HTMLElement, pointerId: number) => {
     if (handPan.current?.pointerId !== pointerId) return false;
     handPan.current = null;
@@ -321,6 +332,17 @@ export function DawTimeline(props: DawTimelineProps) {
               const target = e.target as HTMLElement;
               if (target.closest('.marker-pin, button, .count-in-overlay, .section-menu')) return;
               const container = e.currentTarget;
+              const cueLane = container.parentElement?.querySelector('.daw-lane-cues')?.getBoundingClientRect();
+              const inCueLane = !!cueLane && e.clientY >= cueLane.top && e.clientY <= cueLane.bottom;
+              const modifier = e.ctrlKey || e.metaKey || e.shiftKey;
+              if (props.onSelectRange && (inCueLane || modifier)) {
+                marqueeRef.current = { pointerId: e.pointerId, startX: e.clientX, startY: e.clientY,
+                  startTime: pointerTime(e.clientX, container, true), add: modifier, moved: false };
+                try { container.setPointerCapture(e.pointerId); } catch { /* pointer already gone */ }
+                suppressNextWaveformClickRef.current = true;
+                return;
+              }
+              props.onClearSelection?.();
               container.setPointerCapture(e.pointerId);
               container.classList.add('is-scrubbing');
               suppressNextWaveformClickRef.current = true;
@@ -328,10 +350,29 @@ export function DawTimeline(props: DawTimelineProps) {
               seekPlayheadTo(pointerTime(e.clientX, container, e.altKey));
             }}
             onPointerMove={(e) => {
+              const box = marqueeRef.current;
+              if (box && box.pointerId === e.pointerId) {
+                if (!box.moved && Math.abs(e.clientX - box.startX) < 4 && Math.abs(e.clientY - box.startY) < 4) return;
+                box.moved = true;
+                const r = e.currentTarget.getBoundingClientRect();
+                setMarquee({ left: Math.min(box.startX, e.clientX) - r.left, top: Math.min(box.startY, e.clientY) - r.top,
+                  width: Math.abs(e.clientX - box.startX), height: Math.abs(e.clientY - box.startY) });
+                props.onSelectRange?.(box.startTime, pointerTime(e.clientX, e.currentTarget, true), box.add);
+                return;
+              }
               if (!e.currentTarget.hasPointerCapture(e.pointerId) || dragPointerRef.current) return;
               seekPlayheadTo(pointerTime(e.clientX, e.currentTarget, e.altKey));
             }}
             onLostPointerCapture={(e) => {
+              const box = marqueeRef.current;
+              if (box && box.pointerId === e.pointerId) {
+                marqueeRef.current = null;
+                setMarquee(null);
+                // A click (no drag) in the Cues lane moves the playhead and clears the selection.
+                if (!box.moved && !box.add) { props.onClearSelection?.(); seekPlayheadTo(pointerTime(e.clientX, e.currentTarget, e.altKey)); }
+                window.setTimeout(() => { suppressNextWaveformClickRef.current = false; }, 0);
+                return;
+              }
               e.currentTarget.classList.remove('is-scrubbing');
               endScrub();
               window.setTimeout(() => { suppressNextWaveformClickRef.current = false; }, 0);
@@ -340,7 +381,7 @@ export function DawTimeline(props: DawTimelineProps) {
               if (suppressNextWaveformClickRef.current) { suppressNextWaveformClickRef.current = false; return; }
               seekPlayheadTo(pointerTime(e.clientX, e.currentTarget, e.altKey));
             }}
-            title="Click or drag to move the playhead (Alt bypasses snap) · Ctrl or Alt + wheel to zoom · Shift + wheel or middle-button drag to scroll"
+            title="Click or drag to move the playhead (Alt bypasses snap) · Drag in the Cues lane, or Ctrl/Shift + drag, to select cues · Ctrl or Alt + wheel to zoom · Shift + wheel or middle-button drag to scroll"
           >
             {trim && <div className="trim-overlay">
               <div className="trim-shade" style={{right: (100-percent(trim.start))+'%'}} />
@@ -428,7 +469,11 @@ export function DawTimeline(props: DawTimelineProps) {
                     onClick={(ev) => {
                       ev.stopPropagation();
                       suppressNextWaveformClickRef.current = false;
-                      if ((ev.shiftKey || ev.ctrlKey || ev.metaKey) && props.onToggleSelect) props.onToggleSelect(m.id);
+                      const group = groupDragRef.current;
+                      groupDragRef.current = null;
+                      if (group?.moved) return; // the end of a drag, not a click
+                      if (props.onSelectCue) props.onSelectCue(m.id, clickMode(ev));
+                      else if ((ev.shiftKey || ev.ctrlKey || ev.metaKey) && props.onToggleSelect) props.onToggleSelect(m.id);
                       else onSelectMarker?.(m.id);
                     }}
                     onPointerDown={(ev) => {
@@ -446,7 +491,13 @@ export function DawTimeline(props: DawTimelineProps) {
                         startClientX: ev.clientX,
                         hasExceededThreshold: false,
                       };
-                      ev.currentTarget.setPointerCapture(ev.pointerId);
+                      const selection = props.selectedMarkerIds;
+                      const origin = new Map<string, number>();
+                      if (selection?.has(m.id) && selection.size > 1) {
+                        for (const other of markers) if (selection.has(other.id)) origin.set(other.id, other.timestampSeconds);
+                      }
+                      groupDragRef.current = { markerId: m.id, origin, modifier: ev.ctrlKey || ev.metaKey || ev.shiftKey, moved: false, gesture: `drag-${m.id}-${Date.now()}` };
+                      try { ev.currentTarget.setPointerCapture(ev.pointerId); } catch { /* pointer already gone */ }
                     }}
                     onPointerMove={(ev) => {
                       const drag = dragPointerRef.current;
@@ -499,11 +550,23 @@ export function DawTimeline(props: DawTimelineProps) {
                         markerId: m.id,
                         snappedBeat: snapped.snappedBeat,
                       });
-                      updateMarker(m.id, { timestampSeconds: snapped.timestampSeconds });
+                      const group = groupDragRef.current;
+                      if (group?.markerId === m.id) group.moved = true;
+                      const from = group?.origin.get(m.id);
+                      if (group && from !== undefined && group.origin.size > 1 && props.onMoveMarkers) {
+                        // Move every selected cue by the same amount, stopping at the song's edges.
+                        const times = [...group.origin.values()];
+                        const delta = Math.max(-Math.min(...times), Math.min(config.songDurationSeconds - Math.max(...times), snapped.timestampSeconds - from));
+                        props.onMoveMarkers([...group.origin].map(([id, t]) => ({ id, timestampSeconds: Number((t + delta).toFixed(3)) })), group.gesture);
+                      } else if (group && props.onMoveMarkers) {
+                        props.onMoveMarkers([{ id: m.id, timestampSeconds: snapped.timestampSeconds }], group.gesture);
+                      } else {
+                        updateMarker(m.id, { timestampSeconds: snapped.timestampSeconds });
+                      }
                     }}
                     onLostPointerCapture={() => {
                       const drag = dragPointerRef.current;
-                      if (drag && drag.markerId === m.id && !drag.hasExceededThreshold) {
+                      if (drag && drag.markerId === m.id && !drag.hasExceededThreshold && !groupDragRef.current?.modifier) {
                         seekPlayheadTo(m.timestampSeconds);
                       }
                       if (drag?.markerId === m.id) {
@@ -631,6 +694,7 @@ export function DawTimeline(props: DawTimelineProps) {
                 </div>
               );
             })()}
+            {marquee && <div className="daw-marquee" aria-hidden="true" style={marquee} />}
           </div>
         </div>
       </div>

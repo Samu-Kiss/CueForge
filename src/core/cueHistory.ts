@@ -13,14 +13,19 @@ export function cueHistory(input: Marker[]) {
     seen.add(key);
     return true;
   });
-  return { current, past: current.length === input.length ? [] : [input], future: [] as Marker[][] };
+  return { current, past: current.length === input.length ? [] : [input], future: [] as Marker[][], gesture: undefined as string | undefined };
 }
 
 type History = ReturnType<typeof cueHistory>;
-export function editCues(h: History, update: Marker[] | ((prev: Marker[]) => Marker[])): History {
+/**
+ * One edit, one undo step. Edits that share a `gesture` key in a row (every frame of one drag)
+ * collapse into the first one's step, so a single Ctrl+Z puts the cues back where the drag began.
+ */
+export function editCues(h: History, update: Marker[] | ((prev: Marker[]) => Marker[]), gesture?: string): History {
   const current = typeof update === 'function' ? update(h.current) : update;
   if (current.length === h.current.length && current.every((m, i) => m === h.current[i])) return h;
-  return { current, past: [...h.past.slice(-99), h.current], future: [] };
+  if (gesture && h.gesture === gesture) return { current, past: h.past, future: [], gesture };
+  return { current, past: [...h.past.slice(-99), h.current], future: [], gesture };
 }
 
 export function stepCues(h: History, redo: boolean): History {
@@ -28,8 +33,8 @@ export function stepCues(h: History, redo: boolean): History {
   if (!from.length) return h;
   const current = from[from.length - 1];
   return redo
-    ? { current, past: [...h.past, h.current], future: from.slice(0, -1) }
-    : { current, past: from.slice(0, -1), future: [...h.future, h.current] };
+    ? { current, past: [...h.past, h.current], future: from.slice(0, -1), gesture: undefined }
+    : { current, past: from.slice(0, -1), future: [...h.future, h.current], gesture: undefined };
 }
 
 // Older saves kept the automatically generated section cues but not the structure lane.

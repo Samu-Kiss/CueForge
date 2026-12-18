@@ -2,6 +2,7 @@ import { TrimPanel, useTrimRange } from './components/tabs/TrimPanel';
 import { instrumentalSections } from './core/ml/detail';
 import { cueHistory, editCues, stepCues, isSectionCue, sectionsFromCues } from './core/cueHistory';
 import { copyCues, pasteCues, type CueClip } from './core/cueClipboard';
+import { selectionAfterClick, selectionInRange } from './core/cueSelection';
 import { detailFromBuffer, WaveformDetail } from './core/waveformDetail';
 import { clearFeedback, type Verdict } from './core/ml/feedback';
 import { sliceAudioBuffer, trimBeatGrid, trimCandidates, trimMarkers, trimSections, wavFromChannels, type TrimRange } from './core/audioTrim';
@@ -158,8 +159,8 @@ export function App() {
   useEffect(() => { clearFeedback(); }, []);
   const [history, setHistory] = useState(() => cueHistory(initialSavedProject?.markers ?? defaultDemo.markers));
   const markers = history.current;
-  const setMarkers = useCallback((update: React.SetStateAction<Marker[]>) => {
-    setHistory(h => editCues(h, update));
+  const setMarkers = useCallback((update: React.SetStateAction<Marker[]>, gesture?: string) => {
+    setHistory(h => editCues(h, update, gesture));
   }, []);
   const [beatGrid, setBeatGrid] = useState<BeatGridPoint[]>(
     () => initialSavedProject?.beatGrid ?? defaultDemo.beatGrid
@@ -537,6 +538,15 @@ export function App() {
     setAgentAction({ project: projectId, text: `Pasted ${pasted.length} cue${pasted.length === 1 ? '' : 's'}` });
     return true;
   };
+  /** Moves cues together by `seconds`, stopping the group at the start and end of the song. */
+  const nudgeCues = (ids: Set<string>, seconds: number) => {
+    const moving = markers.filter((m) => ids.has(m.id));
+    if (!moving.length) return;
+    const times = moving.map((m) => m.timestampSeconds);
+    const delta = Math.max(-Math.min(...times), Math.min(config.songDurationSeconds - Math.max(...times), seconds));
+    if (Math.abs(delta) < 1e-6) return;
+    setMarkers((prev) => prev.map((m) => (ids.has(m.id) ? { ...m, timestampSeconds: Number((m.timestampSeconds + delta).toFixed(3)) } : m)));
+  };
   /** Copies right after themselves: the copy starts one beat after the last cue. */
   const duplicateCues = (ids: Set<string>): boolean => {
     const clip = copyCues(markers, ids);
@@ -698,6 +708,19 @@ export function App() {
     const handleGlobalKeyDown = (e: KeyboardEvent) => {
       const mod = e.ctrlKey || e.metaKey;
       const modShortcut = mod && !e.altKey && ['a', 'z', 'y', 'c', 'x', 'v', 'd'].includes(e.key.toLowerCase());
+      // Alt + Left/Right nudges the selected cues (one beat; with Shift, 10 ms). It also keeps the
+      // browser from going back a page.
+      const nudge = e.altKey && !mod && (e.key === 'ArrowLeft' || e.key === 'ArrowRight');
+      if (nudge && !showHome && editorOpen && !projectBusy && projectReady && !isTextEntryTarget(e.target as HTMLElement)
+        && !document.querySelector('dialog[open], [aria-modal="true"]')) {
+        const ids = cueTargets();
+        if (ids.size) {
+          e.preventDefault();
+          const step = (e.shiftKey ? 0.01 : getSecondsPerBeat(bpm, timeSignature.unit)) * (e.key === 'ArrowRight' ? 1 : -1);
+          nudgeCues(ids, step);
+        }
+        return;
+      }
       if (showHome || !editorOpen || projectBusy || !projectReady || (mod && !modShortcut) || e.altKey) return;
       // A modal (the shortcut list, the analysis overlay) keeps every key.
       if (document.querySelector('dialog[open], [aria-modal="true"]')) return;
@@ -2328,6 +2351,16 @@ export function App() {
           onDuplicateCue={(id) => duplicateCues(selectedMarkerIds.has(id) ? new Set(selectedMarkerIds) : new Set([id]))}
           onPasteAt={(seconds) => pasteCueClip(seconds)}
           onSelectMarker={setFocusedMarkerId}
+          onSelectCue={(id, mode) => {
+            setSelectedMarkerIds((prev) => selectionAfterClick(markers, prev, focusedMarkerIdRef.current, id, mode));
+            // Shift+click keeps the anchor, so the next Shift+click measures from the same cue.
+            if (mode === 'only' || mode === 'toggle') setFocusedMarkerId(id);
+          }}
+          onSelectRange={(from, to, add) => setSelectedMarkerIds((prev) => selectionInRange(markers, from, to, add ? prev : undefined))}
+          onMoveMarkers={(moves, gesture) => {
+            const at = new Map(moves.map((mv) => [mv.id, mv.timestampSeconds]));
+            setMarkers((prev) => prev.map((m) => (at.has(m.id) ? { ...m, timestampSeconds: at.get(m.id)! } : m)), gesture);
+          }}
           cueColor={cueColor}
           onRenameStem={(id, name) => setStems((prev) => prev.map((s) => (s.id === id ? { ...s, name } : s)))}
           selectedMarkerIds={selectedMarkerIds}
