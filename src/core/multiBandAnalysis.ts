@@ -220,3 +220,17 @@ export function analyzeAudioMultiBand(
     allCandidates,
   };
 }
+
+/**
+ * True when `marker` is this suggestion already accepted as a cue: same moment, and the
+ * analysis name matches. Cues keep the analysis name in analysisLabel even after a rename.
+ */
+export function isAcceptedSuggestion(
+  marker: { origin: string; label: string; analysisLabel?: string; timestampSeconds: number },
+  candidate: { suggestedLabel: string; suggestedCategory?: string; timestampSeconds: number }
+): boolean {
+  if (marker.origin !== 'analysis' || Math.abs(marker.timestampSeconds - candidate.timestampSeconds) >= 0.1) return false;
+  const name = marker.analysisLabel ?? marker.label;
+  return name === candidate.suggestedLabel
+    || name === cueNameFromSuggestion(candidate.suggestedLabel, candidate.suggestedCategory !== 'Structure');
+}

@@ -108,3 +108,14 @@ describe('timeline zoom', () => {
     expect(wheelZoomMultiplier(0)).toBe(1);
   });
 });
+
+import { isAcceptedSuggestion } from '../multiBandAnalysis';
+describe('accepted suggestions are not suggested again', () => {
+  const candidate = { suggestedLabel: 'Kick hit (suggested)', suggestedCategory: 'Hit', timestampSeconds: 12 };
+  it('matches the cue it became, even after a rename', () => {
+    expect(isAcceptedSuggestion({ origin: 'analysis', label: 'Kick Hit', timestampSeconds: 12 }, candidate)).toBe(true);
+    expect(isAcceptedSuggestion({ origin: 'analysis', label: 'Kick Pulse', analysisLabel: 'Kick Hit', timestampSeconds: 12.05 }, candidate)).toBe(true);
+    expect(isAcceptedSuggestion({ origin: 'analysis', label: 'Kick Hit', timestampSeconds: 13 }, candidate)).toBe(false);
+    expect(isAcceptedSuggestion({ origin: 'manual', label: 'Kick Hit', timestampSeconds: 12 }, candidate)).toBe(false);
+  });
+});

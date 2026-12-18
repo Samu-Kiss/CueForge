@@ -322,6 +322,18 @@ describe('Mark and export flow', () => {
     expect(document.querySelector('tr[data-live]')).not.toBeNull();
   });
 
+  it('keeps the name field open after choosing Rename from a focused flag\'s menu', async () => {
+    await renderApp();
+    const flag = document.querySelector<HTMLElement>('.marker-pin-flag')!;
+    flag.focus();
+    fireEvent.contextMenu(flag);
+    fireEvent.click(await screen.findByRole('menuitem', { name: /Rename/ }));
+    await new Promise((r) => setTimeout(r, 0));
+    const field = document.querySelector<HTMLInputElement>('.marker-pin-rename');
+    expect(field).not.toBeNull();
+    expect(document.activeElement).toBe(field);
+  });
+
   it('copies a cue with Ctrl+C and pastes it at the playhead with Ctrl+V, undoable, without touching text copy in fields', async () => {
     const user = userEvent.setup();
     await renderApp();

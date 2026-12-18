@@ -54,6 +54,7 @@ import {
 import {
   promoteCandidateToMarker,
   TransientCandidate,
+  isAcceptedSuggestion,
 } from './core/multiBandAnalysis';
 import {
   getSecondsPerBeat,
@@ -283,6 +284,8 @@ export function App() {
   visualSyncMsRef.current = visualSyncMs;
   useEffect(() => { try { localStorage.setItem(VISUAL_SYNC_KEY, String(visualSyncMs)); } catch { /* private mode */ } }, [visualSyncMs]);
   const isScrubbingRef = useRef(false);
+  // While the middle-button hand pan is held, the view is the user's: no page turns.
+  const handPanningRef = useRef(false);
   const scrubResumeRef = useRef(false);
   const waveformContainerRef = useRef<HTMLDivElement | null>(null);
   const [copiedType, setCopiedType] = useState<string | null>(null);
@@ -729,6 +732,8 @@ export function App() {
       const popover = (e.target as HTMLElement | null)?.closest?.('[role="dialog"], [role="alertdialog"], [role="menu"]');
       if (popover && !(e.code === 'Space' && popover.classList.contains('section-menu'))) return;
       const control = e.target as HTMLInputElement | null;
+      // A focused dropdown keeps typed letters (jump to an option) and Delete; Space still plays.
+      if (!mod && control?.tagName === 'SELECT' && (e.key.length === 1 && e.key !== ' ' || e.key === 'Delete' || e.key === 'Backspace')) return;
       if (modShortcut && !e.repeat && !isTextEntryTarget(control)) {
         const letter = e.key.toLowerCase();
         if (letter === 'c' || letter === 'x' || letter === 'v' || letter === 'd') {
@@ -966,7 +971,7 @@ export function App() {
         setIsPlaying(false);
         return;
       }
-      const follow = followAnimationRef.current;
+      const follow = handPanningRef.current ? null : followAnimationRef.current;
       if (follow) {
         // Glide the page turn, but jump straight there if the machine can't keep up.
         const t = frameGap > 28 ? 1 : Math.min(1, (now - follow.startMs) / 240);
@@ -977,7 +982,7 @@ export function App() {
           startSeconds: Math.max(0, Math.min(Math.max(0, config.songDurationSeconds - prev.visibleDurationSeconds), startSeconds)),
         }));
         if (t >= 1) followAnimationRef.current = null;
-      } else if (isPlaying && !isScrubbingRef.current && !dragPointerRef.current) {
+      } else if (isPlaying && !isScrubbingRef.current && !dragPointerRef.current && !handPanningRef.current) {
         const next = followPlayheadViewport(viewportRef.current, previous, position, config.songDurationSeconds);
         if (next) {
           followAnimationRef.current = { from: viewportRef.current.startSeconds, to: next.startSeconds, startMs: now };
@@ -1338,7 +1343,7 @@ export function App() {
     }
     const next = toStructureCandidates(withSensitivity(cached, detail), detail)
       .filter(c => !c.id.startsWith('ml:section:') && !reviewedCandidateIds.current.has(c.id)
-        && !markers.some(m => m.origin === 'analysis' && m.label === c.suggestedLabel && Math.abs(m.timestampSeconds - c.timestampSeconds) < 0.1));
+        && !markers.some(m => isAcceptedSuggestion(m, c)));
     setStagedCandidates(next);
     setAnalysisMessage(next.length + ' suggestions at ' + (1 + Math.round(detail * 4)) + ' / 5 detail');
   }
@@ -1359,7 +1364,7 @@ export function App() {
     const sectionCues = all.filter((c) => c.id.startsWith('ml:section:'));
     const pendingSections = sectionCues.filter(c => !reviewedCandidateIds.current.has(c.id));
     const candidates = all.filter(c => !c.id.startsWith('ml:section:') && !reviewedCandidateIds.current.has(c.id)
-      && !markers.some(m => m.origin === 'analysis' && m.label === c.suggestedLabel && Math.abs(m.timestampSeconds - c.timestampSeconds) < 0.1));
+      && !markers.some(m => isAcceptedSuggestion(m, c)));
     sectionCues.forEach((c) => reviewedCandidateIds.current.add(c.id));
     if (sectionCues.length) {
       setMarkers((prev) => {
@@ -2357,6 +2362,7 @@ export function App() {
             if (mode === 'only' || mode === 'toggle') setFocusedMarkerId(id);
           }}
           onSelectRange={(from, to, add) => setSelectedMarkerIds((prev) => selectionInRange(markers, from, to, add ? prev : undefined))}
+          onHandPan={(active) => { handPanningRef.current = active; if (active) followAnimationRef.current = null; }}
           onMoveMarkers={(moves, gesture) => {
             const at = new Map(moves.map((mv) => [mv.id, mv.timestampSeconds]));
             setMarkers((prev) => prev.map((m) => (at.has(m.id) ? { ...m, timestampSeconds: at.get(m.id)! } : m)), gesture);

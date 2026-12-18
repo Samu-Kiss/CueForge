@@ -25,6 +25,9 @@ export function ContextMenu({ menu, onClose }: { menu: ContextMenuState; onClose
   const ref = useRef<HTMLDivElement>(null);
   const [place, setPlace] = useState({ left: menu.x, top: menu.y });
   const items = menu.items;
+  // Callers pass a new onClose on every render; the listeners below are set up once.
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
 
   useLayoutEffect(() => {
     const box = ref.current?.getBoundingClientRect();
@@ -37,21 +40,26 @@ export function ContextMenu({ menu, onClose }: { menu: ContextMenuState; onClose
 
   useEffect(() => {
     const previous = document.activeElement as HTMLElement | null;
-    ref.current?.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus();
-    const onPointer = (e: PointerEvent) => { if (!ref.current?.contains(e.target as Node)) onClose(); };
-    const onScroll = (e: Event) => { if (!ref.current?.contains(e.target as Node)) onClose(); };
+    const menuEl = ref.current;
+    menuEl?.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus();
+    const close = () => onCloseRef.current();
+    const onPointer = (e: PointerEvent) => { if (!ref.current?.contains(e.target as Node)) close(); };
+    const onScroll = (e: Event) => { if (!ref.current?.contains(e.target as Node)) close(); };
     window.addEventListener('pointerdown', onPointer, true);
     window.addEventListener('wheel', onScroll, true);
-    window.addEventListener('resize', onClose);
-    window.addEventListener('blur', onClose);
+    window.addEventListener('resize', close);
+    window.addEventListener('blur', close);
     return () => {
       window.removeEventListener('pointerdown', onPointer, true);
       window.removeEventListener('wheel', onScroll, true);
-      window.removeEventListener('resize', onClose);
-      window.removeEventListener('blur', onClose);
-      if (previous?.isConnected) previous.focus({ preventScroll: true });
+      window.removeEventListener('resize', close);
+      window.removeEventListener('blur', close);
+      // Give focus back only if nothing else took it (Rename focuses its name field).
+      const active = document.activeElement;
+      const unclaimed = !active || active === document.body || (menuEl?.contains(active) ?? false);
+      if (unclaimed && previous?.isConnected) previous.focus({ preventScroll: true });
     };
-  }, [onClose]);
+  }, []);
 
   const move = (step: number) => {
     const buttons = [...(ref.current?.querySelectorAll<HTMLButtonElement>('button:not(:disabled)') ?? [])];

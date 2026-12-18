@@ -14,9 +14,20 @@ logger.error = (msg, options) => {
   if (!refused) return logError(msg, options);
   if (!toldWaiting) {
     toldWaiting = true;
-    logger.info('Waiting for the analysis server on 127.0.0.1:8766…', { timestamp: true });
+    logger.info(backendReady
+      ? 'The analysis server on 127.0.0.1:8766 stopped answering.'
+      : 'Waiting for the analysis server on 127.0.0.1:8766…', { timestamp: true });
   }
 };
+// Once it answers, a later outage is reported again (once).
+let backendReady = false;
+const healthTimer = setInterval(async () => {
+  try {
+    const ok = (await fetch(`${api}/health`)).ok;
+    if (ok && (!backendReady || toldWaiting)) { backendReady = true; toldWaiting = false; }
+  } catch { /* not up yet, or down */ }
+}, 3000);
+healthTimer.unref();
 const vite = await createServer({
   customLogger: logger,
   server: {

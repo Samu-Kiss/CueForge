@@ -68,6 +68,8 @@ export interface DawTimelineProps {
   onSelectCue?: (markerId: string, mode: ClickMode) => void;
   onSelectRange?: (fromSeconds: number, toSeconds: number, add: boolean) => void;
   /** Moves several cues at once (dragging one of the selected cues). */
+  /** The middle-button hand pan started (true) or ended (false): page-follow waits meanwhile. */
+  onHandPan?: (active: boolean) => void;
   onMoveMarkers?: (moves: { id: string; timestampSeconds: number }[], gesture?: string) => void;
   onSelectMarker?: (markerId: string) => void;
   /** Highlight the flag of the focused cue. */
@@ -111,6 +113,7 @@ export function DawTimeline(props: DawTimelineProps) {
     if (handPan.current?.pointerId !== pointerId) return false;
     handPan.current = null;
     setHandPanning(false);
+    props.onHandPan?.(false);
     if (el.hasPointerCapture?.(pointerId)) el.releasePointerCapture(pointerId);
     return true;
   };
@@ -284,8 +287,9 @@ export function DawTimeline(props: DawTimelineProps) {
             onAuxClickCapture={(e) => { if (e.button === 1) e.preventDefault(); }}
             onContextMenu={(e) => {
               // Cue flags open their own menu; anywhere else on the timeline gets this one.
-              e.preventDefault();
+              // Text fields keep the browser's menu (paste); the section menu has its own.
               if ((e.target as HTMLElement).closest('.section-menu, input')) return;
+              e.preventDefault();
               const at = pointerTime(e.clientX, e.currentTarget, true);
               const stamp = `${Math.floor(at / 60)}:${(at % 60).toFixed(2).padStart(5, '0')}`;
               setCueMenu({
@@ -305,6 +309,7 @@ export function DawTimeline(props: DawTimelineProps) {
               e.stopPropagation();
               handPan.current = { pointerId: e.pointerId, startX: e.clientX, start: viewport, width: Math.max(1, e.currentTarget.clientWidth) };
               setHandPanning(true);
+              props.onHandPan?.(true);
               try { e.currentTarget.setPointerCapture?.(e.pointerId); } catch { /* pointer already gone */ }
             }}
             onPointerMoveCapture={(e) => {
@@ -584,8 +589,9 @@ export function DawTimeline(props: DawTimelineProps) {
                       setRenamingId(m.id);
                     }}
                     onContextMenu={(ev) => {
-                      ev.preventDefault();
                       ev.stopPropagation();
+                      if ((ev.target as HTMLElement).closest('input')) return; // the rename field keeps paste
+                      ev.preventDefault();
                       openCueMenu(m, ev.clientX, ev.clientY, compiledInfo?.cueNumber);
                     }}
                     onKeyDown={(ev) => {
@@ -603,7 +609,8 @@ export function DawTimeline(props: DawTimelineProps) {
                         openCueMenu(m, box.left, box.bottom + 2, compiledInfo?.cueNumber);
                         return;
                       }
-                      if (ev.key === 'ArrowLeft' || ev.key === 'ArrowRight') {
+                      // Alt + arrows move the whole selection by a beat: App handles that.
+                      if ((ev.key === 'ArrowLeft' || ev.key === 'ArrowRight') && !ev.altKey) {
                         ev.preventDefault();
                         ev.stopPropagation();
                         const step = ev.shiftKey ? 0.25 : 0.05;
