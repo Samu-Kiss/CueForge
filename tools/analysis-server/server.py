@@ -21,6 +21,7 @@ from threading import Lock
 import numpy as np
 
 from cueforge_bridge import Bridge, McpServer, save_agent_file
+from timecode_out import TimecodeSender
 
 HOST = os.environ.get('CUEFORGE_HOST', '127.0.0.1')
 PORT = int(os.environ.get('CUEFORGE_PORT', '8765'))
@@ -35,6 +36,8 @@ _lock = Lock()  # one analysis at a time: the GPU has little memory
 # Agents (MCP on /mcp) reach the app open in the browser through this bridge (/bridge/*).
 BRIDGE = Bridge()
 MCP = McpServer(BRIDGE)
+# Art-Net timecode out, driven by the app's transport (/timecode).
+TIMECODE = TimecodeSender()
 MAX_JSON_BODY = 4 * 1024 * 1024
 
 
@@ -222,7 +225,21 @@ class Handler(BaseHTTPRequestHandler):
       return self._json(200, {'ok': True})
     return self._json(404, {'error': 'not found'})
 
+  def _timecode(self):
+    if not origin_allowed(self.headers.get('Origin', '')):
+      return self._json(403, {'error': 'origin not allowed'})
+    if self.command == 'GET':
+      return self._json(200, TIMECODE.status())
+    body = self._read_json()
+    try:
+      data = json.loads(body or b'{}')
+      return self._json(200, TIMECODE.update(data))
+    except (ValueError, TypeError) as error:
+      return self._json(400, {'error': str(error)})
+
   def do_GET(self):
+    if self.path.split('?')[0] == '/timecode':
+      return self._timecode()
     if self.path.split('?')[0] == '/mcp':
       # No server-to-client stream: every answer comes back on its POST.
       self.send_response(405)
@@ -239,7 +256,7 @@ class Handler(BaseHTTPRequestHandler):
     import torch
     gpu = torch.cuda.get_device_name(0) if torch.cuda.is_available() else None
     from cueforge_analysis import drums as drum_model
-    self._json(200, {'ok': True, 'version': VERSION, 'device': device_name(), 'gpu': gpu, 'busy': _lock.locked(), 'drums': drum_model.available(), 'agents': True})
+    self._json(200, {'ok': True, 'version': VERSION, 'device': device_name(), 'gpu': gpu, 'busy': _lock.locked(), 'drums': drum_model.available(), 'agents': True, 'timecode': True})
 
   def do_POST(self):
     path = self.path.split('?')[0]
@@ -247,6 +264,8 @@ class Handler(BaseHTTPRequestHandler):
       return self._mcp()
     if path.startswith('/bridge/'):
       return self._bridge(path)
+    if path == '/timecode':
+      return self._timecode()
     if path != '/analyze':
       return self._json(404, {'error': 'not found'})
     if not origin_allowed(self.headers.get('Origin', '')):
@@ -305,7 +324,7 @@ class Handler(BaseHTTPRequestHandler):
       self._json(500, {'error': str(error)})
 
   def log_message(self, fmt, *args):
-    if self.path.startswith('/bridge/'):
+    if self.path.startswith(('/bridge/', '/timecode')):
       return  # the open app polls all the time
     sys.stderr.write('[cueforge-analysis] ' + (fmt % args) + '\n')
 

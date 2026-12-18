@@ -35,6 +35,18 @@ the hits and find crashes and rolls. **Its weights are CC BY-NC-SA 4.0 (non-comm
 not part of CueForge and are installed separately. Without ADTOF the server works as before and the
 app falls back to its own, rougher band analysis. `/health` reports `"drums": true` when it is in.
 
+## Timecode out to grandMA3 (Art-Net)
+
+While the song plays, this server sends Art-Net timecode (ArtTimeCode, UDP 6454, stream ID 0)
+so a grandMA3 timecode show follows CueForge. Turn it on with **TC out** in the timeline toolbar
+and type the destination IP: the console, or the interface MA3 onPC uses for Art-Net on this PC.
+It uses the project's frame rate and start offset, the same as the exported timecode show.
+
+In grandMA3: Menu > DMX Protocols > Art-Net > Timecode, turn on Enable Input, add a row in Mode
+Input with Stream ID 0 and a Timecode Slot, then set that slot as the TC Slot of the timecode show.
+The app reports the transport to `POST /timecode` about four times a second; the server stops
+sending when playback stops or the app goes quiet for 3 seconds.
+
 ## Notes
 
 - Also serves the built app from `../../dist` (`CUEFORGE_APP_DIR` changes it) with the

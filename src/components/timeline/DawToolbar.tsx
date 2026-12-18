@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Keyboard, Scissors, Grid3x3, Magnet, Maximize2, Minus, Pause, Play, Plus, SkipBack, Timer, ZoomIn } from 'lucide-react';
+import { Keyboard, Radio, Scissors, Grid3x3, Magnet, Maximize2, Minus, Pause, Play, Plus, SkipBack, Timer, ZoomIn } from 'lucide-react';
 import type { BeatGridPoint } from '../../types/cueforge';
 import type { TimeSignature } from '../../core/metronome';
 import type { TimelineViewport } from '../../core/timelineNavigation';
@@ -23,7 +23,7 @@ function LiveReadout({ config, beatGrid }: { config: LiveTimecodeConfig; beatGri
 }
 
 /** A toolbar button that opens a small panel under it. */
-function Popover({ label, title, children }: { label: ReactNode; title: string; children: ReactNode }) {
+function Popover({ label, title, children, active }: { label: ReactNode; title: string; children: ReactNode; active?: boolean }) {
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -36,7 +36,7 @@ function Popover({ label, title, children }: { label: ReactNode; title: string; 
   }, [open]);
   return (
     <div className="daw-popover" ref={rootRef}>
-      <button type="button" className="daw-btn" aria-expanded={open} title={title} onClick={() => setOpen((v) => !v)}>{label}</button>
+      <button type="button" className={`daw-btn${active ? ' is-on' : ''}`} aria-expanded={open} title={title} onClick={() => setOpen((v) => !v)}>{label}</button>
       {open && <div className="daw-popover-panel" role="dialog" aria-label={title}>{children}</div>}
     </div>
   );
@@ -65,6 +65,8 @@ export interface DawToolbarProps {
   snapMode: SnapMode;
   /** Tempo, signature, metronome volume and count-in. */
   tempoPanel: ReactNode;
+  /** Art-Net timecode out to grandMA3: its settings panel and live state. */
+  timecodeOut?: { panel: ReactNode; enabled: boolean; state: string };
   timeSignature: TimeSignature;
   viewport: TimelineViewport;
 }
@@ -89,6 +91,13 @@ export function DawToolbar(props: DawToolbarProps) {
           {props.isPlaying ? <Pause size={16} /> : <Play size={16} />}
         </button>
         <LiveReadout config={props.config} beatGrid={props.beatGrid} />
+        {props.timecodeOut && (
+          <Popover title="Send timecode to grandMA3 (Art-Net)" active={props.timecodeOut.enabled} label={
+            <><Radio size={14} aria-hidden="true" /><span>TC out</span><span className={`tc-out-dot is-${props.timecodeOut.state}`} aria-hidden="true" /></>
+          }>
+            {props.timecodeOut.panel}
+          </Popover>
+        )}
       </div>
 
       <div className="daw-group">

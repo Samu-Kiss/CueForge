@@ -32,7 +32,7 @@ const vite = await createServer({
   customLogger: logger,
   server: {
     host: '127.0.0.1', port: 8765, strictPort: true,
-    proxy: { '/health': api, '/analyze': api, '/mcp': api, '/bridge': api },
+    proxy: { '/health': api, '/analyze': api, '/mcp': api, '/bridge': api, '/timecode': api },
     watch: { ignored: ['**/tools/analysis-server/.venv/**', '**/tools/analysis-server/agent-files/**', '**/_tmp/**'] },
   },
 });
