@@ -123,7 +123,6 @@ export function buildMa3BuildPlugin(
     includeTimecode: options.includeTimecode ?? true,
     timecodeSlot: timecodeSlotOf(config),
     songMacro: {
-      preferredNo: config.macroId,
       name: songMacroName(config),
       seqVar: SONG_SEQUENCE_VARIABLE,
       tcVar: SONG_TIMECODE_VARIABLE,

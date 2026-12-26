@@ -114,7 +114,7 @@ ${includeTimecode ? `     gma3_library/datapools/timecodes/${bundle.timecodeFile
      a) checks Sequence ${config.sequenceId}${includeTimecode ? ` and Timecode ${config.timecodeId}` : ''}; if a slot is busy it asks
         whether to overwrite it, use the next free slot, or a number you type;
      b) creates the Sequence with all ${show.cues.length} cues (trigger Go, fade, delay);
-${includeTimecode ? `     c) writes and imports the Timecode for the active DataPool, with ${show.events.filter((e) => e.inTimecode).length} events;\n` : ''}${includeAppearances ? '     d) reuses CueForge Appearances that already exist and creates only the missing ones;\n' : ''}     e) creates the song macro (see 4), from Macro ${config.macroId} on;
+${includeTimecode ? `     c) writes and imports the Timecode for the active DataPool, with ${show.events.filter((e) => e.inTimecode).length} events;\n` : ''}${includeAppearances ? '     d) reuses CueForge Appearances that already exist and creates only the missing ones;\n' : ''}     e) creates the song macro (see 4) in the same number as the Sequence;
      f) shows a summary of the slots it used.
 
 3. ALTERNATIVE: THE BUILD MACRO (only for empty slots, no questions asked)
@@ -123,8 +123,13 @@ ${includeTimecode ? `   The timecode track targets ShowData.DataPools.${dataPool
      Import Macro Library "${macroFileName}" At Macro ${config.macroId}
      Go Macro ${config.macroId}
    A macro cannot stop itself: if the slots are busy it overwrites them.
-   It also imports the song macro into Macro ${config.macroId + 1}.
-
+${config.macroId === config.sequenceId
+  ? `   Then replace it with the song macro (same number as the Sequence):
+     Delete Macro ${config.macroId} /NoConfirm
+     Import Macro Library "${bundle.songMacroFileName}" At Macro ${config.sequenceId}
+`
+  : `   It also imports the song macro into Macro ${config.sequenceId}.
+`}
 4. THE SONG MACRO (to run the show, one per song)
    Named like the song. Press it to get this song ready:
      - turns off the CueForge song selected before (its Sequence${includeTimecode ? ' and Timecode' : ''});

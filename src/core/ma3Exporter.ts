@@ -366,11 +366,14 @@ export function generateMa3ExportBundle(show: CompiledShow, options: { includeTi
       `Timecode ${tcId} follows Timecode slot ${timecodeSlotOf(config)}`
     );
   }
-  pushLine(
-    `Import Macro Library "${songMacroFileName(config)}" At Macro ${songMacroNo(config)}`,
-    `Song macro ${songMacroNo(config)}: selects this song and starts its timecode`,
-    '0.5'
-  );
+  // A running macro must not import over itself: then the song macro is imported by hand (README).
+  if (songMacroNo(config) !== config.macroId) {
+    pushLine(
+      `Import Macro Library "${songMacroFileName(config)}" At Macro ${songMacroNo(config)}`,
+      `Song macro ${songMacroNo(config)}: selects this song and starts its timecode`,
+      '0.5'
+    );
+  }
 
   // 6. Build grandMA3 2.5.x Macro XML
   const macroName = getMa3MacroName(config);

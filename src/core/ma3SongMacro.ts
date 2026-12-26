@@ -50,9 +50,9 @@ export function songMacroFileName(config: ExportConfiguration): string {
   return `CueForge_Song_${cleanExportTitle(config) || config.sequenceId}.xml`;
 }
 
-/** Macro slot the ZIP's build macro imports the song macro into: the one after the build macro. */
+/** Macro slot of the song macro: the same number as its Sequence. */
 export function songMacroNo(config: ExportConfiguration): number {
-  return config.macroId + 1;
+  return config.sequenceId;
 }
 
 export function timecodeSlotOf(config: ExportConfiguration): number {

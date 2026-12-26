@@ -259,16 +259,18 @@ local function song_macro_lines(seq_no, tc_no)
   return lines
 end
 
--- Store the song macro, named like the song: replaces the macro that already has that name,
--- otherwise takes the first free slot from the preferred number. Returns its number.
+-- Store the song macro, named like the song, in the same number as its Sequence. An older macro
+-- of this song elsewhere is removed. When another macro holds that number, the first free one
+-- after it is used. Returns its number.
 local function store_song_macro(name, seq_no, tc_no)
   local used = pool_usage(DataPool().Macros)
-  local no = find_by_name(used, name)
-  if no then
-    run("Delete Macro " .. no .. " /NoConfirm")
-  else
-    no = next_free(used, DATA.songMacro.preferredNo)
+  local old = find_by_name(used, name)
+  if old then
+    run("Delete Macro " .. old .. " /NoConfirm")
+    used[old] = nil
   end
+  local no = seq_no
+  if used[no] ~= nil then no = next_free(used, seq_no) end
   run("Store Macro " .. no .. " " .. q(name) .. " /NoConfirm")
   for i, line in ipairs(song_macro_lines(seq_no, tc_no)) do
     local ref = "Macro " .. no .. "." .. i

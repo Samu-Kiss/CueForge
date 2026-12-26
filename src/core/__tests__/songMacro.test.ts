@@ -35,7 +35,10 @@ describe('song macro', () => {
     const bundle = generateMa3ExportBundle(show);
     const commands = bundle.macroLines.map((l) => l.command);
     expect(commands).toContain('Set Timecode 101 Property "TCSlot" "3"');
-    expect(commands).toContain(`Import Macro Library "${bundle.songMacroFileName}" At Macro 102`);
+    // Build macro and Sequence share 101: the running macro must not import over itself.
+    expect(commands.some((c) => c.startsWith('Import Macro Library'))).toBe(false);
+    const other = generateMa3ExportBundle(compileShow(markers, { ...config, macroId: 90 }));
+    expect(other.macroLines.map((l) => l.command)).toContain(`Import Macro Library "${bundle.songMacroFileName}" At Macro 101`);
     expect(bundle.songMacroXml).toContain('<Macro Name="GRANDE ERES">');
     expect(bundle.songMacroXml).toContain('Command="Go Timecode 101"');
     const noTc = generateMa3ExportBundle(show, { includeTimecode: false });
