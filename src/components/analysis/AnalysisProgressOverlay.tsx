@@ -19,7 +19,7 @@ const STEP_LABELS: Record<StepId, string> = {
   models: 'Load analysis models',
   beats: 'Beats, bars and tempo',
   sections: 'Song sections',
-  events: 'Drops, builds and breakdowns',
+  events: 'Musical moments',
 };
 
 function currentStep(run: AnalysisRunState): StepId {
@@ -32,8 +32,11 @@ function currentStep(run: AnalysisRunState): StepId {
 function stepProgress(run: AnalysisRunState, step: StepId): number | null {
   const s = run.status;
   if (step === 'import' && run.importing) return run.importing.done / Math.max(1, run.importing.total);
-  if (step === 'models' && s?.phase === 'downloading') return s.loaded / Math.max(1, s.total);
-  if (step === 'beats' && s?.phase === 'analyzing' && s.stage === 'beats') return s.fraction;
+  if (step === 'models' && s?.phase === 'downloading' && s.total > 0) return Math.min(1, s.loaded / s.total);
+  if (s?.phase === 'analyzing' && s.stage === step) {
+    if (step === 'beats' || step === 'events') return s.fraction;
+    if (s.localPhase === 'separating' && s.fraction > 0) return s.fraction;
+  }
   return null;
 }
 
@@ -57,6 +60,7 @@ export function AnalysisProgressOverlay({ run, onCancel }: { run: AnalysisRunSta
   const steps: StepId[] = run.importing ? ['import', 'models', 'beats', 'sections', 'events'] : ['models', 'beats', 'sections', 'events'];
   const active = currentStep(run);
   const activeIndex = steps.indexOf(active);
+  const percent = stepProgress(run, active);
   const seconds = Math.max(0, Math.round((now - run.startedAt) / 1000));
   const detail = active === 'import' && run.importing
     ? `Decoding stem ${Math.min(run.importing.done + 1, run.importing.total)} of ${run.importing.total}…`
@@ -74,7 +78,7 @@ export function AnalysisProgressOverlay({ run, onCancel }: { run: AnalysisRunSta
         <ol className="analysis-steps">
           {steps.map((step, i) => {
             const state = i < activeIndex ? 'done' : i === activeIndex ? 'active' : 'pending';
-            const progress = state === 'active' ? stepProgress(run, step) : null;
+            const value = percent === null ? undefined : Math.round(percent * 100);
             return (
               <li key={step} className={`analysis-step is-${state}`}>
                 <span className="analysis-step-icon" aria-hidden="true">
@@ -83,17 +87,17 @@ export function AnalysisProgressOverlay({ run, onCancel }: { run: AnalysisRunSta
                 <span className="analysis-step-label">{STEP_LABELS[step]}</span>
                 {step === 'beats' && run.bpm ? <span className="analysis-step-result mono">{run.bpm.toFixed(1)} BPM · {run.beatsPerBar}/4</span> : null}
                 {step === 'sections' && run.sections ? <span className="analysis-step-result mono">{run.sections} sections</span> : null}
-                {progress !== null && (
-                  <span className="analysis-step-bar" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(progress * 100)}>
-                    <span style={{ width: `${Math.round(progress * 100)}%` }} />
+                {state === 'active' && (
+                  <span className="analysis-step-bar" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-label={detail} aria-valuenow={value}>
+                    <span style={value === undefined ? undefined : { width: `${value}%` }} />
                   </span>
                 )}
               </li>
             );
           })}
         </ol>
-        <p className="analysis-detail" role="status" aria-live="polite">{detail}</p>
-        <p className="analysis-hint">Results appear on the timeline as each step finishes. You can review and confirm them when it is done.</p>
+        <p className="analysis-detail" role="status" aria-live="polite">{detail}{percent !== null && active !== 'models' && active !== 'import' ? ' · ' + Math.round(percent * 100) + '%' : ''}</p>
+        <p className="analysis-hint">Step {activeIndex + 1} of {steps.length} · Results appear on the timeline as each step finishes.</p>
         <button ref={cancelRef} type="button" className="btn btn-sm" onClick={onCancel}>
           <X size={14} aria-hidden="true" /> Stop analysis
         </button>

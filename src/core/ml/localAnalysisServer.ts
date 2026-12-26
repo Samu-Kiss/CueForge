@@ -95,9 +95,9 @@ export function encodeAnalyzeBody(sampleRate: number, sources: { name: string; s
 export async function analyzeOnLocalServer(
   wave: Float32Array,
   sampleRate: number,
-  options: { url?: string; signal?: AbortSignal; stemsRate?: number } = {},
+  options: { url?: string; signal?: AbortSignal; progressId?: string; stemsRate?: number } = {},
 ): Promise<LocalAnalysisResult> {
-  const body = encodeAnalyzeBody(sampleRate, [{ name: 'mix', samples: wave }], options.stemsRate ? { stemsRate: options.stemsRate } : {});
+  const body = encodeAnalyzeBody(sampleRate, [{ name: 'mix', samples: wave }], { stemsRate: options.stemsRate, progressId: options.progressId });
   const response = await fetch(`${options.url ?? LOCAL_ANALYSIS_URL}/analyze`, {
     method: 'POST',
     mode: 'cors',

@@ -7,7 +7,6 @@ import { BeatGridPoint } from '../../types/cueforge';
 import { TransientCandidate } from '../multiBandAnalysis';
 import { BEAT_THIS_SR } from './beatThisFrontend';
 import type { AnalysisProgress, PartialSongAnalysis, SongAnalysis } from './musicAnalysis';
-import type { DownloadProgress } from './modelStore';
 import { LOCAL_ANALYSIS_URL, localServerEnabled, probeLocalServer } from './localAnalysisServer';
 import type { WorkerRequest, WorkerResponse } from './musicAnalysis.worker';
 import type { SongEvent, SongSection } from './songStructure';
@@ -24,7 +23,7 @@ export type MusicAnalysisStatus =
   | { phase: 'connecting' }
   | { phase: 'downloading'; loaded: number; total: number }
   | { phase: 'loading-models' }
-  | { phase: 'analyzing'; stage: AnalysisProgress['stage']; fraction: number; backend?: string; server?: string };
+  | (AnalysisProgress & { phase: 'analyzing'; backend?: string; server?: string });
 
 /** Thrown when a newer analysis replaced this one; callers can ignore it. */
 export class AnalysisSuperseded extends Error {}
@@ -88,14 +87,13 @@ export async function analyzeSongWithModels(
 ): Promise<SongAnalysis & { backend: string }> {
   const started = performance.now();
   const elapsed = () => `${((performance.now() - started) / 1000).toFixed(1)} s`;
-  // Once the local server answers, every 'analyzing' status says where the sections come from.
   let serverDevice: string | undefined;
-  const status = (next: MusicAnalysisStatus) => options.onStatus?.(next.phase === 'analyzing' && serverDevice ? { ...next, server: serverDevice } : next);
+  const status = (next: MusicAnalysisStatus) => options.onStatus?.(next.phase === 'analyzing' && next.stage === 'sections' && next.localPhase !== 'fallback' && serverDevice ? { ...next, server: serverDevice } : next);
   status({ phase: 'preparing' });
   log(`start: ${buffer.duration.toFixed(1)} s of audio, ${buffer.numberOfChannels} ch @ ${buffer.sampleRate} Hz`);
   const [wave, server] = await Promise.all([resampleForAnalysis(buffer), localServerEnabled() ? probeLocalServer() : Promise.resolve(null)]);
   log(`resampled to 22050 Hz mono in ${elapsed()}`);
-  if (server) serverDevice = server.gpu ? `${server.device}, ${server.gpu}` : server.device;
+  if (server) serverDevice = server.device === 'cuda' ? (server.gpu || 'GPU') : 'CPU';
   log(server
     ? `local analysis server found (${server.device}${server.gpu ? `, ${server.gpu}` : ''}): sections from All-In-One`
     : localServerEnabled()
@@ -129,7 +127,6 @@ function runInWorker(
 ): Promise<SongAnalysis & { backend: string }> {
   const w = getWorker();
   const id = nextId++;
-  const downloads = new Map<string, DownloadProgress>();
   let phase: 'network' | 'engine' | 'inference' = 'network';
   return new Promise((resolve, reject) => {
     let watchdog = 0;
@@ -169,10 +166,10 @@ function runInWorker(
       if (message.id !== id) return;
       arm();
       if (message.type === 'download') {
-        downloads.set(message.progress.model, message.progress);
-        const all = [...downloads.values()];
-        if (all.every((p) => p.phase === 'connecting')) status({ phase: 'connecting' });
-        else status({ phase: 'downloading', loaded: all.reduce((s, p) => s + p.loaded, 0), total: all.reduce((s, p) => s + p.total, 0) });
+        const { phase, loaded, total } = message.progress;
+        if (phase === 'connecting') status({ phase });
+        else if (phase === 'cached') status({ phase: 'loading-models' });
+        else status({ phase, loaded, total });
         if (message.progress.phase !== 'downloading') log(`${message.progress.model}: ${message.progress.phase} (${elapsed()})`);
       } else if (message.type === 'partial') {
         options.onPartial?.(message.partial);
@@ -183,10 +180,10 @@ function runInWorker(
         armGpu();
       } else if (message.type === 'progress') {
         phase = 'inference';
-        if (message.progress.fraction === 0) log(`${message.progress.stage} on ${message.backend} (${elapsed()})`);
+        if (message.progress.fraction === 0 && message.progress.stage !== 'sections') log(`${message.progress.stage} on ${message.backend} (${elapsed()})`);
         // The first finished beat chunk proves the GPU path works.
         if (message.backend !== 'webgpu' || (message.progress.stage === 'beats' && message.progress.fraction > 0) || message.progress.stage === 'sections' || message.progress.stage === 'events') window.clearTimeout(gpuWatchdog);
-        status({ phase: 'analyzing', stage: message.progress.stage, fraction: message.progress.fraction, backend: message.backend });
+        status({ phase: 'analyzing', ...message.progress, backend: message.backend });
       } else {
         finish();
         if (message.type === 'result') {
@@ -387,17 +384,25 @@ export function describeStatus(status: MusicAnalysisStatus): string {
     case 'connecting': return 'Connecting to the model server (huggingface.co)…';
     case 'downloading': {
       const mb = (n: number) => (n / 1e6).toFixed(0);
+      if (!status.total) return 'Downloading analysis models · ' + mb(status.loaded) + ' MB…';
       return `Downloading analysis models (first time only): ${mb(status.loaded)} / ${mb(status.total)} MB…`;
     }
     case 'loading-models': return 'Starting the analysis engine…';
     case 'analyzing': {
-      const stage = { spectrogram: 'Reading the audio', beats: 'Tracking beats and downbeats', sections: 'Finding song sections', events: 'Finding drops and builds' }[status.stage];
-      const percent = status.stage === 'beats' ? ` ${Math.round(status.fraction * 100)}%` : '';
-      // Sections come from the local server when it runs; only the beat model runs in the browser.
-      if (status.stage === 'sections' && status.server) return `Finding song sections with All-In-One (${status.server})…`;
-      const engine = status.backend === 'wasm' ? ' (in the browser without WebGPU: slower)' : '';
-      const where = status.server && status.stage === 'beats' ? `; All-In-One works on ${status.server} meanwhile` : '';
-      return `${stage}…${percent}${engine}${where}`;
+      if (status.stage === 'spectrogram') return 'Reading the audio…';
+      if (status.stage === 'events') return 'Finding musical moments…';
+      if (status.stage === 'beats') {
+        const engine = status.backend === 'webgpu' ? 'GPU' : 'CPU';
+        return 'Tracking beats · Browser ' + engine;
+      }
+      if (status.localPhase === 'fallback') return 'Local analysis unavailable · Switching to LinkSeg in the browser…';
+      if (!status.server) return 'Finding sections · LinkSeg in the browser';
+      if (status.localPhase === 'queued') return 'Waiting for the local server…';
+      if (status.localPhase === 'returning') return 'Receiving tracks from the local server…';
+      const task = status.localPhase === 'separating' ? 'Separating tracks'
+        : status.localPhase === 'drums' ? 'Detecting drum hits'
+        : status.localPhase === 'structure' ? 'Finding sections with All-In-One' : 'Analyzing the song';
+      return task + ' · Local server (' + status.server + ')';
     }
   }
 }

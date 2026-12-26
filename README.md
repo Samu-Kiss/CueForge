@@ -44,7 +44,7 @@ CueForge bridges music production, audio analysis, and lighting design. It trans
 - **Frame Rate Support:** Native frame-accurate timecode generation for **24 fps**, **25 fps**, **29.97 fps (Drop-Frame)**, and **30 fps**.
 - **Deterministic Event Destination:** Employs target-specific `Go+` commands linked explicitly with `CueDestination`, ensuring scrubbing or jumping anywhere on the timeline reliably triggers the correct cue state. Optional `Goto(Status)` mode supported.
 - **Appearance & Color Tagging:** Automatically exports MA3 Appearance XML definitions with visual color coding matching cue categories (Structure, Hit, FX, Notes).
-- **All-in-one ZIP Export:** Bundles MA3 XML show files, sequence macros, appearance assets, and README deployment instructions into a single download.
+- **All-in-one ZIP Export:** Bundles MA3 XML show files, the grandMA3 build plugin, appearance assets, and README deployment instructions into a single download.
 
 ### 💾 Projects & Persistence
 - **Project library:** a start screen lists every saved show; create, open, rename, duplicate, back up and delete projects. The demo opens as its own copy.
@@ -64,7 +64,7 @@ flowchart LR
     E --> F[grandMA3 Compiler]
     F --> G[MA3 Sequence XML]
     F --> H[MA3 Timecode Show XML]
-    F --> I[Appearance XML & Macro Pack]
+    F --> I[Appearance XML & Plugin]
     F --> J[LTC Audio Output]
 ```
 

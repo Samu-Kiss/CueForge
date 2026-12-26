@@ -46,7 +46,11 @@ export interface SongAnalysis {
 }
 
 export type AnalysisStage = 'spectrogram' | 'beats' | 'sections' | 'events';
-export interface AnalysisProgress { stage: AnalysisStage; fraction: number }
+export interface AnalysisProgress {
+  stage: AnalysisStage;
+  fraction: number;
+  localPhase?: 'queued' | 'separating' | 'structure' | 'drums' | 'returning' | 'fallback';
+}
 
 export interface AnalyzeSongOptions {
   sensitivity?: number;
@@ -103,13 +107,15 @@ export async function analyzeSong(
 
   progress({ stage: 'events', fraction: 0 });
   const bars = normaliseBarFeatures(computeBarFeatures(spect, frames, barsFromBeats(grid.map((g) => g.time), downbeats, durationSeconds, beatsPerBar)));
+  progress({ stage: 'events', fraction: 0.25 });
   const refined = refineSections(rawSections, bars);
   const entries = external?.vocals ? vocalEntries(external.vocals) : undefined;
   const aligned = entries ? alignSectionsToVocals(refined, entries, grid.map((g) => g.time), beatsPerBar) : refined;
   const sections = describeSections(aligned, bars);
   const events = detectEvents(bars, { sensitivity: options.sensitivity, boundaries: refined.slice(1).map((s) => s.start) });
+  progress({ stage: 'events', fraction: 0.5 });
   const moments = songMoments(external?.stems && Object.keys(external.stems).length ? envelopesFromStems(external.stems) : envelopesFromMix(toEnvelopeRate(wave22k, BEAT_THIS_SR)), grid, beatsPerBar, external?.drumHits ?? undefined);
-  progress({ stage: 'events', fraction: 1 });
+  progress({ stage: 'events', fraction: 0.75 });
   if (external?.stems) {
     const parts = external.stems;
     moments.push(...spotlights((['vocals','drums','bass','other'] as const).flatMap(key => {
@@ -118,6 +124,7 @@ export async function analyzeSong(
         key === 'other' ? 'melody' : key, [samples], 22050)] : [];
     })));
   }
+  progress({ stage: 'events', fraction: 1 });
   const drumHits = external?.drumHits ?? undefined;
   return { durationSeconds, bpm, beats, grid, downbeats, beatsPerBar, sections, events, bars, moments, ...(entries ? { vocalEntries: entries } : {}), ...(drumHits ? { drumHits } : {}) };
 }

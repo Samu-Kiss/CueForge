@@ -30,7 +30,7 @@ def get_model(name: str = 'harmonix-all'):
   return _models[name]
 
 
-def demix(mix: np.ndarray, sample_rate: int) -> Dict[str, np.ndarray]:
+def demix(mix: np.ndarray, sample_rate: int, on_progress=None) -> Dict[str, np.ndarray]:
   """Separate a stereo or mono mix (channels, samples) into the four sources with htdemucs."""
   from demucs.apply import apply_model
   if 'htdemucs' not in _models:
@@ -45,8 +45,17 @@ def demix(mix: np.ndarray, sample_rate: int) -> Dict[str, np.ndarray]:
     wav = AF.resample(wav, sample_rate, model.samplerate)
   ref = wav.mean(0)
   wav = (wav - ref.mean()) / (ref.std() + 1e-8)
+  # With one shift and sequential chunks, the next offset is the audio
+  # already covered, excluding overlap. Leave the final chunk to finish.
+  def chunk(info):
+    if info['state'] == 'start':
+      position = min(0.99, info['segment_offset'] / wav.shape[-1])
+      on_progress((info['model_idx_in_bag'] + position) / info['models'])
+
+  from inspect import signature
+  kwargs = {'callback': chunk} if on_progress and 'callback' in signature(apply_model).parameters else {}
   with torch.no_grad():
-    sources = apply_model(model, wav[None], device=device_name(), split=True, overlap=0.25, progress=False)[0]
+    sources = apply_model(model, wav[None], device=device_name(), split=True, overlap=0.25, progress=False, **kwargs)[0]
   sources = sources * (ref.std() + 1e-8) + ref.mean()
   out = {name: sources[i].mean(0).cpu().numpy() for i, name in enumerate(model.sources)}
   if model.samplerate != SAMPLE_RATE:

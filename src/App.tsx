@@ -18,8 +18,7 @@ import { removeReviewedCandidates } from './core/stemAnalysis';
 import { ProjectSnapshot, ProjectSummary, packStem, unpackStem, saveLibraryProject, readLibraryProject, listLibraryProjects, exportProjectArchive, importProjectArchive, deleteLibraryProject, renameLibraryProject, duplicateLibraryProject } from './core/projectLibrary';
 import { compileShow } from './core/compiler';
 import { validateCompiledShow } from './core/validator';
-import { generateMa3ExportBundle } from './core/ma3Exporter';
-import { generateEnhancedMa3ExportBundle } from './core/ma3AppearanceAndMarkers';
+import { buildMa3TimecodeXml, getMa3TimecodeFileName } from './core/ma3Exporter';
 import { buildGrandMa3UsbZip } from './core/zipExporter';
 import { sectionAt, sectionColor } from './core/sectionColors';
 import type { ParsedChart } from './core/chart/chartParser';
@@ -315,26 +314,21 @@ export function App() {
   );
 
   const validationReport = useMemo(
-    () => validateCompiledShow(compiledShow),
+    () => validateCompiledShow(compiledShow, false),
     [compiledShow]
   );
 
   const exportBundle = useMemo(() => {
     if (!validationReport.isValid) return null;
     try {
-      if (includeCueAppearances || includeMarkerTrack) {
-        return generateEnhancedMa3ExportBundle(compiledShow, {
-          includeCueAppearances,
-          baseAppearancePoolId,
-          includeMarkerTrack,
-          includeTimecode,
-        });
-      }
-      return generateMa3ExportBundle(compiledShow, { includeTimecode });
+      return {
+        timecodeXml: includeTimecode ? buildMa3TimecodeXml(compiledShow) : '',
+        timecodeFileName: getMa3TimecodeFileName(compiledShow.config),
+      };
     } catch {
       return null;
     }
-  }, [compiledShow, validationReport.isValid, includeCueAppearances, baseAppearancePoolId, includeMarkerTrack, includeTimecode]);
+  }, [compiledShow, validationReport.isValid, includeTimecode]);
 
 
   // Lookup map from marker ID to its compiled Cue & Event
@@ -1871,17 +1865,19 @@ export function App() {
     }
   }, [handleBpmChange]);
 
-  const handleExportUsbZip = useCallback(async () => {
-    if (!exportBundle) return;
-    try {
-      setIsExportingZip(true);
-      const zipBlob = await buildGrandMa3UsbZip(compiledShow, config, {
+  const buildUsbPackage = useCallback(() => buildGrandMa3UsbZip(compiledShow, config, {
         includeCueAppearances,
         baseAppearancePoolId,
         includeMarkerTrack,
         includeTimecode,
         sections: songSections,
-      });
+      }), [compiledShow, config, includeCueAppearances, baseAppearancePoolId, includeMarkerTrack, includeTimecode, songSections]);
+
+  const handleExportUsbZip = useCallback(async () => {
+    if (!exportBundle) return;
+    try {
+      setIsExportingZip(true);
+      const zipBlob = await buildUsbPackage();
       const url = URL.createObjectURL(zipBlob);
       const a = document.createElement('a');
       a.href = url;
@@ -1895,15 +1891,7 @@ export function App() {
     } finally {
       setIsExportingZip(false);
     }
-  }, [
-    exportBundle,
-    compiledShow,
-    config,
-    includeCueAppearances,
-    baseAppearancePoolId,
-    includeMarkerTrack,
-    includeTimecode,
-  ]);
+  }, [exportBundle, buildUsbPackage, config.songTitle]);
 
   const handleDownloadLtcWav = useCallback(() => {
     try {
@@ -2588,6 +2576,7 @@ export function App() {
               exportBundle={exportBundle}
               handleDownloadLtcWav={handleDownloadLtcWav}
               handleExportUsbZip={handleExportUsbZip}
+              buildUsbPackage={buildUsbPackage}
               isExportingZip={isExportingZip}
               isGeneratingLtc={isGeneratingLtc}
               validationReport={validationReport}

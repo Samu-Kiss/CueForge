@@ -86,7 +86,7 @@ export function buildMa3BuildPlugin(
   show: CompiledShow,
   options: Ma3PluginOptions = {}
 ): Ma3PluginBundle {
-  const validation = validateCompiledShow(show);
+  const validation = validateCompiledShow(show, false);
   if (!validation.isValid) {
     throw new Error(`Export validation failed: ${validation.errors.join(' | ')}`);
   }

@@ -14,7 +14,7 @@ import { computeTimecodeTimestamp } from './timecodeMath';
  * 7. Cue IDs and event references are unique and valid.
  * 8. The macro does not overwrite existing MA3 objects without explicit user authorization.
  */
-export function validateCompiledShow(show: CompiledShow): ExportValidationReport {
+export function validateCompiledShow(show: CompiledShow, includeMacro = true): ExportValidationReport {
   const checks: ValidationCheckResult[] = [];
   const errors: string[] = [];
   const warnings: string[] = [];
@@ -254,11 +254,10 @@ export function validateCompiledShow(show: CompiledShow): ExportValidationReport
     config.sequenceId >= 1 &&
     Number.isInteger(config.timecodeId) &&
     config.timecodeId >= 1 &&
-    Number.isInteger(config.macroId) &&
-    config.macroId >= 1;
+    (!includeMacro || (Number.isInteger(config.macroId) && config.macroId >= 1));
 
   if (!idsValidAndUnique) {
-    errors.push('Sequence ID, Timecode ID, and Macro ID must be positive integers (>= 1).');
+    errors.push(!includeMacro ? 'Sequence and Timecode IDs must be positive integers.' : 'Sequence ID, Timecode ID, and Macro ID must be positive integers (>= 1).');
   }
 
   for (let i = 0; i < cues.length; i++) {
@@ -282,7 +281,7 @@ export function validateCompiledShow(show: CompiledShow): ExportValidationReport
     title: 'Unique & Sequential Cue IDs and Pool References',
     passed: idsValidAndUnique,
     details: idsValidAndUnique
-      ? `Cues 1..${cues.length} and Events 1..${events.length} are strictly sequential and unique (Seq ${config.sequenceId}, TC ${config.timecodeId}, Macro ${config.macroId}).`
+      ? `Cues 1..${cues.length} and Events 1..${events.length} are strictly sequential and unique (Seq ${config.sequenceId}, TC ${config.timecodeId}${includeMacro ? ', Macro ' + config.macroId : ''}).`
       : 'Invalid or non-unique Cue IDs, Event indices, or Pool numbers.',
     severity: 'error',
   });
@@ -292,7 +291,7 @@ export function validateCompiledShow(show: CompiledShow): ExportValidationReport
     id: 'overwrite-protection',
     title: 'grandMA3 Object Overwrite Protection',
     passed: true,
-    details: config.allowOverwriteExistingObjects
+    details: !includeMacro ? 'The plugin asks how to handle occupied slots.' : config.allowOverwriteExistingObjects
       ? `Explicit user authorization GRANTED to overwrite Sequence ${config.sequenceId} and Timecode ${config.timecodeId}.`
       : `Safe mode active: Macro will verify Sequence ${config.sequenceId} and Timecode ${config.timecodeId} are empty and abort with a confirmation dialog if occupied.`,
     severity: 'warning',

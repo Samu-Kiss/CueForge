@@ -32,6 +32,7 @@ APP_DIR = os.path.abspath(os.environ.get('CUEFORGE_APP_DIR', os.path.join(os.pat
 MAX_BODY = 1024 * 1024 * 1024  # 1 GiB: four 10-minute stems at 44.1 kHz fit easily
 VERSION = 1
 
+_progress = {}  # Only active requests, no audio or filenames.
 _lock = Lock()  # one analysis at a time: the GPU has little memory
 # Agents (MCP on /mcp) reach the app open in the browser through this bridge (/bridge/*).
 BRIDGE = Bridge()
@@ -238,6 +239,8 @@ class Handler(BaseHTTPRequestHandler):
       return self._json(400, {'error': str(error)})
 
   def do_GET(self):
+    if self.path.startswith('/analyze/progress/'):
+      return self._json(200, _progress.get(self.path.rsplit('/', 1)[-1], {}))
     if self.path.split('?')[0] == '/timecode':
       return self._timecode()
     if self.path.split('?')[0] == '/mcp':
@@ -260,6 +263,9 @@ class Handler(BaseHTTPRequestHandler):
 
   def do_POST(self):
     path = self.path.split('?')[0]
+    if path.startswith('/usb/'):
+      import usb_export
+      return usb_export.handle(self, path)
     if path == '/mcp':
       return self._mcp()
     if path.startswith('/bridge/'):
@@ -274,6 +280,12 @@ class Handler(BaseHTTPRequestHandler):
     if length <= 4 or length > MAX_BODY:
       return self._json(413, {'error': 'body too large or empty'})
     body = self.rfile.read(length)
+    key = None
+
+    def report(phase, fraction=0):
+      if key:
+        _progress[key] = {'phase': phase, 'fraction': fraction}
+
     try:
       header, sources = parse_body(body)
       from cueforge_analysis.analyze import SOURCES, analyze_sources, demix, device_name
@@ -282,14 +294,20 @@ class Handler(BaseHTTPRequestHandler):
       if rate != SAMPLE_RATE:
         sources = {name: resample(wave, rate, SAMPLE_RATE) for name, wave in sources.items()}
       started = time.time()
+      token = header.get('progressId')
+      if isinstance(token, str) and 0 < len(token) <= 64:
+        key = token
+      report('queued')
       with _lock:
         separated = False
         if not any(name in sources for name in SOURCES):
           mix = sources.get('mix')
           if mix is None:
             return self._json(400, {'error': 'send a mix or the four stems'})
-          sources = demix(mix, SAMPLE_RATE)
+          report('separating')
+          sources = demix(mix, SAMPLE_RATE, on_progress=lambda f: report('separating', f))
           separated = True
+        report('structure')
         result = analyze_sources(sources, with_activations=bool(header.get('activations')))
         vocals = sources.get('vocals')
         # Each drum hit by class (kick, snare, tom, hi-hat, cymbal), when ADTOF is installed.
@@ -297,9 +315,11 @@ class Handler(BaseHTTPRequestHandler):
         if 'drums' in sources:
           from cueforge_analysis import drums as drum_model
           try:
+            report('drums')
             drum_hits = drum_model.transcribe(sources['drums'], SAMPLE_RATE, device_name())
           except Exception:  # the sections still go back
             traceback.print_exc()
+      report('returning')
       payload = {
         'version': VERSION,
         'device': device_name(),
@@ -322,9 +342,11 @@ class Handler(BaseHTTPRequestHandler):
     except Exception as error:  # report the failure to the browser instead of dropping the connection
       traceback.print_exc()
       self._json(500, {'error': str(error)})
+    finally:
+      _progress.pop(key, None)
 
   def log_message(self, fmt, *args):
-    if self.path.startswith(('/bridge/', '/timecode')):
+    if self.path.startswith(('/bridge/', '/timecode', '/analyze/progress/')):
       return  # the open app polls all the time
     sys.stderr.write('[cueforge-analysis] ' + (fmt % args) + '\n')
 

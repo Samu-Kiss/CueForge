@@ -97,6 +97,15 @@ function invariantCounts() {
 
 
 
+async function downloadPlugin(user: ReturnType<typeof userEvent.setup>) {
+  const count = downloads.length;
+  await user.click(screen.getByRole('button', { name: 'Download ZIP' }));
+  await waitFor(() => expect(downloads).toHaveLength(count + 1));
+  const zip = await JSZip.loadAsync(await blobBytes(downloads[count].blob));
+  expect(Object.keys(zip.files).some(path => path.includes('/macros/') || path.endsWith('.cmd'))).toBe(false);
+  return zip.file(/plugins\/.*\.lua$/)[0].async('string');
+}
+
 describe('Mark and export flow', () => {
   it('starts from the demo show with markers, cues and events in sync', async () => {
     await renderApp();
@@ -201,7 +210,7 @@ describe('Mark and export flow', () => {
     expect(invariantCounts().cues).toBe(before.cues + 1);
   });
 
-  it('exports the grandMA3 macro and timecode XML including the new marker', async () => {
+  it('exports the grandMA3 plugin and timecode XML including the new marker', async () => {
     const user = userEvent.setup();
     await renderApp();
     const { markers } = invariantCounts();
@@ -211,23 +220,19 @@ describe('Mark and export flow', () => {
     await user.type(screen.getByRole('textbox', { name: 'Note for cue 1' }), 'Wash azul lento');
     await user.click(screen.getByRole('tab', { name: /^Export/ }));
 
-    if (!screen.queryByRole('button', { name: 'Macro XML' })) await user.click(screen.getByRole('checkbox', { name: /Debug tools/ }));
-    await user.click(screen.getByRole('button', { name: 'Macro XML' }));
+    const plugin = await downloadPlugin(user);
+    expect(plugin).toContain(newLabel);
+    expect(plugin).toContain('Wash azul lento');
+    expect(screen.queryByText('Advanced options')).toBeNull();
+    const debug = screen.getByRole('checkbox', { name: /Debug tools/ });
+    if (!(debug as HTMLInputElement).checked) await user.click(debug);
+    expect(screen.queryByText(/Macro XML|Include build macro|Macro ID/)).toBeNull();
     await user.click(screen.getByRole('button', { name: 'Timecode XML' }));
-
-    expect(downloads.map((d) => d.filename)).toEqual([
-      expect.stringMatching(/_grandMA3_2\.5\.xml$/),
-      // Must match the file name the build macro imports (Import Timecode Library "...").
-      expect.stringMatching(/^Timecode_\d+_.+\.xml$/),
-    ]);
-    const [macro, timecode] = await Promise.all(downloads.map((d) => blobText(d.blob)));
-    expect(macro).toContain('<?xml');
-    expect(macro).toContain(newLabel);
-    expect(macro).toContain('Wash azul lento');
+    expect(downloads[1].filename).toMatch(/^Timecode_\d+_.+\.xml$/);
+    const timecode = await blobText(downloads[1].blob);
     expect(timecode).toContain('<?xml');
     expect(timecode).toContain(newLabel);
-    // The downloaded macro is exactly what the preview shows.
-    expect(document.querySelector('pre.code-preview')!.textContent).toBe(macro);
+    expect(document.querySelector('pre.code-preview')!.textContent).toBe(timecode);
   });
 
   it('exports cue names in capitals when that option is on, keeping the typed names', async () => {
@@ -237,12 +242,10 @@ describe('Mark and export flow', () => {
     const typed = `Structure Cue ${markers + 1}`;
     await user.click(screen.getByRole('button', { name: 'Add cue' }));
     await user.click(screen.getByRole('tab', { name: /^Export/ }));
-    await user.click(screen.getByRole('checkbox', { name: /Cue names in CAPITALS/ }));
-    if (!screen.queryByRole('button', { name: 'Macro XML' })) await user.click(screen.getByRole('checkbox', { name: /Debug tools/ }));
-    await user.click(screen.getByRole('button', { name: 'Macro XML' }));
-    const macro = await blobText(downloads[0].blob);
-    expect(macro).toContain(typed.toUpperCase());
-    expect(macro).not.toContain(typed);
+    await user.click(screen.getByRole('checkbox', { name: 'Uppercase cue names' }));
+    const plugin = await downloadPlugin(user);
+    expect(plugin).toContain(typed.toUpperCase());
+    expect(plugin).not.toContain(typed);
     await user.click(screen.getByRole('tab', { name: /^Review & edit/ }));
     expect(screen.getAllByDisplayValue(typed).length).toBeGreaterThan(0);
   });
@@ -378,7 +381,7 @@ describe('Mark and export flow', () => {
     expect(screen.getByRole('button', { name: /^Download ZIP/ })).toBeEnabled();
   });
 
-  it('drops a marker from the cue list and the exported macro when its export is disabled', async () => {
+  it('drops a marker from the cue list and the exported plugin when its export is disabled', async () => {
     const user = userEvent.setup();
     await renderApp();
     const before = invariantCounts();
@@ -394,10 +397,8 @@ describe('Mark and export flow', () => {
     expect(invariantCounts()).toEqual(before);
 
     await user.click(screen.getByRole('tab', { name: /^Export/ }));
-    if (!screen.queryByRole('button', { name: 'Macro XML' })) await user.click(screen.getByRole('checkbox', { name: /Debug tools/ }));
-    await user.click(screen.getByRole('button', { name: 'Macro XML' }));
-    const macro = await blobText(downloads[0].blob);
-    expect(macro).not.toContain(newLabel);
+    const plugin = await downloadPlugin(user);
+    expect(plugin).not.toContain(newLabel);
   });
 });
 
@@ -469,4 +470,36 @@ it('edits fade and delay directly in the cue list and cancels a draft with Escap
     await user.tab();
     expect(input).toHaveValue(Number(seconds));
   }
+});
+
+it('keeps ZIP contents, settings and exported files aligned for a sequence-only show', async () => {
+  const user = userEvent.setup();
+  await renderApp();
+  await user.click(screen.getByRole('tab', { name: /^Export/ }));
+  const timecode = screen.getByRole('checkbox', { name: 'Timecode show' });
+  const colors = screen.getByRole('checkbox', { name: 'Appearances' });
+  if (!(timecode as HTMLInputElement).checked) await user.click(timecode);
+  if (!(colors as HTMLInputElement).checked) await user.click(colors);
+  const id = screen.getByLabelText('Timecode ID');
+  const original = (id as HTMLInputElement).value;
+  await user.click(timecode);
+  await user.click(colors);
+  expect(screen.queryByLabelText('Timecode ID')).toBeNull();
+  expect(screen.queryByLabelText('First appearance ID')).toBeNull();
+  expect(screen.getByLabelText('Uppercase cue names')).toBeEnabled();
+  expect(screen.getByRole('button', { name: 'LTC WAV' })).toBeEnabled();
+  await user.click(screen.getByRole('button', { name: 'How to import the ZIP' }));
+  expect(screen.getByRole('dialog', { name: 'How to import the ZIP' })).toHaveTextContent(/CueForge_.*.xml/);
+  await user.keyboard('{Escape}');
+  expect(screen.queryByRole('dialog')).toBeNull();
+  await user.click(screen.getByRole('button', { name: 'Download ZIP' }));
+  await waitFor(() => expect(downloads).toHaveLength(1));
+  const zip = await JSZip.loadAsync(await blobBytes(downloads[0].blob));
+  const paths = Object.keys(zip.files);
+  expect(paths.some(path => path.endsWith('.lua'))).toBe(true);
+  expect(paths.some(path => path.includes('/timecodes/'))).toBe(false);
+  expect(paths.some(path => path.includes('/macros/'))).toBe(false);
+  await user.click(timecode);
+  await user.click(colors);
+  expect((screen.getByLabelText('Timecode ID') as HTMLInputElement).value).toBe(original);
 });

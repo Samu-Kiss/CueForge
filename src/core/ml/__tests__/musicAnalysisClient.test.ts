@@ -73,8 +73,10 @@ describe('placeKeyChanges', () => {
 
 describe('describeStatus', () => {
   it('says where the sections come from when the local server runs', () => {
-    expect(describeStatus({ phase: 'analyzing', stage: 'sections', fraction: 0.5, backend: 'wasm', server: 'cuda, NVIDIA T500' })).toBe('Finding song sections with All-In-One (cuda, NVIDIA T500)…');
-    expect(describeStatus({ phase: 'analyzing', stage: 'beats', fraction: 0.5, backend: 'wasm' })).toMatch(/in the browser without WebGPU/);
+    expect(describeStatus({ phase: 'analyzing', stage: 'sections', fraction: 0.5, backend: 'wasm', server: 'NVIDIA T500', localPhase: 'structure' })).toBe('Finding sections with All-In-One · Local server (NVIDIA T500)');
+    expect(describeStatus({ phase: 'analyzing', stage: 'beats', fraction: 0.5, backend: 'wasm', server: 'NVIDIA T500' })).toBe('Tracking beats · Browser CPU');
+    expect(describeStatus({ phase: 'analyzing', stage: 'sections', fraction: 0, localPhase: 'fallback', server: 'NVIDIA T500' })).toMatch(/LinkSeg in the browser/);
+    expect(describeStatus({ phase: 'analyzing', stage: 'sections', fraction: 0.4, localPhase: 'separating', server: 'CPU' })).toBe('Separating tracks · Local server (CPU)');
   });
 });
 

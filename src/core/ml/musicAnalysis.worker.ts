@@ -73,15 +73,16 @@ async function handle(request: WorkerRequest) {
     const onLoading = () => post({ type: 'loading-models', id });
     // Start the server right away: it works on the GPU while Beat This runs here.
     const server = request.localServer;
-    const serverStarted = Date.now();
+    const progressId = server ? crypto.randomUUID() : undefined;
     const serverResult = server
-      ? analyzeOnLocalServer(server.wave, 44100, { url: server.url, stemsRate: ENVELOPE_SR }).catch((error) => {
+      ? analyzeOnLocalServer(server.wave, 44100, { url: server.url, progressId, stemsRate: ENVELOPE_SR }).catch((error) => {
         console.warn('[CueForge analysis] local server failed, using LinkSeg:', error);
         return null;
       })
       : null;
     // LinkSeg is only needed without the local server, or if the server fails.
-    const linkSeg = () => session('linkseg-7c', request.allowWebGpu, onDownload);
+    const fallback = () => post({ type: 'progress', id, progress: { stage: 'sections', fraction: 0, localPhase: 'fallback' }, backend: 'linkseg' });
+    const linkSeg = () => session('linkseg-7c', request.allowWebGpu, server ? fallback : onDownload);
     const beat = await session('beat-this', request.allowWebGpu, onDownload, onLoading);
     if (!request.localServer) await linkSeg();
     check();
@@ -89,16 +90,40 @@ async function handle(request: WorkerRequest) {
     let sectionsBy = '';
     const sectionSource = serverResult
       ? async (wave22k: Float32Array) => {
-        // The server sends nothing until it is done; keep the page's watchdog fed meanwhile.
-        const heartbeat = setInterval(() => post({ type: 'progress', id, progress: { stage: 'sections', fraction: Math.min(0.95, (Date.now() - serverStarted) / 120_000) }, backend: beat.backend }), 5000);
+        // Keep the watchdog alive even with older servers that lack telemetry.
+        let active = true;
+        let pending = false;
+        let progress: AnalysisProgress = { stage: 'sections', fraction: 0 };
+        const poll = async () => {
+          if (pending) return;
+          pending = true;
+          try {
+            const response = await fetch(server!.url + '/analyze/progress/' + progressId, { cache: 'no-store', signal: AbortSignal.timeout(4000) });
+            if (!response.ok) return;
+            const data = await response.json();
+            if (active && data.phase && Number.isFinite(data.fraction)) {
+              progress = { stage: 'sections', localPhase: data.phase, fraction: data.fraction };
+              post({ type: 'progress', id, progress, backend: beat.backend });
+            }
+          } catch { /* The analysis request is independent of telemetry. */ }
+          finally { pending = false; }
+        };
+        void poll();
+        const timer = setInterval(poll, 1000);
+        const heartbeat = setInterval(() => post({ type: 'progress', id, progress, backend: beat.backend }), 5000);
         try {
           const result = await serverResult;
-          if (!result) return null;
+          if (!result) {
+            fallback();
+            return null;
+          }
           console.info(`[CueForge analysis] All-In-One on ${result.device} in ${result.seconds} s: ${result.segments.length} segments`);
           sectionsBy = ` + All-In-One (${result.device})`;
           if (result.drumHits) console.info(`[CueForge analysis] ADTOF drum hits: ${Object.entries(result.drumHits).map(([k, v]) => `${k} ${v.length}`).join(', ')}`);
           return { sections: sectionsFromAllInOne(result.segments, wave22k.length / 22050), vocals: result.vocalEnvelope ?? undefined, stems: result.stems, drumHits: result.drumHits };
         } finally {
+          active = false;
+          clearInterval(timer);
           clearInterval(heartbeat);
         }
       }

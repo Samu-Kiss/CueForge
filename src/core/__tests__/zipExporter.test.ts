@@ -39,18 +39,29 @@ describe('grandMA3 USB Zip Exporter', () => {
     const files = Object.keys(zip.files);
 
     // Verify grandMA3 directory paths
-    expect(files.some((f) => f.startsWith('gma3_library/datapools/macros/'))).toBe(true);
+    expect(files.some((f) => f.startsWith('gma3_library/datapools/macros/'))).toBe(false);
     expect(files.some((f) => f.startsWith('gma3_library/datapools/timecodes/'))).toBe(true);
     expect(files.some((f) => f.startsWith('gma3_library/appearances/'))).toBe(true);
-    expect(files.some((f) => f.startsWith('scripts/'))).toBe(true);
+    expect(files.some((f) => f.startsWith('scripts/'))).toBe(false);
     expect(files.some((f) => /^gma3_library\/datapools\/plugins\/CueForge_.+\.lua$/.test(f))).toBe(true);
     expect(files.some((f) => /^gma3_library\/datapools\/plugins\/CueForge_.+\.xml$/.test(f))).toBe(true);
     expect(files).toContain('README_MA3_USB_IMPORT.txt');
 
     const readme = await zip.file('README_MA3_USB_IMPORT.txt')?.async('string');
-    expect(readme).toContain('Import Macro Library "Macro_');
+    expect(readme).not.toContain('Import Macro Library "Macro_');
     expect(readme).toContain('Import Plugin Library "CueForge_');
     expect(readme).not.toContain('/Drive 2');
     expect(readme).toContain('Strict 1:1:1 Invariant Guaranteed');
   });
+});
+
+it('ships the plugin without a build macro or command script by default', async () => {
+  const compiled = compileShow(createDefaultDemoShow().markers, baseConfig);
+  const zip = await JSZip.loadAsync(await buildGrandMa3UsbZip(compiled, baseConfig));
+  const paths = Object.keys(zip.files);
+  expect(paths.some(p => p.endsWith('.lua'))).toBe(true);
+  expect(paths.some(p => p.includes('/macros/') || p.startsWith('scripts/'))).toBe(false);
+  const readme = await zip.file('README_MA3_USB_IMPORT.txt')!.async('string');
+  expect(readme).toContain('Import Plugin Library');
+  expect(readme).not.toMatch(/macro/i);
 });

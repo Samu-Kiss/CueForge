@@ -39,3 +39,36 @@ def test_app_file(tmp_path):
   assert app_file('/missing.js', root) is None
   assert app_file('/../secret.txt', root) is None
   assert app_file('/%2e%2e/secret.txt', root) is None
+
+
+def test_analysis_progress_is_scoped_and_cleared(monkeypatch):
+  import io
+  from types import SimpleNamespace
+  from server import Handler
+  from cueforge_analysis import analyze
+
+  def read(token):
+    request = SimpleNamespace(path='/analyze/progress/' + token,
+                              _json=lambda code, payload: payload)
+    return Handler.do_GET(request)
+
+  def demix(mix, rate, on_progress):
+    on_progress(0.4)
+    assert read('run1') == {'phase': 'separating', 'fraction': 0.4}
+    assert read('run2') == {}
+    return {}
+
+  def structure(*args, **kwargs):
+    assert read('run1')['phase'] == 'structure'
+    return SimpleNamespace(duration=1, segments=[], beats=[], downbeats=[], activations=None)
+
+  monkeypatch.setattr(analyze, 'demix', demix)
+  monkeypatch.setattr(analyze, 'analyze_sources', structure)
+  header = json.dumps({'progressId': 'run1', 'sources': [{'name': 'mix', 'length': 4}]}).encode()
+  body = struct.pack('<I', len(header)) + header + bytes(16)
+  statuses = []
+  request = SimpleNamespace(path='/analyze', headers={'Content-Length': str(len(body)), 'Origin': 'http://localhost:5173'},
+                            rfile=io.BytesIO(body), _json=lambda code, payload: statuses.append(code))
+  Handler.do_POST(request)
+  assert statuses == [200]
+  assert read('run1') == {}

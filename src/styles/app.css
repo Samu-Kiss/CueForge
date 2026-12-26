@@ -1174,6 +1174,8 @@ table.cue-table tbody tr[data-past='true'] { opacity: 0.55; }
 .analysis-step-result { font-size: 0.75rem; color: var(--text-secondary); }
 .analysis-step-bar { grid-column: 2 / 4; height: 4px; border-radius: 2px; background: var(--bg-input); overflow: hidden; }
 .analysis-step-bar > span { display: block; height: 100%; background: var(--accent-ma3); transition: width 200ms ease-out; }
+.analysis-step-bar:not([aria-valuenow]) > span { width: 32%; animation: analysisSweep 1.3s ease-in-out infinite alternate; }
+@keyframes analysisSweep { to { transform: translateX(212.5%); } }
 .analysis-detail { margin: 0 0 4px; font-size: 0.8rem; color: var(--text-primary); }
 .analysis-hint { margin: 0 0 12px; font-size: 0.75rem; color: var(--text-muted); }
 .spin { animation: analysisSpin 900ms linear infinite; }
@@ -1181,6 +1183,7 @@ table.cue-table tbody tr[data-past='true'] { opacity: 0.55; }
 @media (prefers-reduced-motion: reduce) {
   .spin { animation: none; }
   .analysis-step-bar > span { transition: none; }
+  .analysis-step-bar:not([aria-valuenow]) > span { animation: none; width: 100%; opacity: .35; }
 }
 
 /* ---------- Song analysis: timeline sections and suggested cues ---------- */
