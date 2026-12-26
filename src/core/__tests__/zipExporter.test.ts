@@ -63,5 +63,7 @@ it('ships the plugin without a build macro or command script by default', async 
   expect(paths.some(p => p.includes('/macros/') || p.startsWith('scripts/'))).toBe(false);
   const readme = await zip.file('README_MA3_USB_IMPORT.txt')!.async('string');
   expect(readme).toContain('Import Plugin Library');
-  expect(readme).not.toMatch(/macro/i);
+  // Only the song macro the plugin creates is mentioned, never a build macro to import.
+  expect(readme).not.toMatch(/build macro|Import Macro Library|Go Macro/i);
+  expect(readme).toContain('THE SONG MACRO');
 });

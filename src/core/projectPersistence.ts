@@ -255,6 +255,8 @@ export function sanitizeExportConfiguration(raw: unknown): ExportConfiguration {
       : `${songTitle} TC`;
 
   const macroId = Math.max(1, Math.floor(Number(raw.macroId) || 101));
+  const rawSlot = Math.floor(Number(raw.timecodeSlot));
+  const timecodeSlot = rawSlot >= 1 && rawSlot <= 16 ? rawSlot : undefined;
 
   const rawFps = Number(raw.frameRate);
   const frameRate: TimecodeFrameRate = VALID_FRAME_RATES.has(
@@ -316,6 +318,7 @@ export function sanitizeExportConfiguration(raw: unknown): ExportConfiguration {
     timecodeId,
     timecodeName,
     macroId,
+    ...(timecodeSlot ? { timecodeSlot } : {}),
     frameRate,
     timecodeOffsetSeconds,
     latencyCompensationMs,

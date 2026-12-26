@@ -237,6 +237,7 @@ export function App() {
     timecodeId: initialSavedProject?.config?.timecodeId ?? 101,
     timecodeName: initialSavedProject?.config?.timecodeName ?? 'Solaris_TC',
     macroId: initialSavedProject?.config?.macroId ?? 101,
+    timecodeSlot: initialSavedProject?.config?.timecodeSlot ?? 1,
     frameRate: initialSavedProject?.config?.frameRate ?? 30,
     timecodeOffsetSeconds: initialSavedProject?.config?.timecodeOffsetSeconds ?? 3600, // 01:00:00:00
     latencyCompensationMs: initialSavedProject?.config?.latencyCompensationMs ?? 0,

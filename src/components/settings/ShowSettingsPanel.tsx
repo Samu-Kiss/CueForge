@@ -101,6 +101,25 @@ export function ShowSettingsPanel({ baseAppearancePoolId, config, includeCueAppe
               </label>
             </div>
           )}
+          {includeTimecode && (
+            <div className="zip-fields zip-pool">
+              <label className="field-label" title="Timecode slot the show listens to (where your Art-Net, LTC or MIDI timecode comes in)">
+                Timecode slot
+                <input
+                  type="number"
+                  min={1}
+                  max={16}
+                  value={config.timecodeSlot ?? 1}
+                  onChange={(e) =>
+                    setConfig((prev) => ({
+                      ...prev,
+                      timecodeSlot: Math.min(16, Math.max(1, parseInt(e.target.value || '1', 10))),
+                    }))
+                  }
+                />
+              </label>
+            </div>
+          )}
           <div className="zip-options">
             <label className="zip-check">
               <input

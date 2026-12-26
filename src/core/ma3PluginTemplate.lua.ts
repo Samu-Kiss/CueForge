@@ -240,6 +240,47 @@ local function prepare_timecode_file(seq_name, dp_name, dp_no, seq_no)
   return DATA.timecode.shippedFileName, false
 end
 
+-- The song macro: turns off the song selected before, selects this one and starts its Timecode,
+-- which then follows the Timecode slot. Same lines as buildSongMacroLines in ma3SongMacro.ts.
+local function song_macro_lines(seq_no, tc_no)
+  local m = DATA.songMacro
+  local lines = {
+    { "Off Sequence $" .. m.seqVar, "Off previous song" },
+    { "Off Timecode $" .. m.tcVar, "Off previous timecode" },
+    { "SetGlobalVariable " .. m.seqVar .. " " .. seq_no, "Remember this song" },
+  }
+  if tc_no then
+    table.insert(lines, { "SetGlobalVariable " .. m.tcVar .. " " .. tc_no, "Remember this timecode" })
+  else
+    table.insert(lines, { "DeleteGlobalVariable " .. m.tcVar, "This song has no timecode" })
+  end
+  table.insert(lines, { "Select Sequence " .. seq_no, "Select this song" })
+  if tc_no then table.insert(lines, { "Go Timecode " .. tc_no, "Wait for the timecode" }) end
+  return lines
+end
+
+-- Store the song macro, named like the song, in the same number as its Sequence. An older macro
+-- of this song elsewhere is removed. When another macro holds that number, the first free one
+-- after it is used. Returns its number.
+local function store_song_macro(name, seq_no, tc_no)
+  local used = pool_usage(DataPool().Macros)
+  local old = find_by_name(used, name)
+  if old then
+    run("Delete Macro " .. old .. " /NoConfirm")
+    used[old] = nil
+  end
+  local no = seq_no
+  if used[no] ~= nil then no = next_free(used, seq_no) end
+  run("Store Macro " .. no .. " " .. q(name) .. " /NoConfirm")
+  for i, line in ipairs(song_macro_lines(seq_no, tc_no)) do
+    local ref = "Macro " .. no .. "." .. i
+    run("Store " .. ref .. " /NoConfirm")
+    run("Set " .. ref .. " Property \"Command\" " .. q(line[1]))
+    run("Set " .. ref .. " Property \"Name\" " .. q(line[2]))
+  end
+  return no
+end
+
 local function build()
   local dp = DataPool()
   local dp_name = tostring(dp.Name or "Default")
@@ -274,7 +315,9 @@ local function build()
 
   if DATA.includeTimecode then
     run("Import Timecode Library " .. q(file) .. " At Timecode " .. tc_no)
+    run("Set Timecode " .. tc_no .. " Property \"TCSlot\" \"" .. DATA.timecodeSlot .. "\"")
   end
+  local macro_no = store_song_macro(seq_name, seq_no, DATA.includeTimecode and tc_no or nil)
 
   local created, reused = {}, {}
   if DATA.includeAppearances then
@@ -291,6 +334,8 @@ local function build()
   else
     summary = summary .. " (DataPool " .. dp_name .. "), sin Timecode"
   end
+  summary = summary .. "\nMacro " .. macro_no .. " \"" .. seq_name .. "\": deja la cancion lista para correr"
+  if DATA.includeTimecode then summary = summary .. " (Timecode en el slot " .. DATA.timecodeSlot .. ")" end
   if #created > 0 then summary = summary .. "\nAppearances creadas: " .. table.concat(created, ", ") end
   if #reused > 0 then summary = summary .. "\nAppearances reutilizadas: " .. table.concat(reused, ", ") end
   if not written then summary = summary .. "\n\nUse el Timecode XML del ZIP (" .. file .. ")." end
