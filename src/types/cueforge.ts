@@ -110,6 +110,8 @@ export interface ExportConfiguration {
   timecodeName: string;
   /** Target Macro pool ID in grandMA3 (e.g., 101) */
   macroId: number;
+  /** grandMA3 Timecode slot (1-16) the timecode show listens to; default 1 */
+  timecodeSlot?: number;
   /** Timecode frame rate (fps) */
   frameRate: TimecodeFrameRate;
   /** Base timecode offset in seconds (e.g., 3600 for 01:00:00:00) */

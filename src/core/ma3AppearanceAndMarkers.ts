@@ -312,6 +312,8 @@ export function generateEnhancedMa3ExportBundle(
     macroCommandText,
     timecodeXml: coreBundle.timecodeXml,
     timecodeFileName: coreBundle.timecodeFileName,
+    songMacroXml: coreBundle.songMacroXml,
+    songMacroFileName: coreBundle.songMacroFileName,
     appearances,
     markerTrackEntries,
   };

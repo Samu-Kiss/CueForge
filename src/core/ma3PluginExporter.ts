@@ -1,3 +1,4 @@
+import { SONG_SEQUENCE_VARIABLE, SONG_TIMECODE_VARIABLE, songMacroName, timecodeSlotOf } from './ma3SongMacro';
 import { CompiledShow } from '../types/cueforge';
 import {
   ALL_MARKER_CATEGORIES,
@@ -120,6 +121,13 @@ export function buildMa3BuildPlugin(
     },
     includeAppearances,
     includeTimecode: options.includeTimecode ?? true,
+    timecodeSlot: timecodeSlotOf(config),
+    songMacro: {
+      preferredNo: config.macroId,
+      name: songMacroName(config),
+      seqVar: SONG_SEQUENCE_VARIABLE,
+      tcVar: SONG_TIMECODE_VARIABLE,
+    },
     appearanceBaseNo: baseAppearancePoolId,
     appearances: [
       ...ALL_MARKER_CATEGORIES.map((category) => {

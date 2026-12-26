@@ -91,6 +91,24 @@ export function ShowSettingsPanel({ baseAppearancePoolId, config, includeCueAppe
                       }
                     />
                   </label>
+                  <label className="field-label" title="Timecode slot the show listens to (where your Art-Net, LTC or MIDI timecode comes in)">
+                    MA3 Timecode Slot
+                    <input
+                      type="number"
+                      min={1}
+                      max={16}
+                      value={config.timecodeSlot ?? 1}
+                      onChange={(e) =>
+                        setConfig((prev) => ({
+                          ...prev,
+                          timecodeSlot: Math.min(16, Math.max(1, parseInt(e.target.value || '1', 10))),
+                        }))
+                      }
+                    />
+                  </label>
+                </div>
+
+                <div className="form-row-2">
                   <label className="field-label">
                     Timecode Show Name
                     <input

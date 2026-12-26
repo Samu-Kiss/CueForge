@@ -1,5 +1,6 @@
 import { CompiledShow, ExportConfiguration } from '../types/cueforge';
 import { validateCompiledShow } from './validator';
+import { buildSongMacroLines, buildSongMacroXml, songMacroFileName, songMacroName, songMacroNo, timecodeSlotOf } from './ma3SongMacro';
 
 export interface Ma3MacroLine {
   index: number;
@@ -16,6 +17,9 @@ export interface Ma3ExportBundle {
   timecodeXml: string;
   /** File name the macro imports the Timecode XML from (gma3_library/datapools/timecodes/). */
   timecodeFileName: string;
+  /** The song macro (gma3_library/datapools/macros/), imported by the build macro. */
+  songMacroXml: string;
+  songMacroFileName: string;
 }
 
 /**
@@ -355,7 +359,20 @@ export function generateMa3ExportBundle(show: CompiledShow, options: { includeTi
     );
   }
 
-  // 5. Build grandMA3 2.5.x Macro XML
+  // 5. Listen to the Timecode slot, and bring in the song macro that gets the song ready to run.
+  if (includeTimecode) {
+    pushLine(
+      `Set Timecode ${tcId} Property "TCSlot" "${timecodeSlotOf(config)}"`,
+      `Timecode ${tcId} follows Timecode slot ${timecodeSlotOf(config)}`
+    );
+  }
+  pushLine(
+    `Import Macro Library "${songMacroFileName(config)}" At Macro ${songMacroNo(config)}`,
+    `Song macro ${songMacroNo(config)}: selects this song and starts its timecode`,
+    '0.5'
+  );
+
+  // 6. Build grandMA3 2.5.x Macro XML
   const macroName = getMa3MacroName(config);
   const macroXml = buildMa3MacroXml(macroName, macroLines, cues.length, events.filter((e) => e.inTimecode).length);
 
@@ -374,5 +391,7 @@ export function generateMa3ExportBundle(show: CompiledShow, options: { includeTi
     macroCommandText,
     timecodeXml,
     timecodeFileName,
+    songMacroXml: buildSongMacroXml(songMacroName(config), buildSongMacroLines(seqId, includeTimecode ? tcId : undefined)),
+    songMacroFileName: songMacroFileName(config),
   };
 }
